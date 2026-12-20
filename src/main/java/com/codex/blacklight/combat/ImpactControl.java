@@ -56,11 +56,12 @@ public final class ImpactControl {
             boolean committed=WeaponCombatSystem.busy(player)||ConsumeSystem.active(player)
                     ||com.codex.blacklight.power.BiomassSystem.active(player)
                     ||ModAttachments.getData(player,ModAttachments.CLAW_COMBAT).action()!=ClawCombatState.Action.IDLE;
-            int ticks=PlayerPoise.duration(previous.started(),previous.duration(),now,kind,committed);
+            int ticks=PlayerPoise.duration(previous.started(),PlayerContact.visualOnly(previous)?0:previous.duration(),now,kind,committed);
             if(ticks<=0)return false;
             ticks=com.codex.blacklight.power.PlayerInheritance.flinch(player,ticks);
             int motion=profile.motion()==ImpactProfile.DOWN||profile.motion()==ImpactProfile.RISE?ImpactProfile.FALL:profile.motion();
-            publish(player,new HitReaction(now,ticks,kind,yaw,motion));return true;
+            var hit=new HitReaction(now,ticks,kind,yaw,motion);
+            publish(player,hit);PlayerContact.watch(player,hit);return true;
         }
         if(entity.isAlive()&&entity instanceof Mob mob&&!profile.knockdown()){
             var control=ACTIVE.get(mob);

@@ -212,6 +212,8 @@ public final class ClawArmModel extends Model {
             var vertex = surface.vertices[i];
             float y = vertex.y();
             if (forearm && y > .30F) y = .30F + (y - .30F) * blade * talonLength;
+            // Fold rear-facing spurs back into the elbow along with the distal tip.
+            if (forearm && y < -.04F) y = -.04F + (y + .04F) * blade;
             float coating=BiomassSurface.coating(vertex,liquid);
             float tissueWidth=width+(1-width)*liquid.flow()*coating;
             surface.opacity[i]=1-liquid.flow()+liquid.flow()*coating;

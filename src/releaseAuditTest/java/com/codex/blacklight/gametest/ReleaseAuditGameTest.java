@@ -14,6 +14,30 @@ import java.util.UUID;
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class ReleaseAuditGameTest {
     @GameTest(template="wall_test",timeoutTicks=40)
+    public static void fixedHivesDoNotConsumeTheirOwnGuardSlots(GameTestHelper h) {
+        var level = h.getLevel();
+        var before = com.codex.blacklight.world.LevelEntityCensus.get(level);
+        int infected = before.infectedMobs, occupants = before.totalMobs, hives = before.hives.size();
+        var hive = h.spawn(com.codex.blacklight.registry.ModEntities.BLACKLIGHT_HIVE.get(),4,2,3);
+        hive.setNoAi(true);
+        h.assertTrue(com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(hive),
+                "Hive must remain a source of infection");
+        h.assertTrue(before.hives.size() == hives + 1 && before.hives.contains(hive)
+                && before.infectedMobs == infected && before.totalMobs == occupants, "Hive used a mobile slot");
+        var guard = h.spawn(com.codex.blacklight.registry.ModEntities.COMMON_INFECTED.get(),1,2,1);
+        guard.setNoAi(true);
+        h.assertTrue(before.infectedMobs == infected + 1 && before.totalMobs == occupants + 1
+                && before.infected.contains(guard), "A mobile guard must use a mobile slot");
+        h.runAfterDelay(12, () -> {
+            var scan = com.codex.blacklight.world.LevelEntityCensus.get(level);
+            h.assertTrue(scan != before && scan.hives.contains(hive) && !scan.infected.contains(hive)
+                    && scan.infected.contains(guard) && scan.infectedMobs == scan.infected.size(),
+                    "Full census and join notifications disagreed");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=40)
     public static void enormousAttackQueriesOnlyLoadedActors(GameTestHelper h) {
         var p=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"audit-query"));
         p.setPos(h.absoluteVec(new Vec3(3,2,3)));

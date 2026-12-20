@@ -1,6 +1,11 @@
 package com.codex.blacklight.world;
 
 import com.codex.blacklight.power.GrowthSystem;
+import com.codex.blacklight.registry.ModItems;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -23,13 +28,6 @@ public final class SurvivalGuide {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         BossSiteData.get(player.server.overworld()).deliver(player);
         if(done(player,"greene_outbreak"))com.codex.blacklight.combat.PlayerGazeField.inherit(player);
-        var saved = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-        if (!saved.getBoolean("BlacklightManualIssued")) {
-            var manual = new net.minecraft.world.item.ItemStack(com.codex.blacklight.registry.ModItems.SURVIVAL_MANUAL.get());
-            if (!player.getInventory().contains(manual) && !player.getInventory().add(manual)) player.drop(manual, false);
-            saved.putBoolean("BlacklightManualIssued", true);
-            player.getPersistentData().put(Player.PERSISTED_NBT_TAG, saved);
-        }
         if (!done(player, "root")) {
             GrowthSystem.award(player, "root");
         }
@@ -37,11 +35,50 @@ public final class SurvivalGuide {
     }
     @SubscribeEvent public static void outbreak(net.minecraftforge.event.TickEvent.PlayerTickEvent event){
         if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
-        if(event.player instanceof ServerPlayer player && player.tickCount%20==0
-                && player.level().dimension()==com.codex.blacklight.city.CityTravel.WORLD
-                && !player.isSpectator()
-                && done(player,"plaza_cleared")) GreeneOutbreak.update(player);
+        if (!(event.player instanceof ServerPlayer player) || player.tickCount % 20 != 0 || player.isSpectator()) return;
+        deliverManual(player);
+        if (player.level().dimension() == com.codex.blacklight.city.CityTravel.WORLD
+                && done(player, "plaza_cleared")) GreeneOutbreak.update(player);
     }
+
+    private static final String ISSUED = "BlacklightManualIssued";
+    private static final String CONFIRMED = "BlacklightManualConfirmed";
+
+    static boolean manualDue(CompoundTag saved) {
+        // 1.30 issued the book inside the login event. Custom Starting Gear could then
+        // clear the inventory without clearing the receipt. Recheck only affected saves.
+        return !saved.getBoolean(ISSUED)
+                || (!saved.getBoolean(CONFIRMED) && saved.getBoolean("csg:receivedInventory"));
+    }
+
+    private static boolean hasManual(Container inventory) {
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            if (inventory.getItem(i).is(ModItems.SURVIVAL_MANUAL.get())) return true;
+        }
+        return false;
+    }
+
+    // Run after login kits on the existing one-second player tick. Leave a full bag
+    // alone and retry on the next check, including across death or a reconnect.
+    private static void deliverManual(ServerPlayer player) {
+        if (player instanceof FakePlayer || player.connection == null || !player.isAlive()) return;
+        var data = player.getPersistentData();
+        var saved = data.getCompound(Player.PERSISTED_NBT_TAG);
+        if (!manualDue(saved)) return;
+        var inventory = player.getInventory();
+        if (!hasManual(inventory) && !hasManual(player.getEnderChestInventory())) {
+            if (inventory.getFreeSlot() < 0) {
+                if (player.tickCount == 20) player.sendSystemMessage(Component.translatable("message.blacklight.manual_full"));
+                return;
+            }
+            inventory.add(new ItemStack(ModItems.SURVIVAL_MANUAL.get()));
+            if (!hasManual(inventory)) return;
+        }
+        saved.putBoolean(ISSUED, true);
+        saved.putBoolean(CONFIRMED, true);
+        data.put(Player.PERSISTED_NBT_TAG, saved);
+    }
+
     public static boolean followingGreene(ServerPlayer player) {
         return !done(player,"greene_outbreak")
                 || player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean(REPLAY_GREENE);
@@ -56,11 +93,14 @@ public final class SurvivalGuide {
     }
     @SubscribeEvent public static void captive(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event){
         if(event.getEntity() instanceof net.minecraft.world.entity.Mob mob && !mob.level().isClientSide){
-            com.codex.blacklight.combat.GreeneMolt.orphanCheck(mob);
-            com.codex.blacklight.combat.GoddessAttacks.releaseBrood(mob);
-            if(mob.getPersistentData().getBoolean("GreeneBroodFall")){
+            // Only a boss's marked captives need these routines. Ordinary spawns
+            // should never have to load either encounter's AI on their first tick.
+            var data=mob.getPersistentData();
+            if(data.hasUUID("GreeneMoltOwner"))com.codex.blacklight.combat.GreeneMolt.orphanCheck(mob);
+            if(data.contains("GoddessReleaseAt"))com.codex.blacklight.combat.GoddessAttacks.releaseBrood(mob);
+            if(data.getBoolean("GreeneBroodFall")){
                 mob.fallDistance=0;
-                if(mob.onGround())mob.getPersistentData().remove("GreeneBroodFall");
+                if(mob.onGround())data.remove("GreeneBroodFall");
             }
         }
     }

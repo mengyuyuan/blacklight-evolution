@@ -1,0 +1,44 @@
+{
+  "name": "Devastator chords",
+  "category": "blacklight:powers",
+  "sortnum": 6,
+  "icon": "blacklight:nutrient_node",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/mass.png"
+      ],
+      "border": true,
+      "text": "Pound and Graveyard."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Attack + Use$()$(br2)Tap for a ground pound. Learn Graveyard and build critical reserve. Hold both inputs until the move releases.$(br2)Unequip backspines first. Their shoulder combo has priority."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/clap.png"
+      ],
+      "border": true,
+      "text": "Clap and Barrage."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Use + Grab$()$(br2)Keep your hands free. Tap together for a clap. Hold a full charge for Barrage.$(br2)Check critical reserve. A partial charge can draw the remainder from health."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/pain.png"
+      ],
+      "border": true,
+      "text": "Strike and Critical Pain."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Attack + Grab$()$(br2)Tap together for a quick strike. Hold through the charge for Critical Pain. Line up your target first.$(br2)Search Drills by weapon or current binding to practice."
+    }
+  ]
+}

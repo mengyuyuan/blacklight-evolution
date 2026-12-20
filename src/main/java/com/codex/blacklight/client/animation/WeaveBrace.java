@@ -64,8 +64,7 @@ public final class WeaveBrace {
         var rig=PlayerMotionController.skeleton();
         var f=cell.inward();
         var right=new Vec3(-f.z,0,f.x);
-        float scale=.9375F*com.codex.blacklight.client.model.MercerPlayerMesh.displayScale(player,partial)
-                *(com.codex.blacklight.client.model.MercerArmorMesh.active(player)?1F:com.codex.blacklight.client.model.BlockArmorModel.get().bodyScale(player,partial));
+        float scale=.9375F*com.codex.blacklight.client.model.BlockArmorModel.get().bodyScale(player,partial);
         for(int side:new int[]{-1,1}) {
             String limb=side<0?"L":"R";
             pose.orElseEmpty("Arm_"+limb).rotation().rotateZ(side*.16F*weight);

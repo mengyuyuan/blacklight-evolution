@@ -20,6 +20,10 @@ public final class TissueDigestiveMotion {
     }
     /** Shared displacement of skin, supporting ribs and buried organ roots. Upper seams stay put. */
     public static void surface(float[] vertices,Bone bone,TissueDigestion.Profile profile,CompoundTag state,float time){
+        surface(vertices,vertices.length,bone,profile,state,time);
+    }
+    /** Applies to the live prefix of a renderer-owned workspace. */
+    public static void surface(float[] vertices,int length,Bone bone,TissueDigestion.Profile profile,CompoundTag state,float time){
         if(bone==null||!profile.digestive()||bone.role()!=0&&bone.role()!=1)return;
         V c=bone.box().centre(),up=bone.up().unit(),right=bone.right().unit(),front=bone.forward().unit();
         float h=span(bone.box(),up),w=span(bone.box(),right),d=span(bone.box(),front);if(Math.min(h,Math.min(w,d))<.001F)return;
@@ -27,7 +31,7 @@ public final class TissueDigestiveMotion {
         float activity=(state.getBoolean("Working")?1:0)*(float)Math.sin(time*.17);
         float digestive=(float)Math.min(.055,.012*profile.gizzard()+.018*profile.ferment()+.006*profile.absorption()+.006*profile.pancreas());
         float crop=(float)Math.min(1,profile.crop()/2),lipid=(float)Math.min(1,profile.fat());
-        for(int i=0;i<vertices.length;i+=3){
+        for(int i=0;i<length;i+=3){
             V p=new V(vertices[i],vertices[i+1],vertices[i+2]),relative=p.sub(c);
             float down=com.codex.blacklight.forge.WingMath.clamp(.5F-relative.dot(up)/h,0,1),weight;
             float width,ventral;

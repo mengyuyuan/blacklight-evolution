@@ -173,20 +173,38 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         // All wave frequencies repeat after 50,000 ticks. Reduce before casting
         // to float so old worlds retain sub-tick liquid motion.
         float materialTime=(float)(morph.materialTime()%50_000D);
-        // Fit only this character's third-person weapons. Keep attachment positions,
-        // first-person projections and the existing armour's proportions unchanged.
-        float fit=1F;
-        if(thirdPerson&&com.codex.blacklight.client.model.MercerPlayerMesh.active(player)) {
-            float armor=com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,PowerForm.ARMOR,partial);
-            fit=net.minecraft.util.Mth.lerp(net.minecraft.util.Mth.clamp(armor,0F,1F),.82F,1F);
+        final float fit=1F;
+        if(morph.transitioning()){
+            var viewer=net.minecraft.client.Minecraft.getInstance();
+            boolean simple=thirdPerson&&player!=viewer.player&&com.codex.blacklight.client.renderer.CombatDetail.at(
+                    player.distanceToSqr(viewer.gameRenderer.getMainCamera().getPosition())).simpleSleeve();
+            var rig=PlayerMotionController.skeleton();
+            for(int hand=0;hand<2;hand++){
+                if(side>=0&&side!=hand)continue;
+                boolean left=hand==1;
+                var limb=morph.arm(left);
+                float fill=limb.lining();
+                if(fill<=.01F)continue;
+                var out=buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
+                for(int section=0;section<2;section++){
+                    boolean forearm=section==1;
+                    var joint=forearm?(left?rig.handL:rig.handR):(left?rig.armL:rig.armR);
+                    stack.pushPose();
+                    try{
+                        applyJoint(stack,poses[joint.getId()]);
+                        stack.scale(fit,forearm?fit:1F,fit);
+                        LimbWeave.segment(out,stack.last(),light,forearm,fill,materialTime,morph.flow(),left,simple);
+                    }finally{stack.popPose();}
+                }
+            }
         }
         for(var part:parts) {
             if(part.surface().growth()<=.001F)continue;
             var form=part.form();var mesh=forms.computeIfAbsent(form,
                     f->new ClawArmModel(f==PowerForm.CLAWS?"claw_blender":"form_"+f.id()));
-            if(side!=1)renderHand(player,InteractionHand.MAIN_HAND,poses,false,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
+            if(side!=1&&part.uses(false))renderHand(player,InteractionHand.MAIN_HAND,poses,false,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
                     form==morph.target()?hammer[0]:null,fit,guard==null?0F:guard.right);
-            if(side!=0&&WeaponMorphTiming.arm(form,true))renderHand(player,InteractionHand.OFF_HAND,poses,true,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
+            if(side!=0&&part.uses(true))renderHand(player,InteractionHand.OFF_HAND,poses,true,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
                     form==morph.target()?hammer[1]:null,fit,guard==null?0F:guard.left);
         }
         if (!player.isInvisible())

@@ -65,7 +65,7 @@ public final class BuildingAssimilation {
                 ||Math.abs(pos.getX()-c.origin.getX())>BuildingInfectionConfig.RADIUS.get()||Math.abs(pos.getZ()-c.origin.getZ())>BuildingInfectionConfig.RADIUS.get()||Math.abs(pos.getY()-c.origin.getY())>BuildingInfectionConfig.HEIGHT.get())return false;
         var before=level.getBlockState(pos);boolean parasite=isParasiteBlock(before)&&BuildingInfectionConfig.value(BuildingInfectionConfig.ASSIMILATE_PARASITE);
         int cost=parasite?1:COST;
-        if(c.severed.contains(pos.asLong())||!convertible(level,pos,before)||!c.assimilation.room(before)||!c.supply.pay(cost))return false;
+        if(TerrainWards.protects(level,pos)||c.severed.contains(pos.asLong())||!convertible(level,pos,before)||!c.assimilation.room(before)||!c.supply.pay(cost))return false;
         int variant=TissueGrowth.sample(pos.asLong()^c.origin.asLong(),180)>.70?1:0;boolean committed=false;c.assimilating=true;
         try{
             if(!NaturalInfectionPlacement.place(level,pos,tissue(variant)))return false;
@@ -89,7 +89,7 @@ public final class BuildingAssimilation {
             if(!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)){c.assimilation.cells.remove(entry.getKey());c.assimilation.cells.put(entry.getKey(),entry.getValue());continue;}
             var current=level.getBlockState(pos);
             c.assimilating=true;
-            try{if(!current.equals(tissue(entry.getValue().tissue))||NaturalInfectionPlacement.place(level,pos,c.assimilation.original(entry.getValue()))){c.assimilation.cells.remove(entry.getKey());data.setDirty();}
+            try{if(!current.equals(tissue(entry.getValue().tissue))||NaturalInfectionPlacement.restore(level,pos,c.assimilation.original(entry.getValue()))){c.assimilation.cells.remove(entry.getKey());data.setDirty();}
                 else{c.assimilation.cells.remove(entry.getKey());c.assimilation.cells.put(entry.getKey(),entry.getValue());}}
             finally{c.assimilating=false;}
         }

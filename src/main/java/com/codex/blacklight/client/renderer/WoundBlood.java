@@ -69,6 +69,7 @@ public final class WoundBlood {
         int budget=pressure>=70 ? 12 : pressure>=40 ? 20 : pressure>=20 ? 32 : 48;
         float detail=com.codex.blacklight.client.SceneDetail.spray(pressure,player.position().distanceToSqr(point),
                 hit.charged(),com.codex.blacklight.client.PresentationSettings.effects());
+        if(!hit.charged())detail*=BattleFrames.secondary(player.position().distanceToSqr(point));
         int count=Math.min(budget-contactDrops,Math.round((flight.drops*hit.size()+(hit.charged()?2:0))*detail));
         if (count <= 0) return;
         contactDrops += count;
@@ -425,7 +426,8 @@ public final class WoundBlood {
     private static void splat(BlockHitResult hit,float radius,int red,Vec3 velocity){
         long gameTick=scene.getGameTime();
         if(splatTick!=gameTick){splatTick=gameTick;splatsThisTick=0;}
-        if(splatsThisTick>=MAX_SPLATS_PER_TICK)return;
+        var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        if(splatsThisTick>=Math.round(MAX_SPLATS_PER_TICK*BattleFrames.secondary(camera.distanceToSqr(hit.getLocation()))))return;
         splatsThisTick++;
         Vec3 normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal()),center=hit.getLocation().add(normal.scale(.0025));
         Vec3 x=normal.cross(Math.abs(normal.y)<.85?new Vec3(0,1,0):new Vec3(1,0,0)).normalize(),y=normal.cross(x);
@@ -448,9 +450,8 @@ public final class WoundBlood {
         SPLATS.add(new Splat(center,normal,List.copyOf(rim),hit.getBlockPos(),scene.getBlockState(hit.getBlockPos()),red,light,gameTick));
     }
     private static void vertex(VertexConsumer out,PoseStack stack,Vec3 point,Vec3 normal,int red,int alpha,int light){
-        out.vertex(stack.last().pose(),(float)point.x,(float)point.y,(float)point.z).color(red,9,16,net.minecraft.util.Mth.clamp(alpha,0,255))
-                .uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
-                .normal(stack.last().normal(),(float)normal.x,(float)normal.y,(float)normal.z).endVertex();
+        int argb=(net.minecraft.util.Mth.clamp(alpha,0,255)<<24)|(red<<16)|0x0910;
+        ConsumedMobVisuals.vertex(stack,out,light,point,normal,argb,.5F,.5F);
     }
     @SubscribeEvent public static void tick(ClientTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         reset();var mc=Minecraft.getInstance();if(scene==null||mc.isPaused())return;long now=scene.getGameTime();
@@ -471,10 +472,16 @@ public final class WoundBlood {
             float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
             int light=s.light;Vec3 center=s.center.subtract(camera);
             int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
-            for(int i=0;i<s.rim.size();i++){
-                Vec3 a=center.add(s.rim.get(i).scale(growth)),b=center.add(s.rim.get((i+1)%s.rim.size()).scale(growth));
+            if(BattleFrames.busy()&&center.lengthSqr()>18*18&&s.rim.size()==8){
+                // Four opposite, collision-tested points preserve the stretch and face.
+                for(int i=0;i<8;i+=2)vertex(out,stack,center.add(s.rim.get(i).scale(growth)),s.normal,red,alpha,light);
+                continue;
+            }
+            int step=BattleFrames.pressure()>0&&center.lengthSqr()>18*18?2:1;
+            for(int i=0;i<s.rim.size();i+=step){
+                Vec3 a=center.add(s.rim.get(i).scale(growth)),b=center.add(s.rim.get((i+step)%s.rim.size()).scale(growth));
                 vertex(out,stack,center,s.normal,red,alpha,light);vertex(out,stack,a,s.normal,red,alpha,light);
-                vertex(out,stack,b,s.normal,red,alpha,light);vertex(out,stack,b.lerp(center,.5),s.normal,red,alpha,light);
+                vertex(out,stack,b,s.normal,red,alpha,light);vertex(out,stack,b,s.normal,red,alpha,light);
             }
         }
     }

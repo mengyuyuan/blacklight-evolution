@@ -20,8 +20,8 @@ public final class DisguiseControls {
     public static final KeyMapping SWITCH=new KeyMapping("key.blacklight.disguise",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_X,"key.categories.blacklight");
     public static final KeyMapping ABILITY=new KeyMapping("key.blacklight.species_ability",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_Y,"key.categories.blacklight");
     private static net.minecraft.client.player.LocalPlayer owner;
-    private static boolean down,pending;
-    private static int heldTicks;
+    private static boolean down;
+    private static final DisguisePress gesture = new DisguisePress();
     private static boolean jumpHeld;
     private DisguiseControls(){}
     public static void keys(RegisterKeyMappingsEvent e){e.register(SWITCH);e.register(ABILITY);}
@@ -50,7 +50,7 @@ public final class DisguiseControls {
     }
     @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent e){if(e.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         var mc=Minecraft.getInstance();if(mc.getWindow()==null)return;
-        if(owner!=mc.player){owner=mc.player;down=physical();pending=false;heldTicks=0;}
+        if(owner!=mc.player){owner=mc.player;down=physical();gesture.cancel();}
         boolean jump=mc.player!=null && mc.level!=null && mc.screen==null && SkillBindings.down(mc.options.keyJump);
         if(jump && !jumpHeld){
             var bosses=mc.level.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,mc.player.getBoundingBox().inflate(46),
@@ -59,10 +59,8 @@ public final class DisguiseControls {
         }
         jumpHeld=jump;
         press(physical());
-        if(pending){
-            if(!valid()){pending=false;heldTicks=0;}
-            else if(down&&++heldTicks>=7){pending=false;mc.setScreen(new com.codex.blacklight.client.screen.MorphWheelScreen(SWITCH));}
-        }
+        if(gesture.pending() && gesture.tick(valid() && down))
+            mc.setScreen(new com.codex.blacklight.client.screen.MorphWheelScreen(SWITCH));
         while(SWITCH.consumeClick()){}
         while(ABILITY.consumeClick())if(valid()&&DisguiseSystem.active(mc.player)&&!MorphKeyRouter.claimsMapping(ABILITY))PacketDistributor.sendToServer(new com.codex.blacklight.network.SpeciesAbilityPayload());
     }
@@ -78,37 +76,22 @@ public final class DisguiseControls {
         var mc=Minecraft.getInstance();
         if(pressed && mc.player!=null && mc.getConnection()!=null && mc.screen==null && mc.isWindowActive()
                 && com.codex.blacklight.combat.ConsumeVisual.carrying(ModAttachments.getData(mc.player,ModAttachments.GRAB_STAGE))){
-            pending=false;heldTicks=0;
+            gesture.cancel();
             PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));
             return;
         }
-        if(pressed && valid() && mc.player.isShiftKeyDown() && hasStealthBioBombTarget(mc.player)){
-            pending=false;heldTicks=0;
-            PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));
-            return;
-        }
-        if(pressed&&valid()){pending=true;heldTicks=0;}
-        if(released){
-            if(pending&&valid())PacketDistributor.sendToServer(new DisguiseTogglePayload());
-            pending=false;heldTicks=0;
+        if(pressed && valid()) gesture.begin(mc.player.isShiftKeyDown() && hasStealthBioBombTarget(mc.player));
+        if(released && gesture.pending()){
+            switch(gesture.release(valid(), mc.player!=null && mc.player.isShiftKeyDown())){
+                case IMPLANT -> PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));
+                case DISGUISE -> PacketDistributor.sendToServer(new DisguiseTogglePayload());
+                case NONE -> {}
+            }
         }
     }
     public static boolean hasStealthBioBombTarget(net.minecraft.world.entity.player.Player player) {
-        if (player == null || player.level() == null || com.codex.blacklight.combat.ConsumeVisual.holding(ModAttachments.getData(player, ModAttachments.GRAB_STAGE))) return false;
-        var state = ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
-        if (!com.codex.blacklight.power.HellerWeaponRules.canUseBioBomb(state)) return false;
-        double range = com.codex.blacklight.power.HellerWeaponRules.BIO_BOMB_STEALTH_RANGE;
-        double maxSq = range * range;
-        var eye = player.getEyePosition();
-        var look = player.getLookAngle().normalize();
-        for (var e : player.level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, player.getBoundingBox().inflate(range + 0.5))) {
-            if (e == player || !e.isAlive() || e.isSpectator()) continue;
-            if (e instanceof net.minecraft.world.entity.player.Player other && !player.canHarmPlayer(other)) continue;
-            var rel = e.getBoundingBox().getCenter().subtract(eye);
-            double dSq = rel.lengthSqr();
-            if (dSq <= maxSq && dSq > 1e-4 && rel.normalize().dot(look) >= 0.45 && player.hasLineOfSight(e)) return true;
-        }
-        return false;
+        return player != null && player.level() != null && !ModAttachments.getData(player, ModAttachments.CONSUMING)
+                && com.codex.blacklight.combat.BioBombSystem.findStealthTarget(player) != null;
     }
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST) public static void hand(RenderHandEvent e){

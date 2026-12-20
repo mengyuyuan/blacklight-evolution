@@ -5,7 +5,6 @@ import com.codex.blacklight.infection.TissueMorphogenesis;
 import com.codex.blacklight.infection.TissueChimera;
 import com.codex.blacklight.mixin.client.AgeableModelAccessor;
 import com.codex.blacklight.mixin.client.ModelPartChildrenAccessor;
-import com.google.gson.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.*;
@@ -15,10 +14,16 @@ import java.util.*;
 
 /** Reads real bind geometry. Registry/species names never select organ geometry. */
 final class ProceduralTissueBlueprint {
-    record Definition(JsonObject source,Map<String,ModelPart> parts) {}
+    record RegionSpec(TissueMorphogenesis.Region data,int cubeSlot,Map<TissueMorphogenesis.Mesh,float[][]> parents) {
+        RegionSpec(TissueMorphogenesis.Region data,int cubeSlot){this(data,cubeSlot,Map.of());}
+    }
+    record Definition(List<RegionSpec> regions,Map<String,ModelPart> parts) {}
     record Snapshot(TissueChimera.Body body,ModelPart anchor,Matrix4f bind,TissueMorphogenesis.Box anchorBox,Map<ModelPart,Matrix4f> transforms,Map<String,ModelPart> paths) {}
     private static final Map<EntityModel<?>,Snapshot> NATIVE=new WeakHashMap<>();
-    static void reloadNative(){NATIVE.clear();}
+    // A species has many organ layouts but only one rest skeleton per model and layer.
+    private record Skeleton(Map<String,ModelPart> parts,TissueMorphogenesis.PreparedRig rig,List<Secondary> secondary) {}
+    private static final Map<EntityModel<?>,Skeleton> SKINS=new WeakHashMap<>(),COATS=new WeakHashMap<>();
+    static void reloadNative(){NATIVE.clear();SKINS.clear();COATS.clear();}
     /** Read immutable native bind geometry, including muzzle, horns and limb proportions. */
     static Snapshot snapshot(EntityModel<?> model){return NATIVE.computeIfAbsent(model,ProceduralTissueBlueprint::snapshotNative);}
     private static Snapshot snapshotNative(EntityModel<?> model){
@@ -82,7 +87,7 @@ final class ProceduralTissueBlueprint {
     static Definition generate(EntityModel<?> model,int variant,boolean coat) {
         return generate(model,variant,coat,-1);
     }
-    static Definition generate(EntityModel<?> model,int variant,boolean coat,int donorPlan) {
+    private static Skeleton skeleton(EntityModel<?> model,boolean coat) {
         Map<String,ModelPart> parts=new TreeMap<>();Map<ModelPart,Matrix4f> bind=new IdentityHashMap<>();
         var root=ReceiverModelPose.root(model);
         if(root!=null)collect(root,"root",new Matrix4f(),parts,bind);
@@ -139,20 +144,28 @@ final class ProceduralTissueBlueprint {
                 }
             }
         }
-        var plan=TissueMorphogenesis.generate(variant,bones,!coat,donorPlan);
-        var source=new JsonObject();source.addProperty("format",1);source.addProperty("procedural",true);
-        source.addProperty("organCount",plan.organs());var regions=new Gson().toJsonTree(plan.regions()).getAsJsonArray();int faces=plan.faces();
+        return new Skeleton(Map.copyOf(parts),TissueMorphogenesis.prepareRig(bones),List.copyOf(secondary));
+    }
+    static Definition generate(EntityModel<?> model,int variant,boolean coat,int donorPlan) {
+        var rest=(coat?COATS:SKINS).computeIfAbsent(model,m->skeleton(m,coat));
+        var secondary=rest.secondary();
+        // Additional surfaces depend on the remaining face budget for this variant.
+        Map<String,ModelPart> parts=secondary.isEmpty()?rest.parts():new HashMap<>(rest.parts());
+        var plan=TissueMorphogenesis.generatePrepared(variant,rest.rig(),!coat,donorPlan);
+        // Keep the generator's typed stages, faces and bone frames all the way to binding.
+        var regions=new ArrayList<RegionSpec>(plan.regions().size()+secondary.size());
+        for(var region:plan.regions())regions.add(new RegionSpec(region,-1));
+        int faces=plan.faces();
         for(var extra:secondary) {
             var addition=TissueMorphogenesis.generate(variant,List.of(extra.bone),false);
             if(regions.size()+addition.regions().size()>TissueMorphogenesis.MAX_BONES||faces+addition.faces()>TissueMorphogenesis.MAX_FACES)continue;
             for(var region:addition.regions()) {
-                var value=new Gson().toJsonTree(region).getAsJsonObject();value.addProperty("cubeSlot",extra.cubeSlot);regions.add(value);
+                regions.add(new RegionSpec(region,extra.cubeSlot));
                 parts.put(extra.bone.path(),extra.part);
             }
             faces+=addition.faces();
         }
-        source.add("regions",regions);
-        return new Definition(source,Map.copyOf(parts));
+        return new Definition(List.copyOf(regions),Map.copyOf(parts));
     }
     private static TissueMorphogenesis.V value(Vector3f v){return new TissueMorphogenesis.V(v.x,v.y,v.z);}
     private static TissueMorphogenesis.V direction(Matrix4f inverse,float x,float y,float z){return value(inverse.transformDirection(new Vector3f(x,y,z)).normalize());}

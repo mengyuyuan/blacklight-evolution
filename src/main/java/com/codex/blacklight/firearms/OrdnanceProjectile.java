@@ -66,6 +66,8 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         // Existing mechanical radius, armor, occupant policy and terrain branch
         // stay separate; this patch changes only living body's blast reception.
         if(owner!=null)VehicleDamageBridge.blast(level,owner,d,center,this,null);
+        if (owner instanceof net.minecraft.server.level.ServerPlayer player && currentImpact(epoch) && ownsImpact(level, owner))
+            com.codex.blacklight.combat.ExternalOrdnance.blast(player, d, center, this);
         if(!currentImpact(epoch)||owner!=null&&!ownsImpact(level,owner))return;
         if(owner!=null)FirearmBlockDamage.blast(level,owner,d,center);
         if(!currentImpact(epoch)||owner!=null&&!ownsImpact(level,owner))return;
@@ -79,6 +81,8 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
                 &&level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()==HitResult.Type.MISS;
     }
     private static boolean allowedLiving(ServerLevel level,LivingEntity owner,LivingEntity target){
+        if (owner instanceof net.minecraft.server.level.ServerPlayer
+                && com.codex.blacklight.combat.ExternalOrdnance.passenger(target)) return false;
         if(!target.isAlive()||target.isRemoved()||target.level()!=level||FirearmsCombat.protectedTarget(owner,target))return false;
         return !(owner instanceof net.minecraft.world.entity.player.Player a&&target instanceof net.minecraft.world.entity.player.Player b)
                 ||level.getServer().isPvpAllowed()&&a.canHarmPlayer(b);

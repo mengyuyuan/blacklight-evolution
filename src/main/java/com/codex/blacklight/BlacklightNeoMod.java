@@ -41,11 +41,19 @@ public final class BlacklightNeoMod {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.power.PlayerEvolutionConfig.SPEC, "blacklight-player-evolution-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.GameplayBalanceConfig.SPEC, "blacklight-gameplay-server.toml");
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) -> {
-            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
-                if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig)
+            var spec = event.getConfig().getSpec();
+            if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig) {
+                if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
                     com.codex.blacklight.config.GameplayBalanceConfig.migrateOutbreakSchedule();
-                com.codex.blacklight.infection.EvolutionTuning.reload();
+                    com.codex.blacklight.config.GameplayBalanceConfig.migrateDensityDefaults();
+                } else if (spec == com.codex.blacklight.infection.OutbreakConfig.SPEC) {
+                    com.codex.blacklight.infection.OutbreakConfig.migrateDensityDefaults();
+                } else if (spec == com.codex.blacklight.config.InfectionEcologyConfig.SPEC) {
+                    com.codex.blacklight.config.InfectionEcologyConfig.migrateDensityDefaults();
+                }
             }
+            if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
+                com.codex.blacklight.infection.EvolutionTuning.reload();
         });
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) -> {
             if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
@@ -79,6 +87,10 @@ public final class BlacklightNeoMod {
             com.codex.blacklight.power.BiomassRules.initialize();
             com.codex.blacklight.power.PrototypeMetabolism.initialize();
             com.codex.blacklight.animation.MotionLibrary.requireInstalled();
+            // Only immutable classpath data and local math. No level, actor or GL access.
+            java.util.concurrent.CompletableFuture.runAsync(
+                    ()->com.codex.blacklight.combat.StalkerContact.prepare(),net.minecraft.Util.backgroundExecutor())
+                    .exceptionally(error->{LOGGER.warn("Cannot prepare stalker contact samples",error);return null;});
             var health=(net.minecraft.world.entity.ai.attributes.RangedAttribute)net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH;
             ((com.codex.blacklight.mixin.HealthAttributeLimitAccessor)health).blacklight$setMaximum(Math.max(health.getMaxValue(),1e24));
         }));

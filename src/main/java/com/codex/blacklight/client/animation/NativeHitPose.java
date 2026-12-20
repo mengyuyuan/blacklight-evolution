@@ -15,10 +15,14 @@ public final class NativeHitPose {
      * consume or committed weapon move outranks it. Shared by the renderer and multiplayer QA. */
     public static float visibleWeight(net.minecraft.world.entity.LivingEntity entity,float partial){
         var hit=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.HIT_REACTION);
-        if(com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).active()||hit.weight(entity.level().getGameTime(),partial)<=0||!available(entity))return 0;
-        // A player's own grab or consume outranks any flinch; the server rejects it too.
-        if(entity instanceof net.minecraft.world.entity.player.Player&&com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUMING)
-                &&com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.GRAB_STAGE)!=com.codex.blacklight.combat.ConsumeVisual.NONE)return 0;
+        if(com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).active()||hit.weight(entity.level().getGameTime(),partial)<=0||(!(entity instanceof net.minecraft.world.entity.player.Player)&&!available(entity)))return 0;
+        if(entity instanceof net.minecraft.world.entity.player.Player player){
+            if(ModAttachments.peekData(player,ModAttachments.GRAB_STAGE,0)!=0
+                    ||ModAttachments.peekData(player,ModAttachments.CONSUME_RECOVERY,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()
+                    ||com.codex.blacklight.power.ShieldGuard.flash(player)
+                    ||com.codex.blacklight.power.UtilityPowerSystem.shieldReady(player)
+                    ||com.codex.blacklight.movement.WallPoseState.get(player)!=null||player.isPassenger())return 0;
+        }
         // A player's own committed attack outranks an incoming flinch.
         if(entity instanceof net.minecraft.world.entity.player.Player&&com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.WEAPON_VISUAL).spec()!=null)return 0;
         // Any player action started at or after the hit (combo swing, dodge, landing) supersedes the flinch.
@@ -29,7 +33,13 @@ public final class NativeHitPose {
     public static boolean apply(net.minecraft.world.entity.LivingEntity entity,com.codex.blacklight.animation.BlacklightSkeleton armature,BlacklightPose pose,float partial){
         if(visibleWeight(entity,partial)<=0)return false;
         var hit=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.HIT_REACTION);
-        var clip=MotionLibrary.find(key(hit.motion())).orElseThrow();
+        if(entity instanceof net.minecraft.world.entity.player.Player && hit.kind()!=HitReaction.DEATH
+                &&hit.kind()!=HitReaction.DOWN&&hit.kind()!=HitReaction.GETUP){
+            return ContactPose.apply(pose,hit,BlacklightRenderPose.rawFacing(entity,partial),
+                    entity.level().getGameTime(),partial,entity.onGround());
+        }
+        var clip=MotionLibrary.find(key(hit.motion())).orElse(null);
+        if(clip==null)return false;
         float age=entity.level().getGameTime()-hit.started()+partial;
         float progress=hit.kind()==HitReaction.GETUP?hit.progress(entity.level().getGameTime(),partial):
                 hit.kind()==HitReaction.DOWN?.45F:net.minecraft.util.Mth.clamp(age/(hit.kind()==HitReaction.LAUNCH||hit.kind()==HitReaction.SLAM?12:Math.min(12,hit.duration())),0,1);

@@ -12,10 +12,15 @@ public final class GrappleMotion {
                 (visual.stage()==ConsumeVisual.CAPTURE || ConsumeVisual.carrying(visual.stage()));
     }
     public static int receiverTurn(LivingEntity victim,ConsumeVisual visual) {
-        return active(visual) && !greeneGrip(victim,visual) ? 0 : 180;
+        return pairedReceiver(visual) && !greeneGrip(victim,visual) ? 0 : 180;
+    }
+    /** Ground throws retain the receiver until release. The actor and its palm/blade anchor use separate clips. */
+    public static boolean pairedReceiver(ConsumeVisual visual) {
+        return visual.stage() == ConsumeVisual.THROW || active(visual);
     }
     public static boolean active(ConsumeVisual visual){return visual.stage()==ConsumeVisual.CAPTURE||visual.stage()==ConsumeVisual.HOLD||visual.stage()==ConsumeVisual.GRAB_ATTACK||visual.stage()==ConsumeVisual.AIR_THROW||visual.stage()==ConsumeVisual.AIR_HOLD;}
     public static String key(LivingEntity owner,ConsumeVisual visual){
+        if(visual.stage()==ConsumeVisual.THROW)return "hold";
         if(visual.stage()==ConsumeVisual.AIR_THROW)return AerialCarryMotion.THROW_KEY;
         if(visual.stage()==ConsumeVisual.GRAB_ATTACK)return HeldSlamMotion.KEY;
         if(visual.stage()==ConsumeVisual.CAPTURE)return "capture";
@@ -38,12 +43,12 @@ public final class GrappleMotion {
         var owner=entity.level().getEntity(visual.consumerId());return owner instanceof LivingEntity living?living:entity;
     }
     public static String sceneKey(LivingEntity entity,ConsumeVisual visual){
-        if(active(visual))return key(owner(entity,visual),visual);
+        if(pairedReceiver(visual))return key(owner(entity,visual),visual);
         var form=com.codex.blacklight.power.PowerForm.values()[com.codex.blacklight.forge.WingMath.clamp(visual.form(),0,com.codex.blacklight.power.PowerForm.values().length-1)];
         return ConsumeSequence.clipKey(form,ConsumeSequence.mountedStage(visual.stage()),visual.variant());
     }
     public static float sceneProgress(LivingEntity entity,ConsumeVisual visual,float partial){
-        return active(visual)?progress(owner(entity,visual),visual,partial):visual.motionProgress(entity.level().getGameTime(),partial);
+        return pairedReceiver(visual)?progress(owner(entity,visual),visual,partial):visual.motionProgress(entity.level().getGameTime(),partial);
     }
     public static float receiverProgress(LivingEntity entity,ConsumeVisual visual,float partial){
         float progress=sceneProgress(entity,visual,partial);

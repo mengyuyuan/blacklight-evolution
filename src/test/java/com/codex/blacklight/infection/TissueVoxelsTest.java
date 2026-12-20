@@ -8,6 +8,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TissueVoxelsTest {
+    @Test void mergingShadingLeavesTheSameShellAndSeparateWound(){
+        float[][] tris={{-1,4,-1, 1,4,-1, 0,12,0},{1,4,-1, 1,4,1, 0,12,0},
+                {1,4,1, -1,4,1, 0,12,0},{-1,4,1, -1,4,-1, 0,12,0},{2,1,0, 3,1,1, 3,1,0}};
+        var result=TissueVoxels.convert(tris,new int[]{3,3,3,3,1},new float[]{-4,-4,-4},new float[]{4,4,4},.9F,14,true);
+        assertEquals(1,result.smoothCount());
+        assertArrayEquals(tris[4],result.full().get(0).p());
+        assertFalse(result.distantShell().isEmpty());
+        var close=result.full().subList(1,result.full().size());
+        assertEquals(area(close),area(result.distantShell()),1.e-3);
+    }
+    private static double area(List<TissueVoxels.Tri> tris){
+        double area=0;
+        for(var t:tris){
+            var p=t.p();
+            double a=p[3]-p[0],b=p[4]-p[1],c=p[5]-p[2],x=p[6]-p[0],y=p[7]-p[1],z=p[8]-p[2];
+            area+=(Math.abs(b*z-c*y)+Math.abs(c*x-a*z)+Math.abs(a*y-b*x))*.5;
+        }
+        return area;
+    }
+
     @Test void hornBecomesAxisAlignedBlocks(){
         // A slanted spike leaving the top of a 8x8x8 cube.
         float[] low={-4,-4,-4},high={4,4,4};

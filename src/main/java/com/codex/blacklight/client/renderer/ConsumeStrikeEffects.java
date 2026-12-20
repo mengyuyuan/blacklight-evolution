@@ -54,9 +54,9 @@ public final class ConsumeStrikeEffects {
     }
     public static boolean landing(ClientLevel current,Vec3 at,int victim,long started) {
         world(current);
-        return ground(at,ConsumeGroundSurface.Load.BODY,victim,started,seed(victim,started,-2));
+        return ground(at,ConsumeGroundSurface.Load.BODY,victim,started,seed(victim,started,-2),null);
     }
-    private static boolean ground(Vec3 at,ConsumeGroundSurface.Load load,int victim,long scene,long seed) {
+    private static boolean ground(Vec3 at,ConsumeGroundSurface.Load load,int victim,long scene,long seed,Vec3 support) {
         double time=now(level);
         for(var other:landings){
             if(other.victim==victim&&other.scene==scene&&time-other.born>=0&&time-other.born<1.35
@@ -66,7 +66,7 @@ public final class ConsumeStrikeEffects {
         if(surface==null)return false;
         at=surface.contact();
         var source=surface.tiles().get(0);var pos=source.pos();var state=source.state();
-        TerrainRipple.consume(level,surface,load,seed,time);
+        TerrainRipple.consume(level,surface,load,seed,time,support);
         float size=load==ConsumeGroundSurface.Load.BODY?.88F:load==ConsumeGroundSurface.Load.MAUL?1.44F:1.22F;
         int color=state.getMapColor(level,pos).col;
         if(color==0)color=0x8b8176;
@@ -97,6 +97,25 @@ public final class ConsumeStrikeEffects {
             case "heel_stamp","head_drop","hammer_press","beat_crush","mount_maul" -> side.scale(hand*.65).add(front.scale(.32)).add(0,.36,0);
             default -> front.add(side.scale(.34*hand)).add(0,.19,0);
         };
+        boolean paired = scene.stage()==ConsumeVisual.HUNTER_CONSUME
+                && !(victim instanceof net.minecraft.world.entity.player.Player)
+                && com.codex.blacklight.combat.HeavyConsume.braced(victim);
+        if (paired) {
+            // Keep the spray in the direction of the second load, including
+            // when a shared sound cue is used for very different actions.
+            axis = switch (scene.heavyMove()) {
+                case CRUSH -> ordinal == 0 ? front.scale(.48).add(0,.83,0)
+                        : side.scale(hand*.68).add(front.scale(.38)).add(0,.18,0);
+                case KNEE -> front.scale(.59).add(0,ordinal==0?.18:.89,0);
+                case VAULT, PRESS -> side.scale(hand*.84).add(front.scale(.22)).add(0,.21,0);
+                case LASH, FLURRY, BIND -> front.scale(ordinal==0?.62:-.88).add(side.scale(.32*hand)).add(0,.28,0);
+                case ORIGINAL, RAKE -> side.scale(hand).add(0,ordinal==0?.31:-.32,0);
+            };
+        }
+        var viewer = Minecraft.getInstance();
+        boolean nearGrip = scene.stage()==ConsumeVisual.HUNTER_CONSUME && viewer.getCameraEntity()==actor
+                && viewer.options.getCameraType().isFirstPerson();
+        if (nearGrip) axis = side.scale(hand).add(front.scale(.45)).add(0, .2, 0);
         axis=axis.normalize();
         boolean headBurst=head && (wound==ConsumeWound.HEAD_CRUSH || wound==ConsumeWound.FINISHING_CRUSH);
         boolean metal=PlayerHitEffects.metalAt(victim,point);
@@ -111,13 +130,21 @@ public final class ConsumeStrikeEffects {
                 case PUNCTURE -> FleshStrike.QUILL;
                 default -> cue.equals("hunter_jaw")?FleshStrike.CLAW:FleshStrike.FIST;
             };
+            if (paired) strike = switch (scene.heavyMove()) {
+                case RAKE -> FleshStrike.CLAW;
+                case ORIGINAL -> FleshStrike.EDGE;
+                case LASH, FLURRY, BIND -> FleshStrike.LASH;
+                case CRUSH -> FleshStrike.HAMMER;
+                case PRESS, VAULT, KNEE -> FleshStrike.FIST;
+            };
             float size=intercepted?.58F:headBurst?1.48F:wound==ConsumeWound.JAB?.63F:
                     wound==ConsumeWound.LACERATION?1.24F:.95F;
             size*=net.minecraft.util.Mth.clamp((float)Math.sqrt(Math.max(.6,victim.getBbWidth())),.9F,1.85F);
-            if(mounted && ordinal>=2)size*=1.22F;
+            if (nearGrip) size *= .52F;
+            else if(mounted && ordinal>=2)size*=1.22F;
             if(bursts.size()>=64)bursts.remove(0);
             bursts.add(new Burst(point,axis,new SprayEmitterPath(point,axis,false),strike,size,headBurst||mounted,metal,random,now(current)));
-            if((mounted&&ordinal>=1)||headBurst){
+            if(!nearGrip && ((mounted&&ordinal>=1)||headBurst)){
                 Vec3 crossAxis=axis.scale(-.55).add(side.scale(-hand*.45)).add(0,.68,0).normalize();
                 if(bursts.size()>=64)bursts.remove(0);
                 bursts.add(new Burst(point,crossAxis,new SprayEmitterPath(point,crossAxis,false),
@@ -129,15 +156,20 @@ public final class ConsumeStrikeEffects {
                 ||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("mount_fist")||cue.equals("mount_blade")
                 ||cue.equals("mount_claw")||cue.equals("hunter_rend");
         boolean maul=cue.equals("head_drop")||cue.equals("hammer_press")||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend");
+        if (paired) {
+            heavyGround = HeavySeparation.floorImpact(scene.heavyMove(),ordinal);
+            maul = scene.heavyMove() == com.codex.blacklight.combat.HeavyConsumeMove.CRUSH;
+        }
         if(heavyGround){
             Vec3 probeOrigin=mounted?victim.position().add(0,.35,0):point.add(0,.045,0);
+            if (paired) probeOrigin = new Vec3(point.x,victim.getY()+.35,point.z);
             double reach=mounted?1.15:Math.min(.45,Math.max(.21,victim.getBbWidth()*.52+.06));
             var floor=current.clip(new ClipContext(probeOrigin,probeOrigin.add(0,-reach,0),
                     ClipContext.Block.COLLIDER,ClipContext.Fluid.ANY,victim));
             if(floor.getType()==HitResult.Type.BLOCK && floor.getDirection()==Direction.UP){
                 var load=maul?ConsumeGroundSurface.Load.MAUL:ConsumeGroundSurface.Load.STAMP;
                 var at=floor.getLocation();
-                if(ground(at,load,victim.getId(),scene.started(),random)){
+                if(ground(at,load,victim.getId(),scene.started(),random,paired?actor.position():null)){
                     floorContact=at;
                 }
             }
@@ -148,6 +180,13 @@ public final class ConsumeStrikeEffects {
             double mountScale=mounted?(cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend")||cue.equals("mount_blade")?1.65:1.38):1.0;
             if(mounted)mountScale*=ordinal==0?0.80:ordinal==1?1.0:1.22;
             kickPitch=(quietGrip?.32:headBurst?2.55:cue.equals("knee_bump")?-1.58:1.18)*mountScale;
+            if (paired) kickPitch = switch (scene.heavyMove()) {
+                case CRUSH -> ordinal==0 ? -1.24 : 2.03;
+                case KNEE -> ordinal==0 ? .67 : -1.38;
+                case PRESS, VAULT -> 1.19;
+                case BIND, FLURRY, LASH -> ordinal==0 ? .62 : -.83;
+                case RAKE, ORIGINAL -> .72;
+            };
             kickRoll=hand*(wound==ConsumeWound.CUT||wound==ConsumeWound.LACERATION?1.55:quietGrip?.18:.75)*mountScale;
             kickYaw=hand*(mounted?0.75:0.42)*mountScale;
         }

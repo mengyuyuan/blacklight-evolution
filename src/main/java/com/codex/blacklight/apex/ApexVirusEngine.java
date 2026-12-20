@@ -1,5 +1,9 @@
 package com.codex.blacklight.apex;
 
+import net.minecraft.server.MinecraftServer;
+import com.codex.blacklight.config.GameplayBalanceConfig;
+import com.codex.blacklight.infection.OutbreakRules;
+import com.codex.blacklight.infection.OutbreakConfig;
 import com.codex.blacklight.combat.CrossModDamageRules;
 import com.codex.blacklight.compat.ParasiteSupremacy;
 import com.codex.blacklight.entity.BlacklightHunter;
@@ -396,65 +400,60 @@ public final class ApexVirusEngine {
         if (level == null || level.isClientSide || bonusMass <= 0) return;
         ApexWorldData world = ApexWorldData.get(level);
         if (!world.active()) return;
-        int ecoMass = world.addEcosystemGeneMass(bonusMass);
-        long now = level.getServer().overworld().getGameTime();
-        long elapsed = now - world.lastStageUpAt();
-        int promoted = evaluateStage(world.stage(), 0, 0, 0, 0, ecoMass, elapsed);
-        if (promoted > world.stage()) {
-            world.setStage(promoted, now);
-            ApexService.broadcastWorld(level.getServer(), true, false);
-            for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
-                if (isFakePlayer(sp) || sp.connection == null) continue;
-                ApexEvolutionState evo = ModAttachments.getData(sp, ModAttachments.APEX_EVOLUTION).copy();
-                if (promoted > evo.stage()) {
-                    evo.setStage(promoted);
-                    ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, evo);
-                }
-                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", promoted), false);
-            }
-        }
+        world.addEcosystemGeneMass(bonusMass);
     }
 
     public static void awardColonyAssimilation(ServerLevel level, int bonusMass) {
         if (level == null || level.isClientSide || bonusMass <= 0) return;
         ApexWorldData world = ApexWorldData.get(level);
         if (!world.active()) return;
-        awardEcosystemEvolution(level, bonusMass);
-        long now = level.getServer().overworld().getGameTime();
-        int ecoMass = world.ecosystemGeneMass();
-        int initialWorldStage = world.stage();
+        world.addEcosystemGeneMass(bonusMass);
         for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
             if (isFakePlayer(sp) || sp.connection == null) continue;
-            long elapsed = now - world.lastStageUpAt();
             ApexEvolutionState evo = ModAttachments.getData(sp, ModAttachments.APEX_EVOLUTION).copy();
             evo.addPlunder(0, bonusMass, false, false);
-            int curStage = Math.max(evo.stage(), world.stage());
-            int targetStage = evaluateStage(curStage, evo.plunderStacks(), evo.absorbedGeneMass(),
-                    evo.externalEliteKills(), evo.externalBossKills(), ecoMass, elapsed);
-            if (targetStage > curStage) {
-                evo.setStage(targetStage);
-                if (targetStage > world.stage()) {
-                    world.setStage(targetStage, now);
-                    ApexService.broadcastWorld(level.getServer(), true, false);
-                }
-                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", targetStage), false);
-            } else if (world.stage() > evo.stage()) {
-                evo.setStage(world.stage());
-            }
             ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, evo);
         }
-        if (world.stage() > initialWorldStage) {
-            int finalStage = world.stage();
-            for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
+    }
+
+    // Outbreak stages 0..4 map to Apex I..V. The player may enable Apex after the
+    // outbreak started, so only count server ticks since Apex itself was activated.
+    static boolean canAdvance(ApexWorldData world, long now, int dayTicks) {
+        if (!world.active() || world.stage() >= ApexWorldData.MAX_STAGE
+                || now < world.activatedAt() || now - world.lastStageUpAt() < 600L) return false;
+        return world.stage() <= OutbreakRules.stage(now - world.activatedAt(), dayTicks);
+    }
+
+    // Recheck banked credit on the existing 40-tick ecology pass. A player who
+    // qualified early need not kill again. No per-kill player scan or stage skip.
+    static void advanceIfReady(MinecraftServer server, ApexWorldData world, long now) {
+        if (!canAdvance(world, now, OutbreakConfig.progressionDayTicks())) return;
+        int current = world.stage();
+        int mass = world.ecosystemGeneMass();
+        long elapsed = now - world.lastStageUpAt();
+        int next = evaluateStage(current, 0, 0, 0, 0, mass, elapsed);
+        var players = server.getPlayerList().getPlayers();
+        if (next == current) {
+            for (ServerPlayer sp : players) {
                 if (isFakePlayer(sp) || sp.connection == null) continue;
                 ApexEvolutionState evo = ModAttachments.getData(sp, ModAttachments.APEX_EVOLUTION);
-                if (evo.stage() < finalStage) {
-                    ApexEvolutionState updated = evo.copy();
-                    updated.setStage(finalStage);
-                    ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, updated);
-                    sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", finalStage), false);
-                }
+                if (evo.worldEpoch() != world.worldEpoch()) continue;
+                next = evaluateStage(current, evo.plunderStacks(), evo.absorbedGeneMass(),
+                        evo.externalEliteKills(), evo.externalBossKills(), mass, elapsed);
+                if (next > current) break;
             }
+        }
+        if (!world.promoteStage(next, now)) return;
+        ApexService.broadcastWorld(server, true, false);
+        for (ServerPlayer sp : players) {
+            if (isFakePlayer(sp) || sp.connection == null) continue;
+            ApexEvolutionState evo = ModAttachments.getData(sp, ModAttachments.APEX_EVOLUTION);
+            if (evo.stage() < next) {
+                evo = evo.copy();
+                evo.setStage(next);
+                ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, evo);
+            }
+            sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", next), false);
         }
     }
 
@@ -486,14 +485,20 @@ public final class ApexVirusEngine {
             return Component.literal("[DX-1118 上位基因] 未激活（潜行+右键可重新打开协议终端）");
         }
         ApexEvolutionState evo = ModAttachments.getData(sp, ModAttachments.APEX_EVOLUTION);
-        int st = Math.max(world.stage(), evo.stage());
+        int st = world.stage();
         String nextHint = switch (st) {
-            case 1 -> "下一阶(II): 基因质量≥500 或 掠夺≥5 或 击杀精英≥1";
-            case 2 -> "下一阶(III 解封巨像上位抗性): 混合质量≥1800+(精英≥2/掠夺≥18) 或 生态质量≥3000";
-            case 3 -> "下一阶(IV 巨像上位坏死+孢子催熟): 混合质量≥4800+(精英≥5/掠夺≥35) 或 生态质量≥7500";
-            case 4 -> "下一阶(V 终末夺权+反杀): 混合质量≥10000+(Boss≥2/精英≥10/掠夺≥60) 或 生态质量≥15000";
-            default -> "已达终极第 V 阶段 · 生态/巨像全解封";
+            case 1 -> "混合质量≥500 或 掠夺≥5 或 精英/Boss≥1";
+            case 2 -> "混合质量≥1800 且 (精英≥2/掠夺≥18/Boss≥1) 或 生态质量≥3000";
+            case 3 -> "混合质量≥4800 且 (精英≥5/掠夺≥35/Boss≥1) 或 生态质量≥7500";
+            case 4 -> "混合质量≥10000 且 (Boss≥2/精英≥10/掠夺≥60) 或 生态质量≥15000";
+            default -> "已达终极第 V 阶段";
         };
+        if (st < ApexWorldData.MAX_STAGE) {
+            long days = Math.max(0L, sp.server.overworld().getGameTime() - world.activatedAt())
+                    / OutbreakConfig.progressionDayTicks();
+            nextHint = "下一阶需满 " + days + "/" + GameplayBalanceConfig.stageDay(st - 1)
+                    + " 天，并满足 " + nextHint;
+        }
         return Component.literal(String.format(java.util.Locale.ROOT,
                 "[DX-1118 上位基因 Stage %d/5] 生物进化加速=%.1fx · 菌毯/建筑=%.0fx · 个人[掠夺=%d 质量=%d 精英=%d Boss=%d] · 世界生态质量=%d | %s",
                 st, world.tissueGrowthMultiplier(), (double) world.effectiveGrowthSpeed(),
@@ -561,6 +566,8 @@ public final class ApexVirusEngine {
             int stacksGain = boss ? (victimMax >= 9000.0F ? 12 : 6) : elite ? 3 : 1;
             int massGain = evolutionMassForMaxHp(victimMax, external, vanillaBoss, consumed);
             evo.addPlunder(stacksGain, massGain, elite, boss);
+            // Commit before grantConsumeAdaptation reads and updates the attachment.
+            ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, evo);
             applyPlunderAttributes(sp, evo);
 
             if (consumed) {
@@ -570,24 +577,6 @@ public final class ApexVirusEngine {
                     ApexTerrainSpread.stepWave(sl, 18, true);
                 }
             }
-
-            ApexWorldData world = ApexWorldData.get(sp.server);
-            int curStage = Math.max(evo.stage(), world.stage());
-            long now = sp.server.overworld().getGameTime();
-            int targetStage = evaluateStage(curStage, evo.plunderStacks(), evo.absorbedGeneMass(),
-                    evo.externalEliteKills(), evo.externalBossKills(), world.ecosystemGeneMass(),
-                    now - world.lastStageUpAt());
-            if (targetStage > curStage) {
-                evo.setStage(targetStage);
-                if (targetStage > world.stage()) {
-                    world.setStage(targetStage, now);
-                    ApexService.broadcastWorld(sp.server, true, false);
-                }
-                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", targetStage), false);
-            } else if (world.stage() > evo.stage()) {
-                evo.setStage(world.stage());
-            }
-            ModAttachments.setData(sp, ModAttachments.APEX_EVOLUTION, evo);
         } else if (isApexTitan(killer) && killer.level() instanceof ServerLevel sl) {
             awardEcosystemEvolution(sl, evolutionMassForMaxHp(victimMax, external, vanillaBoss, consumed));
         }

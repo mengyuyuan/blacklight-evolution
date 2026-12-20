@@ -437,7 +437,8 @@ public final class TendrilWebEntity extends Entity {
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
             if (bioBombMode() && e.getId() == entityData.get(ANCHOR_ID)) continue;
             // Filter before movement, debuffs, strands and hits. A cancelled hit cannot undo a pull.
-            if (!CombatTargeting.damageable(owner, e) || ConsumeSystem.grappleProtected(e)) continue;
+            if (e.isPassenger() && com.codex.blacklight.combat.ExplicitTarget.mechanical(e.getRootVehicle())
+                    || !CombatTargeting.damageable(owner, e) || ConsumeSystem.grappleProtected(e)) continue;
             Vec3 chest = e.position().add(0.0, e.getBbHeight() * (bioBombMode() ? .55 : .5), 0.0);
             if (chest.distanceToSqr(center) <= rSq && BioBombAnchor.clear(level, this, chest)) {
                 list.add(e);

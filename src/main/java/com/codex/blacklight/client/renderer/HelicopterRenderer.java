@@ -10,9 +10,10 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 
 public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopter> {
+    private static final ResourceLocation TEXTURE=new ResourceLocation("blacklight","textures/entity/blackwatch_helicopter.png");
     private final HelicopterModel model=new HelicopterModel();
     public HelicopterRenderer(EntityRendererProvider.Context context){super(context);shadowRadius=2.5F;}
-    @Override public ResourceLocation getTextureLocation(BlackwatchHelicopter entity){return new ResourceLocation("blacklight","textures/entity/blackwatch_helicopter.png");}
+    @Override public ResourceLocation getTextureLocation(BlackwatchHelicopter entity){return TEXTURE;}
     @Override public void render(BlackwatchHelicopter entity,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
         pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(yaw));pose.mulPose(Axis.ZP.rotationDegrees(entity.bank()));
         model.pose(entity,partial);

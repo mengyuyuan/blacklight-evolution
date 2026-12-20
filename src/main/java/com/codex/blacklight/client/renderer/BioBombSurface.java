@@ -26,7 +26,7 @@ final class BioBombSurface {
         double stress = opening ? 1 : smooth(age/fuse);
         double split = opening ? smooth((age-1)/7) : 0;
         double flare = opening ? smooth((age-6.5)/3.5) : 0;
-        double growth = opening || thrown ? 1 : .34+.66*smooth(age/11);
+        double growth = growth(packed, now);
         double yaw = -Math.toRadians(Mth.rotLerp(partial,living.yBodyRotO,living.yBodyRot));
         double h = living.getBbHeight(), w = living.getBbWidth();
         boolean upright = h > w*1.65;
@@ -87,5 +87,11 @@ final class BioBombSurface {
                 mesh.barb(root,bend,end,width*open*1.68,a,heat);
             }
         }
+    }
+
+    static double growth(long packed, double now) {
+        if (HellerWeaponRules.bioBombHostStage(packed) == HellerWeaponRules.BIO_BOMB_STAGE_CONVULSE
+                || HellerWeaponRules.bioBombHostFuse(packed) == HellerWeaponRules.BIO_BOMB_FUSE_TICKS) return 1;
+        return .34 + .66 * smooth((now - HellerWeaponRules.bioBombImplantedAt(packed)) / 11);
     }
 }

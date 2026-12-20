@@ -29,13 +29,97 @@ public final class CombatMovementGameTest {
     }
 
     private static void combatTick(ServerPlayer p) {
+        combatTick(p,()->{});
+    }
+
+    private static void combatTick(ServerPlayer p,Runnable input) {
         p.tickCount++;
+        input.run();
         WeaponCombatSystem.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
     }
 
     private static void movementTick(ServerPlayer p) {
         p.tickCount++;
         PrototypeMovementSystem.onPlayerTick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
+    }
+
+    private static void contactTick(ServerPlayer p) {
+        com.codex.blacklight.combat.PlayerContact.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
+    }
+
+    private static com.codex.blacklight.combat.HitReaction reaction(ServerPlayer p) {
+        return ModAttachments.peekData(p,ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=80)
+    public static void firstMoveIntoWallFollowsContactOnceThenTouchesDown(GameTestHelper h) {
+        floor(h);
+        h.setBlock(4,40,3,Blocks.STONE);
+        h.setBlock(4,41,3,Blocks.STONE);
+        h.setBlock(4,42,3,Blocks.STONE);
+        var victim=actor(h,false);
+        victim.setPos(h.absoluteVec(new Vec3(4.5,40.6,2.6)));
+        var striker=actor(h,true);
+        striker.setYRot(90);
+        com.codex.blacklight.combat.WeaponImpact.apply(striker,victim,WeaponMove.COMBO_PAIN,new Vec3(0,0,1),true);
+        var initial=reaction(victim);
+        h.assertTrue(initial.duration()>4 && Math.abs(initial.yaw())<.01,"impulse direction must win over the attacker's head yaw");
+        victim.move(MoverType.SELF,victim.getDeltaMovement());
+        h.assertTrue(victim.horizontalCollision,"fixture expected a solid face on the first move");
+        contactTick(victim);
+        var wall=reaction(victim);
+        h.assertTrue(com.codex.blacklight.combat.PlayerContact.wall(wall),"first collision must keep the pre-clip launch");
+        h.runAfterDelay(1,()->{
+            victim.setDeltaMovement(0,0,.9);
+            victim.move(MoverType.SELF,victim.getDeltaMovement());
+            contactTick(victim);
+            h.assertTrue(reaction(victim).equals(wall),"a second wall tick restarted the impact");
+        });
+        h.runAfterDelay(3,()->{
+            victim.move(MoverType.SELF,new Vec3(0,-2,0));
+            h.assertTrue(victim.onGround(),"fixture never reached ground");
+            contactTick(victim);
+            var landed=reaction(victim);
+            h.assertTrue(com.codex.blacklight.combat.PlayerContact.landing(landed),"missing collision to landing handoff");
+            h.assertTrue(landed.started()+landed.duration()==initial.started()+initial.duration(),"wall or ground changed the PvP recovery window");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=80)
+    public static void collisionFlagWithoutSolidFaceCannotCauseWallPose(GameTestHelper h) {
+        var p=actor(h,false);
+        p.setDeltaMovement(0,0,.9);
+        var profile=com.codex.blacklight.combat.ImpactProfile.of(WeaponMove.COMBO_PAIN);
+        h.assertTrue(com.codex.blacklight.combat.ImpactControl.begin(p,profile,0),"missing heavy impact");
+        var first=reaction(p);
+        p.horizontalCollision=true;
+        contactTick(p);
+        h.assertTrue(reaction(p).equals(first),"world without a face played a wall reaction");
+        p.setPos(p.position().add(12,0,0));
+        contactTick(p);
+        p.setOnGround(true);contactTick(p);
+        h.assertTrue(reaction(p).equals(first),"teleport retained a pending landing");
+        h.succeed();
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=80)
+    public static void movingLandingHasNoDodgeProtection(GameTestHelper h) {
+        floor(h);
+        for(boolean forward:new boolean[]{true,false}) {
+            var p=actor(h,true);
+            var movement=ModAttachments.getData(p,ModAttachments.MOVEMENT_STATE);
+            movement.observeLanding(false,-.92,p.getY()+9);
+            PrototypeMovementSystem.acceptInput(p,false,false,forward?1:0,0,forward,false);
+            p.setDeltaMovement(.71,0,.21);
+            movementTick(p);
+            var action=ModAttachments.peekData(p,ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);
+            h.assertTrue(com.codex.blacklight.animation.LandingMotionPolicy.ROLL.equals(action.clipId())==forward,
+                    "roll must follow travel intent, got "+action.clipId()+" forward="+forward);
+            if(forward)h.assertTrue(Math.abs(action.yaw()+73.52)<1,"roll followed view instead of travel");
+            h.assertTrue(!movement.hopping()&&!movement.hopInvulnerable(),"landing spent a dodge or enabled i-frames");
+        }
+        h.succeed();
     }
 
     private static void evade(ServerPlayer p,int forward,int right) {
@@ -63,6 +147,56 @@ public final class CombatMovementGameTest {
 
     private static void floor(GameTestHelper h) {
         for(int x=3;x<=6;x++)for(int z=1;z<=12;z++)h.setBlock(x,39,z,Blocks.STONE);
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=80)
+    public static void walkingKeepsOriginalComboDeadline(GameTestHelper h) {
+        floor(h);
+        for(var form:new PowerForm[]{PowerForm.CLAWS,PowerForm.BLADE,PowerForm.HAMMERFISTS}){
+            int early=form==PowerForm.CLAWS?8:13;
+            for(int second:new int[]{early,25,45}){
+                checkLink(h,form,second,0,0,null);
+                checkLink(h,form,second,1,0,null);
+                checkLink(h,form,second,0,-1,null);
+            }
+            checkLink(h,form,25,1,0,WeaponCombatSystem::prepareFormSwitch);
+            checkLink(h,form,25,1,0,WeaponCombatSystem::cancel);
+            checkLink(h,form,25,1,0,p->{
+                PrototypeMovementSystem.acceptInput(p,false,true,1,0,false,false,false);
+                var motion=ModAttachments.getData(p,ModAttachments.MOVEMENT_STATE);
+                h.assertTrue(motion.hopping(),"expected a ground evade after releasing the animation");
+                // Simulate returning to the same stance before the old link expires.
+                motion.cancelHop();p.setOnGround(true);p.setDeltaMovement(Vec3.ZERO);
+            });
+        }
+        h.succeed();
+    }
+
+    private static void checkLink(GameTestHelper h,PowerForm form,int second,int forward,int side,
+                                  java.util.function.Consumer<ServerPlayer> interrupt){
+        var p=actor(h,true);
+        var state=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);
+        if(form!=PowerForm.CLAWS){state.unlock(form);state.activate(form);}
+        PrototypeMovementSystem.acceptInput(p,false,false,forward,side,false,false,false);
+        WeaponCombatSystem.acceptInput(p,true,false);
+        var opener=ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL).spec();
+        h.assertTrue(opener!=null&&opener.nextAttack()!=null,"expected grounded opener "+form);
+        for(int t=1;t<=second;t++){
+            int tick=t;
+            combatTick(p,()->{
+                PrototypeMovementSystem.acceptInput(p,false,false,forward,side,false,false,false);
+                if(tick==1)WeaponCombatSystem.acceptInput(p,false,false);
+                if(tick==second){
+                    if(forward!=0||side!=0)h.assertTrue(!WeaponCombatSystem.active(p),"movement still locked at "+tick+" for "+form);
+                    if(interrupt!=null)interrupt.accept(p);
+                    WeaponCombatSystem.acceptInput(p,true,false);
+                }
+            });
+        }
+        var expected=second==45||interrupt!=null?opener:opener.nextAttack();
+        var actual=ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL).spec();
+        h.assertTrue(actual==expected,"expected "+expected+" got "+actual+" at "+second+" motion "+forward+","+side);
+        WeaponCombatSystem.cancel(p);
     }
 
     @GameTest(template="wall_test",timeoutTicks=40)

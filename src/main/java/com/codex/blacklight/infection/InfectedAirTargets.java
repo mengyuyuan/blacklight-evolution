@@ -39,17 +39,18 @@ public final class InfectedAirTargets {
     private static boolean hasRange(Mob actor, LivingEntity target, BlackwatchHelicopter craft) {
         double distance = craft == null ? actor.distanceTo(target)
                 : actor.getBoundingBox().getCenter().distanceTo(craft.getBoundingBox().getCenter());
-        if (spitter(actor)) return distance <= MutantMove.SPITTER_SHOT.initiationRange();
+        if (actor instanceof BlacklightMutant mutant && spitter(actor))
+            return distance <= MutantMove.SPITTER_SHOT.initiationRange() && mutant.airShotReady(target);
         if (actor instanceof BlacklightInfectedHost host) {
             if (host.isMetamorphosing() || DevourerFeedingSystem.isDevourer(host)) return false;
             if (host.isEvolved()) {
                 return host.evolvedArchetype() == EvolvedSpecialMove.VOLLEY.type
-                        && distance >= 5 && distance <= EvolvedSpecialMove.VOLLEY.range + host.getBbWidth();
+                        && host.evolvedAirReady(target) && distance >= 5 && distance <= EvolvedSpecialMove.VOLLEY.range + host.getBbWidth();
             }
-            if (host.nativeCombat().canEngageAir(craft != null, distance)) return true;
+            if (host.nativeCombat().canEngageAir(target, craft != null, distance)) return true;
         }
         if (craft != null) return false;
-        if (actor instanceof RangedAttackMob && NativeInfection.active(actor)) return true;
+        if (actor instanceof RangedAttackMob && NativeInfection.active(actor)) return distance <= 16;
         return distance < 9 && (actor instanceof BlacklightInfectedHost || NativeInfection.active(actor))
                 && TissueSecretion.canEngageAir(actor, target);
     }

@@ -28,5 +28,7 @@ void main() {
         float weight=exp(-abs(sampleDepth-depth)/max(0.25,depth*0.1));
         sum+=texture(DiffuseSampler,uv)*weight;total+=weight;
     }
-    fragColor=vec4((sum/total).rgb,centre.a);
+    // Sky and fog can have zero alpha despite valid scene colour. The final blit
+    // composites against a cleared target, so this full-screen pass must be opaque.
+    fragColor=vec4((sum/total).rgb,1.0);
 }

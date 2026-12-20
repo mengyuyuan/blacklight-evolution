@@ -129,4 +129,48 @@ class TissueEvolutionTest {
     }
     private static V centre(float[] points,int offset){V sum=new V(0,0,0);for(int i=offset;i<offset+24;i+=3)sum=sum.add(new V(points[i],points[i+1],points[i+2]));return sum.mul(.125F);}
     private static float extent(float[] points,int axis){float lo=Float.POSITIVE_INFINITY,hi=Float.NEGATIVE_INFINITY;for(int i=axis;i<points.length;i+=3){lo=Math.min(lo,points[i]);hi=Math.max(hi,points[i]);}return hi-lo;}
+
+    @Test void growthFieldsUseOnlyLiveVerticesAndKeepNeighbouringLimbsSeparate() {
+        var state=new TissueEvolution.State(3,1.7F,.8F,.17F,.9F,.53F,
+                new TissueAggregate.Form(.53F,.72F,.15F,.24F,-1));
+        for(int role=0;role<7;role++)for(boolean ground:new boolean[]{true,false}){
+            var bone=new Bone("bone",role,new Box(new V(-2,-4,-2),new V(2,13,2)),UP,FRONT,RIGHT,
+                    new V(-3,1,0),List.of(new Clearance(RIGHT,2.25F)));
+            var field=new TissueEvolution.GrowthField(bone,state,ground);
+            float[] input={4,11,-3,-5,0,2,0,7,6,22,23,24};
+            float[] output=input.clone();
+            field.apply(output,9);
+            for(int i=0;i<9;i+=3){
+                var a=TissueEvolution.develop(bone,new V(input[i],input[i+1],input[i+2]),state,ground);
+                assertArrayEquals(a.array(),Arrays.copyOfRange(output,i,i+3));
+            }
+            assertArrayEquals(new float[]{22,23,24},Arrays.copyOfRange(output,9,12));
+        }
+    }
+
+    @Test void vitalAndDigestiveMotionLeaveUnusedSurfaceStorageAlone() {
+        var bone=torso();
+        var state=new net.minecraft.nbt.CompoundTag();
+        state.putString("Route","AIR");state.putBoolean("Working",true);
+        var digestion=new TissueDigestion.Profile(1,1,1,1,1,1,0);
+        var field=TissueVitalMotion.field(bone,new TissueVitals.Profile(0,2,0,0,0,1,0,0),state,38F);
+        var positions=new float[]{-3,3,2,4,10,-2,4,11,2};
+        float[] prefix=Arrays.copyOf(positions,6);
+        TissueDigestiveMotion.surface(prefix,bone,digestion,state,25F);
+        TissueDigestiveMotion.surface(positions,6,bone,digestion,state,25F);
+        field.apply(prefix);
+        field.apply(positions,6);
+        assertArrayEquals(prefix,Arrays.copyOf(positions,6));
+        assertArrayEquals(new float[]{4,11,2},Arrays.copyOfRange(positions,6,9));
+    }
+
+    @Test void growthClipsBothSidesOfLimbCorridorsWithoutChangingOtherSlots() {
+        var box=new Box(new V(1,-5,-2),new V(5,5,2));
+        var bone=new Bone("leg",4,box,UP,FRONT,RIGHT,new V(0,0,0),
+                List.of(new Clearance(RIGHT,1.75F),new Clearance(FRONT,1.25F)));
+        var state=new TissueEvolution.State(4,.8F,.35F,.22F,.12F,.3F);
+        var input=new float[]{7,0,3,-1,0,-3,3,0,0,17,18,19};
+        new TissueEvolution.GrowthField(bone,state,true).apply(input,9);
+        assertArrayEquals(new float[]{4.75F,0,1.25F,1.25F,0,-1.25F,3,0,0,17,18,19},input,1e-5F);
+    }
 }

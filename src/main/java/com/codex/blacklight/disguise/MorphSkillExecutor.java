@@ -53,7 +53,8 @@ import net.minecraftforge.common.util.FakePlayer;
  * Executes captured skills on the player's Live Symbiont Body (Forge 1.20.1).
  */
 public final class MorphSkillExecutor {
-    private static final Map<UUID, long[]> PLAYER_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<UUID, MorphCooldowns> ABILITIES = new ConcurrentHashMap<>();
+    private static final java.util.Set<UUID> DISPLAYED_SLOTS = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, long[]> LAST_TRIGGER_TICK = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Map<String, List<java.lang.reflect.Method>>> METHOD_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, java.util.Optional<java.lang.reflect.Method>> MCREATOR_EXEC_CACHE = new ConcurrentHashMap<>();
@@ -75,24 +76,31 @@ public final class MorphSkillExecutor {
 
     public static void clearCooldowns(UUID playerId) {
         if (playerId != null) {
-            PLAYER_COOLDOWNS.remove(playerId);
+            ABILITIES.remove(playerId);
+            DISPLAYED_SLOTS.remove(playerId);
             LAST_TRIGGER_TICK.remove(playerId);
         }
     }
 
     public static boolean hasAnyCooldown(ServerPlayer player) {
         if (player == null) return false;
-        return PLAYER_COOLDOWNS.containsKey(player.getUUID())
+        return DISPLAYED_SLOTS.contains(player.getUUID())
                 || LAST_TRIGGER_TICK.containsKey(player.getUUID())
                 || ModAttachments.peekData(player, ModAttachments.SPECIES_READY_AT, 0L) != 0L;
     }
 
     public static void clearCooldowns(ServerPlayer player) {
         if (player == null) return;
-        boolean hadMap = PLAYER_COOLDOWNS.containsKey(player.getUUID())
+        ABILITIES.remove(player.getUUID());
+        clearSlots(player);
+    }
+
+    static void clearSlots(ServerPlayer player) {
+        boolean hadMap = DISPLAYED_SLOTS.contains(player.getUUID())
                 || LAST_TRIGGER_TICK.containsKey(player.getUUID());
         long prevReady = ModAttachments.peekData(player, ModAttachments.SPECIES_READY_AT, 0L);
-        clearCooldowns(player.getUUID());
+        DISPLAYED_SLOTS.remove(player.getUUID());
+        LAST_TRIGGER_TICK.remove(player.getUUID());
         if (DisguiseSystem.canSync(player) && (hadMap || prevReady != 0L)) {
             if (prevReady != 0L) {
                 ModAttachments.setData(player, ModAttachments.SPECIES_READY_AT, 0L);
@@ -101,15 +109,44 @@ public final class MorphSkillExecutor {
         }
     }
 
+    private static MorphCooldowns.Window cooldown(ServerPlayer player,DisguiseIdentity identity,CapturedSkill skill,long now){
+        var book=ABILITIES.get(player.getUUID());
+        var current=book==null?null:book.read(identity,skill,now);
+        if(current==null && skill.skillId().startsWith("organ:")){
+            // The organ cast itself also persists its deadline on the player through reconnects.
+            long until=player.getPersistentData().getLong("BlacklightOrganReady_"+skill.skillId().substring(6));
+            var saved=new MorphCooldowns.Window(until,skill.cooldownTicks());
+            if(saved.active(now))return saved;
+        }
+        return current;
+    }
+
+    static void restoreSlots(ServerPlayer player,DisguiseIdentity identity){
+        long now=player.level().getGameTime();
+        var skills=identity.profile().skills();
+        for(int i=0;i<skills.size();i++){
+            var skill=skills.get(i);
+            var timer=cooldown(player,identity,skill,now);
+            if(timer==null)continue;
+            DISPLAYED_SLOTS.add(player.getUUID());
+            if(skill.kind()==CapturedSkill.SkillKind.SPECIES_TRAIT)
+                ModAttachments.setData(player,ModAttachments.SPECIES_READY_AT,timer.readyAt());
+            if(DisguiseSystem.canSync(player))
+                PacketDistributor.sendToPlayer(player,new MorphPayloads.MorphCooldownSyncPayload(i,timer.readyAt(),timer.duration()));
+        }
+    }
+
     public static void syncSpeciesTraitCooldown(ServerPlayer player, long readyAt, int durationTicks) {
         if (player == null || player.level().isClientSide) return;
         DisguiseIdentity identity = ModAttachments.peekData(player, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
         List<CapturedSkill> skills = identity.profile().skills();
         if (skills.isEmpty()) return;
-        long[] cds = PLAYER_COOLDOWNS.computeIfAbsent(player.getUUID(), ignored -> new long[MorphProfile.MAX_SKILLS]);
+
         for (int i = 0; i < Math.min(skills.size(), MorphProfile.MAX_SKILLS); i++) {
             if (skills.get(i).kind() == CapturedSkill.SkillKind.SPECIES_TRAIT) {
-                cds[i] = readyAt;
+                DISPLAYED_SLOTS.add(player.getUUID());
+                ABILITIES.computeIfAbsent(player.getUUID(),ignored->new MorphCooldowns())
+                        .start(identity,skills.get(i),player.level().getGameTime(),readyAt,durationTicks);
                 if (DisguiseSystem.canSync(player)) {
                     PacketDistributor.sendToPlayer(player,
                             new MorphPayloads.MorphCooldownSyncPayload(i, readyAt, Math.max(1, durationTicks)));
@@ -120,7 +157,8 @@ public final class MorphSkillExecutor {
     }
 
     public static void clearAllCooldowns() {
-        PLAYER_COOLDOWNS.clear();
+        ABILITIES.clear();
+        DISPLAYED_SLOTS.clear();
         LAST_TRIGGER_TICK.clear();
     }
 
@@ -204,18 +242,27 @@ public final class MorphSkillExecutor {
                 || skill.boundKeyCode() == MorphKeyPool.MOUSE_RIGHT;
         float charge = validateCharge(rawCharge, chargeableSlot, elapsedTicks);
 
-        long[] cds = PLAYER_COOLDOWNS.get(player.getUUID());
-        if (cds != null && now < cds[slotIndex]) {
-            long sec = Math.max(1L, (cds[slotIndex] - now + 19L) / 20L);
+        var timer=cooldown(player,identity,skill,now);
+        if (timer!=null) {
+            long sec = Math.max(1L, (timer.readyAt() - now + 19L) / 20L);
             Component msg = Component.translatable("message.blacklight.species_cooldown", sec);
             player.displayClientMessage(msg, true);
             FieldNotes.record(player, msg);
             return false;
         }
 
+        if (MorphBodyManager.impactCommitted(player)) return false;
         boolean executed = false;
         try {
-            if (MorphIntrinsicSkills.handles(skill.skillId())) {
+            if (skill.skillId().startsWith("organ:")) {
+                int cost=MorphOrgans.cost(skill);
+                var state=ModAttachments.peekData(player,ModAttachments.PLAYER_STATE,null);
+                if(state==null || state.getBiomass()<cost){
+                    player.displayClientMessage(Component.literal("生物质不足 · 需要 "+cost+" 点"),true);
+                    return false;
+                }
+                executed = MorphBodyManager.beginOrgan(player, body, skill, charge);
+            } else if (MorphIntrinsicSkills.handles(skill.skillId())) {
                 executed = MorphIntrinsicSkills.execute(player, body, skill, charge);
             } else if (skill.skillId().startsWith("preset:")) {
                 executed = executePreset(player, body, skill, charge);
@@ -241,7 +288,7 @@ public final class MorphSkillExecutor {
             return false;
         }
 
-        if (body != null) {
+        if (body != null && !skill.skillId().startsWith("organ:")) {
             long castWindow = (skill.kind() == CapturedSkill.SkillKind.ANIM_ACTION
                     || skill.kind() == CapturedSkill.SkillKind.AI_GOAL)
                     ? (85L + Math.round(charge * 20L))
@@ -250,6 +297,7 @@ public final class MorphSkillExecutor {
         }
         player.swing(InteractionHand.MAIN_HAND, true);
         if (body != null
+                && !skill.skillId().startsWith("organ:")
                 && skill.kind() != CapturedSkill.SkillKind.AI_GOAL
                 && skill.kind() != CapturedSkill.SkillKind.ANIM_ACTION) {
             MorphBodyManager.triggerBodyAttackAnimation(player, body, skill, charge);
@@ -264,7 +312,9 @@ public final class MorphSkillExecutor {
             default -> skill.cooldownTicks();
         };
         long readyAt = now + cooldownTicks;
-        PLAYER_COOLDOWNS.computeIfAbsent(player.getUUID(), ignored -> new long[MorphProfile.MAX_SKILLS])[slotIndex] = readyAt;
+        ABILITIES.computeIfAbsent(player.getUUID(),ignored->new MorphCooldowns())
+                .start(identity,skill,now,readyAt,cooldownTicks);
+        DISPLAYED_SLOTS.add(player.getUUID());
         if (!(player instanceof FakePlayer) && player.connection != null) {
             PacketDistributor.sendToPlayer(player, new MorphPayloads.MorphCooldownSyncPayload(slotIndex, readyAt, cooldownTicks));
         }
@@ -679,7 +729,10 @@ public final class MorphSkillExecutor {
                 level.playSound(null, player.blockPosition(), SoundEvents.ENDER_DRAGON_SHOOT, SoundSource.PLAYERS, 1.0F, 1.0F);
                 yield true;
             }
-            case "preset:dragon_dive", "preset:hunter_pounce", "preset:goliath_charge", "preset:juggernaut_charge", "preset:supreme_charge" -> {
+            case "preset:hunter_pounce" -> MorphBodyManager.beginImpact(player, body, MorphImpact.Move.LEAP, charge);
+            case "preset:hunter_slam" -> MorphBodyManager.beginImpact(player, body, MorphImpact.Move.SLAM, charge);
+            case "preset:evolved_surge" -> MorphBodyManager.beginImpact(player, body, MorphImpact.Move.SURGE, charge);
+            case "preset:dragon_dive", "preset:goliath_charge", "preset:juggernaut_charge", "preset:supreme_charge" -> {
                 boolean isDragonDive = "preset:dragon_dive".equals(id);
                 double dashSpeed = isDragonDive ? 1.85D : 1.45D;
                 double dashY = isDragonDive && look.y < -0.15D
@@ -738,8 +791,8 @@ public final class MorphSkillExecutor {
                 level.playSound(null, player.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 0.9F, 1.2F);
                 yield true;
             }
-            case "preset:creeper_blast", "preset:hunter_slam", "preset:supreme_spike", "preset:supreme_devastator",
-                 "preset:goliath_eruption", "preset:greene_howl", "preset:juggernaut_hammer", "preset:ravager_roar", "preset:evolved_surge" -> {
+            case "preset:creeper_blast", "preset:supreme_spike", "preset:supreme_devastator",
+                 "preset:goliath_eruption", "preset:greene_howl", "preset:juggernaut_hammer", "preset:ravager_roar" -> {
                 float radius = (id.contains("supreme") || id.contains("goliath") || id.contains("greene") ? 9.0F : 5.5F) * (1.0F + charge * 0.25F);
                 float power = (id.contains("supreme") || id.contains("goliath") ? 45.0F : 24.0F) * powerScale;
                 level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, player.getX(), player.getY() + 0.5D, player.getZ(), 2, 0.8D, 0.4D, 0.8D, 0.0D);
@@ -863,7 +916,9 @@ public final class MorphSkillExecutor {
                 player.setDeltaMovement(look.x * 1.15D * speedScale, Math.max(0.32D, look.y * 0.65D + 0.15D), look.z * 1.15D * speedScale);
                 player.hurtMarked = true;
                 float dmg = (float) Math.max(6.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)) * powerScale;
-                boolean cave = body instanceof net.minecraft.world.entity.monster.CaveSpider;
+                boolean cave = body instanceof net.minecraft.world.entity.monster.CaveSpider
+                        || body instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
+                        && "minecraft:cave_spider".equals(host.speciesId());
                 for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().expandTowards(look.scale(3.0D)).inflate(1.8D),
                         e -> isValidSkillTarget(player, e))) {
                     if (t.hurt(level.damageSources().playerAttack(player), dmg)) {

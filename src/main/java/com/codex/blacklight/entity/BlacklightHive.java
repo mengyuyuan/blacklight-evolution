@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.registry.*;
 import com.codex.blacklight.infection.AirPopulation;
@@ -56,12 +57,19 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     @Override public boolean isPushable(){return false;}
     @Override public void knockback(double strength,double x,double z){}
     @Override public void push(double x,double y,double z){}
+    private boolean takeHiveHit(DamageSource source,float amount){
+        float before=getHealth();
+        boolean accepted=super.hurt(source,amount);
+        if(accepted&&getHealth()<before&&source.getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker)
+            com.codex.blacklight.infection.HiveAlarm.signal(this,attacker);
+        return accepted;
+    }
     @Override public boolean hurt(DamageSource source,float amount){
-        if(com.codex.blacklight.combat.ConsumeLastChance.executing(this) || com.codex.blacklight.combat.HiveDefense.fullDamage(source))return super.hurt(source,amount);
+        if(com.codex.blacklight.combat.ConsumeLastChance.executing(this) || com.codex.blacklight.combat.HiveDefense.fullDamage(source))return takeHiveHit(source,amount);
         if(level().isClientSide||level().getGameTime()<nextConventionalHit)return false;
         float chip=com.codex.blacklight.combat.HiveDefense.chipDamage(amount);
         if(chip<=0)return false;
-        boolean accepted=super.hurt(source,chip);
+        boolean accepted=takeHiveHit(source,chip);
         // TaCZ clears vanilla invulnerableTime between normal/AP damage and
         // every bullet. Keep a separate server-owned structural hit interval.
         if(accepted)nextConventionalHit=level().getGameTime()+com.codex.blacklight.combat.HiveDefense.CHIP_INTERVAL;
@@ -163,6 +171,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         int radius=2+Math.round(growth()*4);
         for(int i=0;i<3;i++){
             var at=blockPosition().offset(random.nextInt(radius*2+1)-radius,0,random.nextInt(radius*2+1)-radius);
+            if (TerrainWards.protects(level, at)) continue;
             for(int dy=1;dy>=-2;dy--){
                 var ground=at.offset(0,dy-1,0);
                 if(!level.hasChunkAt(ground)||!level.isInWorldBounds(ground))continue;

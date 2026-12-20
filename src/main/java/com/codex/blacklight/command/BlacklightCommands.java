@@ -1,5 +1,6 @@
 package com.codex.blacklight.command;
 
+import com.codex.blacklight.combat.AbsorbStyle;
 import com.codex.blacklight.power.ClawUpgrade;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.state.BlacklightState;
@@ -17,10 +18,24 @@ public final class BlacklightCommands {
     private BlacklightCommands() {
     }
 
+    private static int absorbStyle(CommandSourceStack source,AbsorbStyle selected)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player=source.getPlayerOrException();
+        if(selected!=null)selected.select(player);
+        var current=AbsorbStyle.read(player);
+        source.sendSuccess(()->Component.literal("空手吸收 · "+current.label()+"  /blacklight absorb classic | mixed | dynamic"),false);
+        return 1;
+    }
+
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("blacklight")
+                .then(Commands.literal("absorb")
+                        .executes(ctx->absorbStyle(ctx.getSource(),null))
+                        .then(Commands.literal("classic").executes(ctx->absorbStyle(ctx.getSource(),AbsorbStyle.CLASSIC)))
+                        .then(Commands.literal("mixed").executes(ctx->absorbStyle(ctx.getSource(),AbsorbStyle.MIXED)))
+                        .then(Commands.literal("dynamic").executes(ctx->absorbStyle(ctx.getSource(),AbsorbStyle.DYNAMIC))))
                 .then(HiveCommands.commands())
                 .then(CompatibilityCommands.commands())
                 .then(MilitaryCommands.commands())

@@ -63,6 +63,12 @@ public final class ModItems {
     public static final RegistryObject<com.codex.blacklight.item.HiveTissueItem> LIVING_HIVE_TISSUE=ITEMS.register("living_hive_tissue",()->new com.codex.blacklight.item.HiveTissueItem(new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
     public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> HYDRA_SPAWN_EGG=ITEMS.register("blacklight_hydra_spawn_egg",()->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0xFFFFFF,0xFFFFFF,new Item.Properties()));
     public static final RegistryObject<BlockItem> TISSUE_ATTACHMENT=ITEMS.register("tissue_attachment",()->new BlockItem(ModBlocks.TISSUE_ATTACHMENT.get(),new Item.Properties()));
+    public static final RegistryObject<BlockItem> TERRAIN_INHIBITOR = ITEMS.register("terrain_inhibitor",
+            () -> new BlockItem(ModBlocks.TERRAIN_INHIBITOR.get(), new Item.Properties()));
+    public static final RegistryObject<BlockItem> INHIBITOR_TANK = ITEMS.register("inhibitor_tank",
+            () -> new BlockItem(ModBlocks.INHIBITOR_TANK.get(), new Item.Properties()));
+    public static final RegistryObject<BlockItem> INHIBITOR_CONDUIT = ITEMS.register("inhibitor_conduit",
+            () -> new BlockItem(ModBlocks.INHIBITOR_CONDUIT.get(), new Item.Properties()));
     public static final RegistryObject<BlockItem> BUILDING_CORE=ITEMS.register("building_infection_core",()->new BlockItem(ModBlocks.BUILDING_CORE.get(),new Item.Properties()));
     public static final RegistryObject<BlockItem> HIVE_FLESH = ITEMS.register("hive_flesh", () -> new BlockItem(ModBlocks.HIVE_FLESH.get(), new Item.Properties()));
     public static final RegistryObject<BlockItem> HIVE_CARAPACE = ITEMS.register("hive_carapace", () -> new BlockItem(ModBlocks.HIVE_CARAPACE.get(), new Item.Properties()));
@@ -106,6 +112,9 @@ public final class ModItems {
                         // Spawn eggs have a single home in EncounterEntities' creatures and bosses tab.
                         output.accept(BLACKLIGHT_SAMPLE.get()); output.accept(APEX_GENE_SAMPLE.get()); output.accept(SUPREME_PARASITE_SYRINGE.get());
                         output.accept(MILITARY_CIRCUIT.get()); output.accept(FIELD_SCANNER.get());
+                        output.accept(TERRAIN_INHIBITOR.get());
+                        output.accept(INHIBITOR_TANK.get());
+                        output.accept(INHIBITOR_CONDUIT.get());
                         output.accept(LIVING_HIVE_TISSUE.get());
                         output.accept(TEMPLE_BUD.get());
                         output.accept(PULSE_HEART.get());

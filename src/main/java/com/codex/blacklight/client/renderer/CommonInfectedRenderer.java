@@ -16,8 +16,11 @@ public final class CommonInfectedRenderer extends HumanoidMobRenderer<Blacklight
     @Override public ResourceLocation getTextureLocation(BlacklightCommonInfected entity) {
         return TEXTURES[entity.appearance()];
     }
+    @Override public boolean shouldRender(BlacklightCommonInfected actor,net.minecraft.client.renderer.culling.Frustum frustum,double x,double y,double z){
+        return super.shouldRender(actor,frustum,x,y,z)&&!CrowdOcclusion.hidden(actor,x,y,z,1.5);
+    }
     @Override public void render(BlacklightCommonInfected e,float yaw,float partial,com.mojang.blaze3d.vertex.PoseStack pose,net.minecraft.client.renderer.MultiBufferSource buffers,int light){
-        super.render(e,yaw,partial,pose,buffers,light);
+        super.render(e,yaw,partial,pose,BattleFrames.actor(buffers,getTextureLocation(e)),light);
         if(e.attackStarted()<0)return;
         pose.pushPose();
         try{

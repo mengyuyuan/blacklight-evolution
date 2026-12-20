@@ -94,8 +94,15 @@ public final class WallContacts {
             Vec3 upperNormal = Vec3.atLowerCornerOf(upper.getDirection().getNormal());
             if (upperNormal.dot(normal) <= 0.5) continue;
             double upperDist = upper.getLocation().subtract(player.position()).horizontalDistance();
-            double needed = (player.getBbWidth() * 0.5 + 0.05) - upperDist;
-            if (needed > out && needed <= 0.60 && level.noCollision(player, box.move(normal.x * needed, 0, normal.z * needed))) {
+            // Apply the safety margin only to a protrusion, never to a flush wall.
+            double intrusion = player.getBbWidth() * 0.5 - upperDist;
+            if (intrusion <= 1e-5) continue;
+            double needed = intrusion + 0.05;
+            // A ray starting inside a deep overhang can report a near-zero distance.
+            // Keep the stall timer running unless moving out actually clears the ascent.
+            if (needed > out && needed <= 0.60
+                    && level.noCollision(player, box.move(normal.x * needed, 0, normal.z * needed))
+                    && level.noCollision(player, box.move(normal.x * needed, probeDy, normal.z * needed))) {
                 out = needed;
             }
         }

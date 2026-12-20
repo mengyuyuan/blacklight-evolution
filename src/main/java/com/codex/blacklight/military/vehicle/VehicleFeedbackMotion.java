@@ -4,11 +4,12 @@ import net.minecraft.world.phys.Vec3;
 
 /** Bounded presentation impulses. Never changes the authoritative hull, aim or damage. */
 public final class VehicleFeedbackMotion {
-    public enum Impact { BULLET, HEAVY, EXPLOSIVE }
+    public enum Impact { BULLET, HEAVY, EXPLOSIVE, WEAPON }
     public record Pose(double pitch,double roll,double heave,double primaryRecoil,double secondaryRecoil) {}
     public static double strength(float damage,float health,Impact kind){
         if(!Float.isFinite(damage)||!Float.isFinite(health)||damage<=0||health<=0)return 0;
         double fraction=Math.sqrt(Math.min(1,damage/health));
+        if (kind == Impact.WEAPON) return Math.min(1.2, .29 + fraction * 3.8);
         return kind==Impact.BULLET?Math.min(.15,.035+fraction*.35):Math.min(1.2,.18+fraction*(kind==Impact.EXPLOSIVE?3.2:2.8));
     }
     public static double recoil(double age){

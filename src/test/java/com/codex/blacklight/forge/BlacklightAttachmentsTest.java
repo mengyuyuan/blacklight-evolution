@@ -16,6 +16,20 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BlacklightAttachmentsTest {
+    @Test void passiveReadsTrackChangesWithoutCreatingValues(){
+        var data=new BlacklightAttachments();
+        var onset=ModAttachments.INFECTION_START.get();
+        assertEquals(-1L,data.peek(onset,-1L));
+        assertTrue(data.isEmpty());
+        data.set(onset,0L);
+        assertEquals(0L,data.peek(onset,-1L));
+        data.set(onset,407L);
+        assertEquals(407L,data.peek(onset,-1L));
+        data.remove(onset);
+        assertNull(data.peek(onset,null));
+        assertFalse(data.has(onset));
+    }
+
     @Test
     void diskNbtRoundTripPreservesProgressionAndExcludesTransientActions() {
         BlacklightAttachments source = progressedPlayer();

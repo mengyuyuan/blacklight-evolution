@@ -45,6 +45,7 @@ public final class ClientDevastatorCamera {
         gain+=(target-gain)*(1-Math.exp(-dt/(flight==null?1D/6:.08)));
         if(gain<1e-6)gain=0;
         double original=event.getFOV(),output=DevastatorEffectTimeline.flightFov(original,gain,mc.options.fovEffectScale().get());
+        output=com.codex.blacklight.config.CameraPreset.lens(original,output,com.codex.blacklight.client.PresentationSettings.fov());
         event.setFOV(output);lastTime=now;
         statistics=new Statistics(original,output,gain,flight==null?0:flight.optics().strength(),
                 flight==null?0:flight.speed(),flight==null?0:flight.height(),flight!=null);

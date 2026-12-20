@@ -96,6 +96,15 @@ final class SourceActionCamera {
             return new Values(1.04,1.02,0,Vec3.ZERO);
         }
         if(scene.consuming()&&(ConsumeSequence.mountedStage(stage)||stage==ConsumeVisual.CONSUME)){
+            if(scene.grip()!=0 && stage==ConsumeVisual.CONSUME){
+                // The two actors share a low or upright hold. A close-up on the old impact socket
+                // would crop out the smaller body and the keeper's free hand.
+                facing=scene.facing();
+                float u=scene.progress(player.level().getGameTime(),partial);
+                double w=ease(u/.105)*(1-ease((u-.53)/.18));
+                double center=.5*(player.getBbHeight()*.57+cachedVictim.getY()-player.getY()+cachedVictim.getBbHeight()*.55);
+                return new Values(1-.06*w,1,w*.66,new Vec3(0,Math.max(.78,Math.min(1.23,center)),-.35));
+            }
             float t=scene.motionProgress(player.level().getGameTime(),partial);
             double w=ease(t/0.18)*(1.0-ease((t-0.76)/0.22));
             double peakDolly=ConsumeSequence.mountedStage(stage)?0.10:0.13;
@@ -203,7 +212,7 @@ final class SourceActionCamera {
         return new Clock(key,visual.started(),seconds,visual.yaw());
     }
     private Clock consumeClock(LocalPlayer player,ConsumeVisual visual,float partial) {
-        if(!visual.consuming())return null;
+        if(!visual.consuming()||visual.grip()!=0)return null;
         String key="consume_"+GrappleMotion.sceneKey(player,visual)+"_actor";
         float duration=PlayerMotionController.duration(key);
         if(duration<=0||SourceCameraEvents.events(key).isEmpty())return null;

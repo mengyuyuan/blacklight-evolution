@@ -1,14 +1,21 @@
 package com.codex.blacklight.combat;
 
+import com.codex.blacklight.config.GameplayBalanceConfig;
 import com.codex.blacklight.power.CombatSkill;
 import com.codex.blacklight.registry.ModAttachments;
 import java.util.*;
 import java.util.function.LongSupplier;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.Tags;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
@@ -25,8 +32,9 @@ import net.minecraftforge.event.TickEvent.ServerTickEvent;
 @EventBusSubscriber(modid="blacklight")
 public final class BulletdiveTerrain {
     public static final int MAX_WORK_PER_TICK=8192, MAX_BREAKS_PER_TICK=512;
-    /** Shared crack audio/particles; every successful block still has vanilla loot. */
+    /** Shared crack audio/particles, independent of the common terrain drop limit. */
     public static final int MAX_FEEDBACK_PER_TICK=2;
+    private static final double BASE_LAYER_WEIGHT=.12;
     private static final int MAX_HISTORY=128;
     private static final long TICK_NANOS=8_000_000;
     private static long tickStarted;
@@ -63,7 +71,12 @@ public final class BulletdiveTerrain {
         }
     }
     /** budget is the theoretical unit-hardness-zero block count, not a work/candidate cutoff. */
-    public record Plan(double height,int radius,int depth,long budget,double energy) { }
+    public record Plan(double height,int radius,int depth,long budget,double energy,double layerWeight,
+                       double depthSpan) {
+        public Plan(double height,int radius,int depth,long budget,double energy) {
+            this(height,radius,depth,budget,energy,BASE_LAYER_WEIGHT,0);
+        }
+    }
     public record Snapshot(Plan plan,boolean complete,long visited,long destroyed,long protectedBlocks,
                            long skipped,double energyRemaining,double maximumRadius,int maximumDepth,String reason, long elapsedTicks,long firstTickDestroyed,int peakBreaksPerTick,double peakSliceMillis) { }
     private record Key(UUID owner,long session) { }
@@ -75,19 +88,45 @@ public final class BulletdiveTerrain {
     private BulletdiveTerrain() { }
 
     public static Plan plan(double actualHeight) {
+        return plan(actualHeight,GameplayBalanceConfig.value(GameplayBalanceConfig.BULLETDIVE_SPREAD));
+    }
+    static Plan plan(double actualHeight,double maxSpread) {
         double height=Double.isFinite(actualHeight)?Math.max(0,actualHeight):0;
         if(height<=6)return new Plan(height,0,0,0,0);
         double excess=height-6;
         // Only Java coordinate/count representation saturates, not a gameplay height cap.
-        int radius=(int)Math.min(Integer.MAX_VALUE,2+Math.floor(Math.sqrt(excess*.5)));
-        int depth=(int)Math.min(Integer.MAX_VALUE,2+Math.floor(Math.sqrt(excess)*.75));
-        double energy=excess>Double.MAX_VALUE/8?Double.MAX_VALUE:excess*8;
-        long budget=energy>=Long.MAX_VALUE?Long.MAX_VALUE:(long)Math.floor(energy);
-        return new Plan(height,radius,depth,budget,energy);
+        double rim=Math.min(Integer.MAX_VALUE-1D,1+Math.sqrt(excess*.5));
+        double span=Math.min(Integer.MAX_VALUE-1D,1+Math.sqrt(excess)*.75);
+        // Keep the original integer bounds. Combat reach also uses radius.
+        int radius=1+(int)rim,depth=1+(int)span;
+        if(!Double.isFinite(maxSpread))maxSpread=1;
+        maxSpread=Math.max(1,Math.min(4,maxSpread));
+        if(height<=12 || maxSpread==1){
+            double energy=Math.min(Double.MAX_VALUE,excess*8);
+            return new Plan(height,radius,depth,(long)energy,energy);
+        }
+        // The work front may widen without stealing the energy needed for the
+        // centre. A linear budget alone eventually falls behind a growing bowl.
+        double t=Math.min(1,(height-12)/68);
+        double spread=1+(maxSpread-1)*t*t*(3-2*t);
+        double area=spread*spread;
+        // Integer columns fit inside disks enlarged by half a block diagonal.
+        // Summing the disks of the paraboloid with a one-block margin gives
+        // this conservative volume bound, without scanning a single column.
+        double volume=.5*Math.PI*(radius+1D)*(radius+1D)*(span+2);
+        double fill=Math.min(1,(maxSpread-1)/2.5);
+        double stoneBudget=volume*hardnessCost(3F)*fill*fill*Math.min(1,(height-12)/26);
+        double energy=Math.min(Double.MAX_VALUE,Math.max(excess*(8*area),stoneBudget));
+        return new Plan(height,radius,depth,(long)energy,energy,BASE_LAYER_WEIGHT*area,span);
     }
     public static int columnDepth(Plan plan,long distanceSquared) {
         long radiusSquared=(long)plan.radius*plan.radius;
         if(plan.radius<=0||distanceSquared<0||distanceSquared>=radiusSquared)return 0;
+        if(plan.depthSpan>0){
+            // Keep sub-block height until the last step. Even between whole
+            // radius increments, deeper outer columns can continue to open.
+            return 1+(int)Math.floor(plan.depthSpan*(1-distanceSquared/(double)radiusSquared));
+        }
         return (int)Math.ceil(plan.depth*(1-distanceSquared/(double)radiusSquared));
     }
     public static double localStrength(Plan plan,long distanceSquared,int layer) {
@@ -210,10 +249,7 @@ public final class BulletdiveTerrain {
         void clear(){tasks.clear();}
     }
 
-    /** Global slice limits include actual drop-producing destruction, rather
-     * than silently removing the remainder without loot. Pending work resumes
-     * next tick; the limits never reduce a job's physical energy or shape.
-     */
+    /** Count every break, with or without loot. Resume unfinished work next tick. */
     static final class TickBudget {
         private final int maximumCandidates,maximumBreaks;
         private final long duration,started;
@@ -304,11 +340,13 @@ public final class BulletdiveTerrain {
         }
     }
 
-    record WaveCell(Column column,int layer) {
-        double distance(){return column.distanceSquared+layer*(double)layer*.12;}
+    record WaveCell(Column column,int layer,double distance) {
+        WaveCell(Column column,int layer,Plan plan) {
+            this(column,layer,column.distanceSquared+layer*(double)layer*plan.layerWeight);
+        }
     }
-    /** Expand a downward-biased front, rather than drilling one complete shaft
-     * before its neighbour. Rejected columns never enqueue cells below them. */
+    /** Only a cleared surface can expose its next layer. Each column has at
+     * most one cell in the queue. New columns enter in radial order. */
     static final class WaveCursor {
         final ColumnCursor columns;final Plan plan;final int maximumDepth;
         final PriorityQueue<WaveCell> pending=new PriorityQueue<>(Comparator.comparingDouble(WaveCell::distance)
@@ -319,21 +357,27 @@ public final class BulletdiveTerrain {
         WaveCell step(){
             if(!columns.exhausted()&&(pending.isEmpty()||columns.nextDistance()<=pending.peek().distance())){
                 var column=columns.step();
-                if(column!=null&&maximumDepth>0)pending.add(new WaveCell(column,0));
+                if(column!=null&&maximumDepth>0)pending.add(new WaveCell(column,0,plan));
                 return null;
             }
             return pending.poll();
         }
-        void advance(WaveCell cell){
-            int next=cell.layer+1;
-            if(next<maximumDepth&&next<columnDepth(plan,cell.column.distanceSquared))pending.add(new WaveCell(cell.column,next));
+        void advance(WaveCell cell){advance(cell,cell.layer+1);}
+        void advance(WaveCell cell,int next){
+            if(next<maximumDepth&&next<columnDepth(plan,cell.column.distanceSquared))pending.add(new WaveCell(cell.column,next,plan));
         }
         boolean exhausted(){return columns.exhausted()&&pending.isEmpty();}
         void clear(){columns.clear();pending.clear();}
     }
 
     private static final class Job {
+        // Delay tag resolution until a live server starts the actual operation.
+        private static final TagKey<Block> DEBRIS=TagKey.create(Registries.BLOCK,new ResourceLocation("blacklight","bulletdive_debris"));
+        private static boolean commonDebris(BlockState state) {
+            return !state.hasBlockEntity() && state.is(DEBRIS) && !state.is(Tags.Blocks.ORES);
+        }
         final BulletdiveBreakEffects effects=new BulletdiveBreakEffects();
+        int commonDropsLeft=GameplayBalanceConfig.value(GameplayBalanceConfig.BULLETDIVE_DEBRIS_LIMIT);
         ServerPlayer owner;ServerLevel level;final net.minecraft.server.MinecraftServer server;final Key key;final Plan plan;final BlockPos center;
         final WaveCursor wave;final int startedTick;
         final ArrayDeque<BlockPos> buildingHearts=new ArrayDeque<>();
@@ -361,7 +405,7 @@ public final class BulletdiveTerrain {
             boolean heart=!buildingHearts.isEmpty();
             BlockPos heartPos=heart?buildingHearts.removeFirst():null;
             long heartX=heart?(long)heartPos.getX()-center.getX():0,heartZ=heart?(long)heartPos.getZ()-center.getZ():0;
-            var cell=heart?new WaveCell(new Column((int)heartX,(int)heartZ,heartX*heartX+heartZ*heartZ),0):wave.step();
+            var cell=heart?new WaveCell(new Column((int)heartX,(int)heartZ,heartX*heartX+heartZ*heartZ),0,plan):wave.step();
             if(cell==null){if(wave.exhausted())finish("complete");return false;}
             var current=cell.column;int currentLayer=cell.layer;
             visited++;
@@ -369,7 +413,7 @@ public final class BulletdiveTerrain {
             if(x<Integer.MIN_VALUE||x>Integer.MAX_VALUE||y<Integer.MIN_VALUE||y>Integer.MAX_VALUE||z<Integer.MIN_VALUE||z>Integer.MAX_VALUE){skipped++;return false;}
             var pos=heart?heartPos:new BlockPos((int)x,(int)y,(int)z);
             if(!level.isInWorldBounds(pos)||!loaded(pos)){skipped++;return false;}
-            if(!level.mayInteract(owner,pos)||!owner.mayBuild()){protectedBlocks++;return false;}
+            if(!level.getWorldBorder().isWithinBounds(pos)||!level.mayInteract(owner,pos)||!owner.mayBuild()){protectedBlocks++;return false;}
             var state=level.getBlockState(pos);
             if(heart){
                 if(!state.is(com.codex.blacklight.registry.ModBlocks.BUILDING_CORE.get())){skipped++;return false;}
@@ -381,22 +425,44 @@ public final class BulletdiveTerrain {
                 var sight=level.clip(new net.minecraft.world.level.ClipContext(center.getCenter().add(0,1,0),pos.getCenter(),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,owner));
                 if(sight.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!sight.getBlockPos().equals(pos)){skipped++;return false;}
             }
-            if(state.isAir()||state.getBlock() instanceof LiquidBlock){skipped++;if(!heart)wave.advance(cell);return false;}
+            if(state.isAir()||state.getBlock() instanceof LiquidBlock){
+                skipped++;
+                if(!heart){
+                    int next=currentLayer+1;
+                    if(currentLayer==0&&state.isAir()&&plan.depth>8){
+                        // On a high roof most of the area can be sky. Use the
+                        // loaded column's highest non-air block, including water
+                        // and foliage. The next wave step still checks that
+                        // block's state, permissions and chunk before touching it.
+                        var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+                        if(chunk==null)return false;
+                        int surface=chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
+                                pos.getX()&15,pos.getZ()&15);
+                        next=Math.max(next,center.getY()-surface);
+                    }
+                    wave.advance(cell,next);
+                }
+                return false;
+            }
             float hardness=state.getDestroySpeed(level,pos),resistance=state.getBlock().getExplosionResistance();
             if(hardness<0){protectedBlocks++;return false;}
             double cost=hardnessCost(hardness);
             if(!canBreak(plan,current.distanceSquared,currentLayer,hardness,resistance,false)||cost>energy){skipped++;return false;}
             var event=new BlockEvent.BreakEvent(level,pos,state,owner);var previous=OWN_BREAK.get();OWN_BREAK.set(event);
             try { MinecraftForge.EVENT_BUS.post(event); } finally { if(previous==null)OWN_BREAK.remove();else OWN_BREAK.set(previous); }
-            if(!blockBreakingEnabled(owner)){finish("block_breaking_disabled");return false;}
             if(complete)return false;
+            if(!blockBreakingEnabled(owner)){finish("block_breaking_disabled");return false;}
             if(!eligible(owner)||owner.isRemoved()||owner.level()!=level){finish("owner_unavailable");return false;}
-            if(event.isCanceled()||!loaded(pos)||!level.mayInteract(owner,pos)){protectedBlocks++;return false;}
+            if(event.isCanceled()||!loaded(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.mayInteract(owner,pos)){protectedBlocks++;return false;}
             if(!level.getBlockState(pos).equals(state)){skipped++;return false;}
-            boolean broken=effects.destroy(level,pos,owner);
+            // Suppress only the block's own loot at the source. Never delete an
+            // ItemEntity, touch a container, or spend a slot on a denied break.
+            boolean limited=commonDropsLeft>=0 && commonDebris(state);
+            boolean broken=effects.destroy(level,pos,owner,!limited||commonDropsLeft>0);
             if(!broken){skipped++;return false;}
-            energy=Math.max(0,energy-cost);destroyed++;if(!heart)wave.advance(cell);
-            int tick=owner.server.getTickCount();
+            if(limited&&commonDropsLeft>0)commonDropsLeft--;
+            energy=Math.max(0,energy-cost);destroyed++;if(!heart&&!complete)wave.advance(cell);
+            int tick=server.getTickCount();
             if(firstBreakTick<0)firstBreakTick=tick;
             if(tick==firstBreakTick)firstTickDestroyed++;
             if(tick!=lastBreakTick){lastBreakTick=tick;breaksThisTick=0;}

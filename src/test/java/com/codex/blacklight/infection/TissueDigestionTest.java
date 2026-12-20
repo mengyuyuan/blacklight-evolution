@@ -8,6 +8,25 @@ import static com.codex.blacklight.infection.TissueMorphogenesis.*;
 
 class TissueDigestionTest {
     private static final Profile BASE=new Profile(0,0,0,0,0,0);
+    @Test void idleDigestionReusesItsPublishedTagWithoutMutatingOldSnapshots(){
+        var gut=new TissueDigestion();
+        var last=gut.visual(BASE,new CompoundTag());
+        assertEquals(gut.visual(BASE),last);
+        assertSame(last,gut.visual(BASE,last));
+        assertTrue(gut.offer(Kind.MEAT,10,BASE));
+        var queued=gut.visual(BASE,last);
+        assertEquals(0,last.getInt("Queued"));
+        assertEquals(1,queued.getInt("Queued"));
+        assertSame(queued,gut.visual(BASE,queued));
+        var upgraded=new Profile(1,2,1,2,4,2);
+        assertEquals(gut.visual(upgraded),gut.visual(upgraded,queued));
+        for(int tick=0;tick<300;tick++){
+            gut.advance(1,0,upgraded);
+            queued=gut.visual(upgraded,queued);
+            assertEquals(gut.visual(upgraded),queued);
+            assertSame(queued,gut.visual(upgraded,queued));
+        }
+    }
     private static int process(TissueDigestion gut,Profile profile,int reserve,int ticks){for(int t=0;t<ticks;t+=20)reserve=gut.advance(Math.min(20,ticks-t),reserve,profile).reserve();return reserve;}
     @Test void timeWithoutAnActualPortionCannotProduceNutrition(){
         var gut=new TissueDigestion();var p=new Profile(8,8,8,8,8,8);

@@ -188,12 +188,10 @@ public final class DevastatorSystem {
                 com.codex.blacklight.registry.ModWeaponSounds.spatial(p,
                         s.move==WeaponMove.BULLETDIVE_DROP?"skill.dive":"skill.groundspike",s.origin,1F,.98F);
                 if(s.move==WeaponMove.BULLETDIVE_DROP){
-                    var terrain=BulletdiveTerrain.begin(p,s.id,s.origin,Math.max(0,s.highest-s.origin.y));
-                    { // Bulletdive shockwave ring: the surface buckles outward from the crater.
-                        double fall=Math.max(0,s.highest-s.origin.y);float strength=(float)Math.max(.5,Math.min(1,.5+fall/36));
-                        float ring=(float)Math.max(7,Math.min(16,terrain.radius()+4+fall/10));
-                        com.codex.blacklight.forge.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new com.codex.blacklight.network.CombatImpactPayload(s.origin.x,s.origin.y,s.origin.z,ring,true,false,strength,1,0));
-                    }
+                    double fall=Math.max(0,s.highest-s.origin.y);
+                    var terrain=BulletdiveTerrain.begin(p,s.id,s.origin,fall);
+                    com.codex.blacklight.forge.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                            com.codex.blacklight.network.CombatImpactPayload.dive(s.origin.x,s.origin.y,s.origin.z,terrain.radius(),fall));
                     s.timing=new DevastatorTiming(s.timing.effectStart(),s.timing.effectEnd(),s.timing.damageStart(),s.timing.damageEnd(),
                             s.timing.targetStart(),s.timing.targetStop(),Math.max(6F,(float)terrain.radius()+2F),s.timing.damage(),s.timing.targets());
                 }
@@ -295,8 +293,7 @@ public final class DevastatorSystem {
             if(s.struck.contains(vehicle.getUUID())
                     ||s.struck.size()>=s.timing.targets()||!ExplicitTarget.selectable(p,vehicle))continue;
             var point=kind==2&&vehicle==s.target?ExplicitTarget.point(p,vehicle):
-                    vehicle instanceof com.codex.blacklight.entity.MilitaryVehicle ground?ExplicitTarget.closestPoint(origin,ground):
-                    com.codex.blacklight.military.aircraft.HelicopterSkinContact.closestPoint((com.codex.blacklight.entity.BlackwatchHelicopter)vehicle,origin);
+                    ExplicitTarget.hullPoint(origin,vehicle);
             if(kind==0&&!graveContactSupported(p,point))continue;
             double distance=point.distanceTo(kind==2?p.getEyePosition():s.origin);if(distance>radius)continue;
             if(!CombatTargeting.clearRay(p,p.getEyePosition(),point))continue;
@@ -306,14 +303,14 @@ public final class DevastatorSystem {
             if(age<contact||age>Math.min(s.timing.damageEnd(),contact+DevastatorCollision.targetDuration(s.move)))continue;
             float damage=s.timing.damage();if(kind==3)damage=BulletdivePhysics.impactDamage(damage,s.highest-s.origin.y);
             if(hurtHull(p,s,vehicle,damage,point)){
-                s.struck.add(vehicle.getUUID());s.hits++;com.codex.blacklight.firearms.GunplayEffects.metalContact(p,point,s.direction.scale(-1));
+                s.struck.add(vehicle.getUUID());s.hits++;
             }
         }
         for(var plan:s.targets){
             if(ACTIVE.get(p)!=s)return;
             var target=plan.target();
             if(s.struck.size()>=s.timing.targets())break;
-            if(s.struck.contains(target.getUUID())||!CombatTargeting.damageable(p,target)||!CombatTargeting.visibleWithinRange(p,target,radius))continue;
+            if(s.struck.contains(target.getUUID())||!ExplicitTarget.exposed(target)||!CombatTargeting.damageable(p,target)||!CombatTargeting.visibleWithinRange(p,target,radius))continue;
             double contact=plan.contact();
             if(kind==0&&!GroundSpikePin.touches(target,plan.groundAnchor()))continue;
             if(age<contact||age>Math.min(s.timing.damageEnd(),contact+DevastatorCollision.targetDuration(s.move)))continue;
@@ -361,7 +358,7 @@ public final class DevastatorSystem {
     private static void selectTargets(ServerPlayer p,Session s){
         int kind=kind(s.move);double radius=s.timing.radius();
         var candidates=kind==2?(s.target instanceof LivingEntity living?new ArrayList<>(List.of(living)):new ArrayList<LivingEntity>()):
-                CombatTargeting.candidates(p,p.getBoundingBox().inflate(radius),t->CombatTargeting.damageable(p,t));
+                CombatTargeting.candidates(p,p.getBoundingBox().inflate(radius),t->ExplicitTarget.exposed(t)&&CombatTargeting.damageable(p,t));
         candidates.sort(CombatTargeting.contactPriority(p));
         for(var target:candidates){
             if(s.targets.size()>=s.timing.targets())break;
@@ -384,9 +381,8 @@ public final class DevastatorSystem {
         return GroundSpikePin.groundAt(p,point)!=null;
     }
     private static boolean hurtHull(ServerPlayer p,Session s,Entity hull,float damage,Vec3 point){
-        if(hull instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle)
-            return com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtSpecial(p,vehicle,damage,point);
-        return com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtSpecialAircraft(p,(com.codex.blacklight.entity.BlackwatchHelicopter)hull,damage,point,()->ACTIVE.get(p)==s);
+        return HullImpact.BLAST.strike(p, hull, damage, point, ExplicitTarget.hullBoxes(hull),
+                1, s.hits == 0, () -> ACTIVE.get(p) == s);
     }
     private static HydraHurtContact.Contact targetSurface(ServerPlayer player, Session session,
                                                           AnimatedHurtBody body, int kind, double radius) {
@@ -425,6 +421,7 @@ public final class DevastatorSystem {
             var end=track.extendingCapsule()?center.add(s.direction.scale((active-track.begin())*track.travelVelocity())):center;
             var struck=s.directStruck.computeIfAbsent(track.sourceTrack(),ignored->new HashSet<>());
             var volume=new net.minecraft.world.phys.AABB(center,end).inflate(radius);
+            var candidates=CombatTargeting.candidates(p,volume,t->ExplicitTarget.exposed(t)&&CombatTargeting.damageable(p,t));
             for(var hull:ExplicitTarget.hullsIn(p,volume)){
                 if(ACTIVE.get(p)!=s)return;
                 if(struck.size()>=64||struck.contains(hull.getUUID()))continue;
@@ -434,12 +431,11 @@ public final class DevastatorSystem {
                     var horizontal=hit.point().subtract(center).multiply(1,0,1);
                     if(track.arc()>0&&track.arc()<360&&horizontal.lengthSqr()>1e-6&&horizontal.normalize().dot(forward)<Math.cos(Math.toRadians(track.arc()/2)))continue;
                     if(hurtHull(p,s,hull,DevastatorDamage.secondary(track.damage()),hit.point())){
-                        struck.add(hull.getUUID());s.hits++;com.codex.blacklight.firearms.GunplayEffects.metalContact(p,hit.point(),hit.normal());
+                        struck.add(hull.getUUID());s.hits++;
                     }
                     break;
                 }
             }
-            var candidates=CombatTargeting.candidates(p,volume,t->CombatTargeting.damageable(p,t));
             candidates.sort(CombatTargeting.contactPriority(p));
             for(var target:candidates){
                 if(ACTIVE.get(p)!=s)return;

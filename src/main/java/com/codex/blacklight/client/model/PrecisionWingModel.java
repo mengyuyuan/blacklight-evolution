@@ -6,7 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.io.*;
 import java.util.*;
-import java.util.zip.GZIPInputStream;
+import com.codex.blacklight.util.PackedGeometry;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -78,26 +78,44 @@ public final class PrecisionWingModel implements WingSurface {
     }
     private static Vector3f reference(float x,float y,float side){return new Vector3f(side*(.84F-x/840*1.68F)*2.6F,(.71F-y/710*1.42F)*2.6F+1,.2F);}
     private static List<Mesh> read(){
-        try(var source=PrecisionWingModel.class.getResourceAsStream("/assets/blacklight/wing_models/precision_rigid.bin.gz")){
-            if(source==null)throw new IOException("Missing precision wing mesh");
-            byte[] bytes;try(var gzip=new GZIPInputStream(source)){bytes=gzip.readNBytes(32*1024*1024+1);}
-            if(bytes.length>32*1024*1024)throw new IOException("Precision wing output budget exceeded");
-            try(var in=new DataInputStream(new ByteArrayInputStream(bytes))){
-                if(in.readInt()!=0x50574731)throw new IOException("Unsupported precision wing format");
-                int count=positive(in,12),totalVertices=0,totalIndices=0;var result=new ArrayList<Mesh>();
-                for(int s=0;s<count;s++){
-                    int part=in.readInt();if(part<0||part>2)throw new IOException("Unknown precision wing group");
-                    var color=texture(in.readUTF());String glow=in.readUTF();var emissive=glow.isEmpty()?null:texture(glow);
-                    int vertices=positive(in,300_000),indices=positive(in,600_000),emission=in.readInt();
-                    totalVertices+=vertices;totalIndices+=indices;
-                    if(totalVertices>400_000||totalIndices>600_000||indices%3!=0||emission<0||emission>indices||emission%3!=0||emission>0&&emissive==null)throw new IOException("Precision wing topology budget exceeded");
-                    float[] values=new float[vertices*10];for(int i=0;i<values.length;i++){values[i]=in.readFloat();if(!Float.isFinite(values[i]))throw new IOException("Non-finite precision wing vertex");}
-                    int[] faces=indices(in,indices,vertices),glowing=indices(in,emission,vertices);
-                    result.add(new Mesh(part,color,emissive,values,faces,glowing));
+        try {
+            byte[] bytes = PackedGeometry.read(PrecisionWingModel.class.getResourceAsStream(
+                    "/assets/blacklight/wing_models/precision_rigid.bin.gz"));
+            var in = java.nio.ByteBuffer.wrap(bytes);
+            if (in.getInt() != 0x50574731) throw new IOException("Unsupported precision wing format");
+            int count = positive(in, 12), totalVertices = 0, totalIndices = 0;
+            var result = new ArrayList<Mesh>();
+            for (int s = 0; s < count; s++) {
+                int part = in.getInt();
+                if (part < 0 || part > 2) throw new IOException("Unknown precision wing group");
+                // Export material names use DataOutput.writeUTF. Keep its modified UTF-8 contract.
+                var names = new DataInputStream(new ByteArrayInputStream(bytes, in.position(), in.remaining()));
+                var color = texture(names.readUTF());
+                String glow = names.readUTF();
+                in.position(bytes.length - names.available());
+                var emissive = glow.isEmpty() ? null : texture(glow);
+                int vertices = positive(in, 300_000), indices = positive(in, 600_000), emission = in.getInt();
+                totalVertices += vertices;
+                totalIndices += indices;
+                if (totalVertices > 400_000 || totalIndices > 600_000 || indices % 3 != 0 || emission < 0
+                        || emission > indices || emission % 3 != 0 || emission > 0 && emissive == null
+                        || 40L * vertices + 4L * (indices + emission) > in.remaining())
+                    throw new IOException("Precision wing topology budget exceeded");
+                float[] values = new float[vertices * 10];
+                in.asFloatBuffer().get(values);
+                in.position(in.position() + values.length * Float.BYTES);
+                for (float value : values) {
+                    if (!Float.isFinite(value)) throw new IOException("Non-finite precision wing vertex");
                 }
-                if(in.read()!=-1)throw new IOException("Trailing precision wing data");return List.copyOf(result);
+                int[] faces = indices(in, indices, vertices);
+                int[] glowing = indices(in, emission, vertices);
+                result.add(new Mesh(part, color, emissive, values, faces, glowing));
             }
-        }catch(IOException|IllegalArgumentException ex){throw new IllegalStateException("Could not load precision wings",ex);}
+            if (in.hasRemaining()) throw new IOException("Trailing precision wing data");
+            return List.copyOf(result);
+        } catch (IOException | IllegalArgumentException | java.nio.BufferUnderflowException ex) {
+            throw new IllegalStateException("Could not load precision wings", ex);
+        }
     }
     private static List<LodMesh> decimateAll(List<Mesh> source,float cellSize){
         var out=new ArrayList<LodMesh>(source.size());
@@ -182,9 +200,20 @@ public final class PrecisionWingModel implements WingSurface {
         var id=new ResourceLocation(value);
         if(!id.getNamespace().equals("blacklight")||!id.getPath().startsWith("textures/wings_precision/")||!id.getPath().endsWith(".png"))throw new IOException("Invalid precision wing material");return id;
     }
-    private static int positive(DataInputStream in,int max)throws IOException{int n=in.readInt();if(n<1||n>max)throw new IOException("Invalid precision wing array");return n;}
-    private static int[] indices(DataInputStream in,int count,int vertices)throws IOException{
-        int[] data=new int[count];for(int i=0;i<count;i++){data[i]=in.readInt();if(data[i]<0||data[i]>=vertices)throw new IOException("Precision wing index outside vertices");}return data;
+    private static int positive(java.nio.ByteBuffer in, int max) throws IOException {
+        int count = in.getInt();
+        if (count < 1 || count > max) throw new IOException("Invalid precision wing array");
+        return count;
+    }
+
+    private static int[] indices(java.nio.ByteBuffer in, int count, int vertices) throws IOException {
+        int[] data = new int[count];
+        in.asIntBuffer().get(data);
+        in.position(in.position() + count * Integer.BYTES);
+        for (int index : data) {
+            if (index < 0 || index >= vertices) throw new IOException("Precision wing index outside vertices");
+        }
+        return data;
     }
     @Override public void prepare(SovereignWingMotion.Pose motion,Vector3f axis,float deployment,float air,int order){
         float t=Float.isFinite(air)?com.codex.blacklight.forge.WingMath.clamp(air,0,1):0;collarPin=t*t*(3-2*t);

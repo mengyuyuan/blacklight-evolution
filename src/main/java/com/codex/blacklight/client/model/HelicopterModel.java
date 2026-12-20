@@ -15,6 +15,8 @@ import net.minecraft.client.model.geom.builders.*;
 /** Positive-Y authored cabin with separate main/tail rotors and sliding doors. */
 public final class HelicopterModel {
     private final ModelPart root;
+    private final ModelPart[] resetParts;
+    private final BlackwatchParts[] renderParts;
     private final Map<String,ModelPart> bones=new LinkedHashMap<>();
     public HelicopterModel(){
         JsonObject data;
@@ -42,9 +44,12 @@ public final class HelicopterModel {
         }
         root=LayerDefinition.create(mesh,data.get("textureWidth").getAsInt(),data.get("textureHeight").getAsInt()).bakeRoot();
         for(String name:data.getAsJsonObject("bones").keySet())this.bones.put(name,root.getChild(name));
+        resetParts=root.getAllParts().toArray(ModelPart[]::new);
+        renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
+                ?BlackwatchParts.collect(List.of(root),List.of()):null;
     }
     public ModelPart pose(BlackwatchHelicopter entity,float partial){
-        root.getAllParts().forEach(ModelPart::resetPose);
+        for(var part:resetParts)part.resetPose();
         float angle=entity.rotorAngle(partial);
         root.getChild("rotor").yRot=angle;root.getChild("tail_rotor").xRot=-angle*2.1F;
         if(entity.doorsOpen()){root.getChild("door_left").z-=31;root.getChild("door_right").z-=31;}
@@ -58,7 +63,20 @@ public final class HelicopterModel {
         return root;
     }
     public void render(PoseStack stack,VertexConsumer out,int light,int overlay,List<Dent> dents){
-        if(dents.isEmpty()){root.render(stack,out,light,overlay);return;}
+        // Rigid, undamaged geometry only. Dents need the per-bone vertex decorator.
+        if(dents.isEmpty()){
+            if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
+                try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                    if(page!=null){
+                        boolean far=com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
+                        for(var part:renderParts)part.draw(stack,out,light,overlay,1,1,1,1,far,false);
+                        return;
+                    }
+                }
+            }
+            root.render(stack,out,light,overlay);
+            return;
+        }
         for(var entry:bones.entrySet()){
             var bone=entry.getValue();if(!bone.visible)continue;
             var local=dents.stream().filter(d->d.bone().equals(entry.getKey())).toList();
@@ -73,8 +91,7 @@ public final class HelicopterModel {
         }
     }
     public ModelPart wreckPose(float age,long seed){
-        root.getAllParts().forEach(ModelPart::resetPose);
-        root.getAllParts().forEach(part->part.visible=true);
+        for(var part:resetParts){part.resetPose();part.visible=true;}
         root.getChild("body").yScale=.78F;
         VehicleWreckPose.fragment(root.getChild("rotor"),age,new net.minecraft.world.phys.Vec3(1.8,2.5,-.8),-3.65F,.10F);
         root.getChild("rotor").yRot=(float)(seed%31)+Math.min(age,32)*.13F;

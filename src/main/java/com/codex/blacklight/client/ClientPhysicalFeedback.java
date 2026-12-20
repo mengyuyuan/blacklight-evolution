@@ -259,7 +259,7 @@ public final class ClientPhysicalFeedback {
                 && wall < 0.001F && charge < 0.001F && dive < 0.001F) return;
         double offset=impulse * 1.65D - punch * 1.65D + running * 4.5D + wall * 3.2D
                 - charge * 2.4D + dive * 3.8D;
-        event.setFOV(event.getFOV()+offset*minecraft.options.fovEffectScale().get());
+        event.setFOV(event.getFOV()+offset*PresentationSettings.fov()*minecraft.options.fovEffectScale().get());
     }
 
     private static void reset() {

@@ -25,8 +25,7 @@ public final class ConsumeTendrils {
             body=List.of(new Attachment(center.scale(1/total),radius));
         }
         float age=phase.progress()-phase.contact();
-        boolean source=phase.nativeEvents();
-        double reach=smooth((age+(source?0:.08))/.115),pull=smooth((age-.10)/Math.max(.12,.86-phase.contact()-.10));
+        double reach=smooth(age/.115),pull=smooth((age-.10)/Math.max(.12,.86-phase.contact()-.10));
         double fade=1-smooth((phase.returnFlow()-.72)/.28);
         if(reach<=.001||fade<=.001)return;
         // Posed fragments, ragdolls and world effects use different origins.
@@ -70,7 +69,7 @@ public final class ConsumeTendrils {
                     pulse*=ConsumePresentation.transfer(fraction,phase.returnFlow());
                     widths[j]=base*Math.pow(1-fraction,.65)*pulse;
                 }
-                sweep(stack,out,light,points,widths,u);
+                sweep(stack,out,light,points,widths,u,false,phase.returnFlow());
                 // The fork grows along the parent first, then grips either side of the wound.
                 double grip=smooth((reach-.65)/.35)*detail;
                 if(strand==0 && grip>.02){
@@ -103,6 +102,9 @@ public final class ConsumeTendrils {
         sweep(stack,out,light,points,widths,initial,false);
     }
     static void sweep(PoseStack stack,VertexConsumer out,int light,Vec3[] points,double[] widths,Vec3 initial,boolean charcoal){
+        sweep(stack,out,light,points,widths,initial,charcoal,0);
+    }
+    private static void sweep(PoseStack stack,VertexConsumer out,int light,Vec3[] points,double[] widths,Vec3 initial,boolean charcoal,double flow){
         int sides=points.length<=8?5:8;Vec3[][] rings=new Vec3[points.length][sides],normals=new Vec3[points.length][sides];Vec3 u=initial;
         for(int j=0;j<points.length;j++){
             Vec3 tangent=points[Math.min(j+1,points.length-1)].subtract(points[Math.max(0,j-1)]).normalize();
@@ -117,6 +119,10 @@ public final class ConsumeTendrils {
         }
         for(int j=1;j<points.length;j++)for(int k=0;k<sides;k++){
             int next=(k+1)%sides;int color=charcoal?(k==2?0xff42464a:k==3?0xff2e3135:k==6?0xff212427:0xff141517):k==2?0xff692630:k==3?0xff46202a:k==6?0xff393039:0xff20171d;
+            if(flow>0 && (k==2 || k==3 || k==6)){
+                double wave=ConsumePresentation.bolus((j-.5)/(points.length-1),flow);
+                color+=((int)(112*wave)<<16)+((int)(29*wave)<<8)+(int)(14*wave);
+            }
             vertex(stack,out,light,rings[j-1][k],normals[j-1][k],color);vertex(stack,out,light,rings[j][k],normals[j][k],color);
             vertex(stack,out,light,rings[j][next],normals[j][next],color);vertex(stack,out,light,rings[j-1][next],normals[j-1][next],color);
         }

@@ -6,11 +6,11 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "手持宝典右键读教程；潜行右键翻开本存档的行动记录。第一页写当前任务和已记录地点，后面是最近收到的战斗、操作和侦察反馈。也可以输入 /blacklightguide 直接查看记录。"
+      "text": "$(l)行动记录$()$(br2)直接使用求生手册阅读指南。潜行使用可直达本存档的行动记录。输入 /blacklightguide 也能查看当前目标。$(br2)$(l:blacklight:controls)按键与演示$(/l)"
     },
     {
-      "type": "patchouli:text",
-      "text": "手册丢了？用一本普通书和一块腐肉合成新的，摆放位置不限。没有书时也能输入 /blacklightguide 打开行动记录，查看这个角色目前追踪的目标。"
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:survival_manual"
     },
     {
       "type": "patchouli:text",

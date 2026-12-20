@@ -81,7 +81,7 @@ public final class WingFlightSmoke {
             mc.options.hideGui=false;
             var wheel=new com.codex.blacklight.client.screen.PowerWheelScreen(SkillBindings.find("key.blacklight.cycle_form"));
             mc.setScreen(wheel);wheel.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_TAB,0,0);
-            for(int i=0;i<5;i++)wheel.mouseScrolled(0,0,0,-1);
+            for(int i=0;i<5;i++)wheel.mouseScrolled(0,0,-1);
         }
         if(tick==810){
             WRITER.shutdown();try{WRITER.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException ex){Thread.currentThread().interrupt();}

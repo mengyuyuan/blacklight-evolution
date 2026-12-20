@@ -35,11 +35,45 @@ public final class InfectionEcology {
         if(InfectionEcologyConfig.value(InfectionEcologyConfig.PROTECT_PETS)&&target instanceof OwnableEntity pet&&pet.getOwnerUUID()!=null)return false;
         return !InfectionEcologyConfig.value(InfectionEcologyConfig.PROTECT_TRADERS)||!(target instanceof AbstractVillager)||target.getTags().contains("BlacklightCityPopulation");
     }
+    static boolean withinHiveReach(BlockPos origin, BlockPos surface, int radius, int maxRise) {
+        long rise = (long) surface.getY() - origin.getY();
+        if (radius <= 0 || rise <= 0 || rise > maxRise) return false;
+        long dx = (long) surface.getX() - origin.getX(), dz = (long) surface.getZ() - origin.getZ();
+        return dx * dx + dz * dz <= (long) radius * radius;
+    }
+
+    /** Only ordinary, already budgeted surface spawns can use a buried hive as their source.
+     * Exposure, building spread and direct contact still require their own local source. */
+    static boolean ambientSource(ServerLevel level, BlockPos pos, com.codex.blacklight.world.LevelEntityCensus.Snapshot census) {
+        if (hasSource(level, pos)) return true;
+        int radius = InfectionEcologyConfig.value(InfectionEcologyConfig.HIVE_SURFACE_RADIUS);
+        if (radius <= 0 || census.hives.isEmpty() || !level.dimensionType().hasSkyLight() || !level.canSeeSky(pos)) return false;
+        int rise = com.codex.blacklight.config.GameplayBalanceConfig.SPAWN_HEIGHT.get();
+        for (var hive : census.hives) {
+            if (!withinHiveReach(hive.blockPosition(), pos, radius, rise)) continue;
+            if (!hive.isAlive() || hive.isRemoved() || hive.isNoAi() || level.getEntity(hive.getUUID()) != hive
+                    || !BlacklightInfectionSystem.isInfected(hive)) continue;
+            if (com.codex.blacklight.compat.NaturalInfectionProtection.allowed(level, hive.blockPosition())) return true;
+        }
+        return false;
+    }
+
+    static boolean hasLivingSource(ServerLevel level, BlockPos pos, int radius) {
+        // A single live source is sufficient. Stop the spatial query after the first
+        // match, and re-evaluate on every exposure so death or a cure is immediate.
+        var centre=pos.getCenter();
+        var nearbySources=new ArrayList<Mob>(1);
+        level.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(Mob.class),
+                new AABB(pos).inflate(radius),m->m.isAlive()&&m.distanceToSqr(centre)<=(double)radius*radius
+                        &&BlacklightInfectionSystem.isInfected(m),nearbySources,1);
+        return !nearbySources.isEmpty();
+    }
+
     public static boolean hasSource(ServerLevel level,BlockPos pos){
         if(!InfectionEcologyConfig.value(InfectionEcologyConfig.LOCAL_SOURCE))return true;
         int radius=InfectionEcologyConfig.value(InfectionEcologyConfig.SOURCE_RADIUS);
         var releases=RELEASES.get(level);if(releases!=null){prune(releases,level.getGameTime());for(var r:releases)if(r.pos().distSqr(pos)<=(double)radius*radius)return true;}
-        if(!level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(radius),m->m.isAlive()&&BlacklightInfectionSystem.isInfected(m)&&m.distanceToSqr(pos.getCenter())<=(double)radius*radius).isEmpty())return true;
+        if (hasLivingSource(level, pos, radius)) return true;
         // Existing colony metadata provides a bounded path to physically verified cores.
         for(var colony:BuildingInfectionData.get(level).colonies)if(!colony.dead&&colony.origin.distSqr(pos)<=(double)radius*radius
                 &&level.getChunkSource().getChunkNow(colony.origin.getX()>>4,colony.origin.getZ()>>4)!=null&&level.getBlockState(colony.origin).is(ModBlocks.BUILDING_CORE.get()))return true;

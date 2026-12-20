@@ -71,7 +71,12 @@ public abstract class MilitarySoldier extends Monster {
     private final MilitaryRole entityDefaultRole;
     private final MilitaryCover cover=new MilitaryCover(this);
     public MilitaryCover cover(){return cover;}
-    public MilitaryRole commandRole(){int ordinal=entityData.get(COMMAND_ROLE);return ordinal>=0&&ordinal<MilitaryRole.values().length?MilitaryRole.values()[ordinal]:MilitaryRole.TROOPER;}
+    private static final MilitaryRole[] ROLES_BY_ID=MilitaryRole.values();
+    private static final MilitaryRank[] RANKS_BY_ID=MilitaryRank.values();
+    public MilitaryRole commandRole(){
+        int ordinal=entityData.get(COMMAND_ROLE);
+        return ordinal>=0&&ordinal<ROLES_BY_ID.length?ROLES_BY_ID[ordinal]:MilitaryRole.TROOPER;
+    }
     /** Identity changes neither reissue equipment nor change finite ammunition. */
     public void setCommandRole(MilitaryRole role){
         if(level().isClientSide)return;
@@ -221,7 +226,10 @@ public abstract class MilitarySoldier extends Monster {
         String suffix=commandRole()==MilitaryRole.TROOPER?(heavy()?"heavy":"soldier"):commandRole().id();
         return net.minecraft.network.chat.Component.translatable("entity.blacklight."+faction().id()+"_"+suffix);
     }
-    public MilitaryRank rank() { int ordinal=entityData.get(RANK); return ordinal>=0&&ordinal<MilitaryRank.values().length?MilitaryRank.values()[ordinal]:MilitaryRank.PRIVATE; }
+    public MilitaryRank rank(){
+        int ordinal=entityData.get(RANK);
+        return ordinal>=0&&ordinal<RANKS_BY_ID.length?RANKS_BY_ID[ordinal]:MilitaryRank.PRIVATE;
+    }
     public void setRank(MilitaryRank rank) { entityData.set(RANK,(rank==null?MilitaryRank.PRIVATE:rank).ordinal()); }
     public java.util.UUID unitId() { return unitId; }
     public void setUnitId(java.util.UUID id) { unitId=id; }

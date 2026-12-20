@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.combat.*;
+import com.codex.blacklight.client.ClientEntityTracker;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.util.MathCompat;
@@ -154,36 +155,37 @@ public final class WeaponAttackRenderer {
         if(out!=null)buffers.endBatch(type);
         if(tendrilStage){
             double now=(double)mc.level.getGameTime()+partial;
-            for(var entity:mc.level.entitiesForRendering()){
-                if(entity instanceof com.codex.blacklight.entity.TendrilWebEntity web){
-                    double range=web.webRadius()+48;
-                    if(web.distanceToSqr(camera)>range*range || !e.getFrustum().isVisible(web.getBoundingBox().inflate(web.webRadius()+3)))continue;
+            for(var web:ClientEntityTracker.webs(mc.level)){
+                if(web.isRemoved()||mc.level.getEntity(web.getId())!=web)continue;
+                double range=web.webRadius()+48;
+                if(web.distanceToSqr(camera)>range*range || !e.getFrustum().isVisible(web.getBoundingBox().inflate(web.webRadius()+3)))continue;
+                if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
+                int light=mc.getEntityRenderDispatcher().getPackedLightCoords(web,partial);
+                stack.pushPose();
+                try{
+                    if (web.bioBombMode() || web.strandFrame().contains(";!A")) {
+                        BioBombWeb.render(web,partial,stack,tendrilBuffers,light,camera);
+                    } else {
+                        stack.translate(-camera.x,-camera.y,-camera.z);
+                        renderTendrilWebSculpted(web,partial,stack,tendrilBuffers,light);
+                    }
+                }finally{stack.popPose();}
+            }
+            for(var living:ClientEntityTracker.bombHosts(mc.level)){
+                if(!living.isAlive()||mc.level.getEntity(living.getId())!=living)continue;
+                long packed=ModAttachments.peekData(living,ModAttachments.BIO_BOMB_HOST,0L);
+                if(packed!=0L && living.distanceToSqr(camera)<=64*64 && !living.isInvisible()
+                        && e.getFrustum().isVisible(living.getBoundingBox().inflate(2))){
                     if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
-                    int light=mc.getEntityRenderDispatcher().getPackedLightCoords(web,partial);
+                    int light=mc.getEntityRenderDispatcher().getPackedLightCoords(living,partial);
                     stack.pushPose();
                     try{
-                        if (web.bioBombMode() || web.strandFrame().contains(";!A")) {
-                            BioBombWeb.render(web,partial,stack,tendrilBuffers,light,camera);
-                        } else {
-                            stack.translate(-camera.x,-camera.y,-camera.z);
-                            renderTendrilWebSculpted(web,partial,stack,tendrilBuffers,light);
-                        }
+                        Vec3 origin=BioBombContact.hostCenter(living,partial).subtract(camera);
+                        stack.translate(origin.x,origin.y,origin.z);
+                        BioBombSurface.host(new BioBombSkin(stack,tendrilBuffers.getBuffer(BioBombWeb.type()),light)
+                                        .viewedFrom(origin.scale(-1)),
+                                living,packed,now,partial,origin.lengthSqr()<24*24);
                     }finally{stack.popPose();}
-                }else if(entity instanceof net.minecraft.world.entity.LivingEntity living && living.isAlive()){
-                    long packed=ModAttachments.peekData(living,ModAttachments.BIO_BOMB_HOST,0L);
-                    if(packed!=0L && living.distanceToSqr(camera)<=64*64 && !living.isInvisible()
-                            && e.getFrustum().isVisible(living.getBoundingBox().inflate(2))){
-                        if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
-                        int light=mc.getEntityRenderDispatcher().getPackedLightCoords(living,partial);
-                        stack.pushPose();
-                        try{
-                            Vec3 origin=living.getPosition(partial).subtract(camera);
-                            stack.translate(origin.x,origin.y + living.getBbHeight()*.571,origin.z);
-                            BioBombSurface.host(new BioBombSkin(stack,tendrilBuffers.getBuffer(BioBombWeb.type()),light)
-                                            .viewedFrom(origin.scale(-1).add(0,-living.getBbHeight()*.571,0)),
-                                    living,packed,now,partial,origin.lengthSqr()<24*24);
-                        }finally{stack.popPose();}
-                    }
                 }
             }
             for (var caster:mc.level.players()) {

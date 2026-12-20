@@ -36,13 +36,27 @@ public final class TissueSilhouette {
     }
     public static V fit(Bone bone,V point){
         if(bone.clearances()==null||bone.clearances().isEmpty())return point;
-        V result=point,centre=bone.box().centre();
-        for(var gap:bone.clearances()){
-            float radius=result.sub(centre).dot(gap.direction());
-            if(radius>gap.distance())result=result.sub(gap.direction().mul(radius-gap.distance()));
-            else if(radius< -gap.distance())result=result.sub(gap.direction().mul(radius+gap.distance()));
+        return fit(bone,bone.box().centre(),point.x(),point.y(),point.z(),null,0);
+    }
+    /** A clearance projection can write directly into the caller's local vertex array.
+     * Keep sequential projections in binding order so intersecting corridors still agree. */
+    static V fit(Bone bone,V centre,float x,float y,float z,float[] dest,int offset){
+        var gaps=bone.clearances();
+        for(int i=0;i<gaps.size();i++){
+            var gap=gaps.get(i);
+            V axis=gap.direction();
+            float radius=(x-centre.x())*axis.x()+(y-centre.y())*axis.y()+(z-centre.z())*axis.z();
+            float correction;
+            if(radius>gap.distance())correction=radius-gap.distance();
+            else if(radius< -gap.distance())correction=radius+gap.distance();
+            else continue;
+            x-=axis.x()*correction;
+            y-=axis.y()*correction;
+            z-=axis.z()*correction;
         }
-        return result;
+        if(dest==null)return new V(x,y,z);
+        dest[offset]=x;dest[offset+1]=y;dest[offset+2]=z;
+        return null;
     }
     /** Grafts emerge from the surviving native body, not from an invisible
      * procedural replacement shell whose surface was farther out. */
@@ -65,10 +79,16 @@ public final class TissueSilhouette {
         if(bone.clearances()==null||bone.clearances().isEmpty())return mesh;
         float[][] keys=new float[mesh.stages().length][];
         for(int stage=0;stage<keys.length;stage++){
-            keys[stage]=mesh.stages()[stage].clone();V root=centre(keys[stage]),shift=fit(bone,root).sub(root);
-            for(int i=0;i<keys[stage].length;i+=3){
-                V p=new V(keys[stage][i],keys[stage][i+1],keys[stage][i+2]);p=mesh.skin()?fit(bone,p):p.add(shift);
-                keys[stage][i]=p.x();keys[stage][i+1]=p.y();keys[stage][i+2]=p.z();
+            var vertices=keys[stage]=mesh.stages()[stage].clone();
+            if(mesh.skin()){
+                fitSurface(bone,vertices);
+            }else{
+                V root=centre(vertices),shift=fit(bone,root).sub(root);
+                for(int i=0;i<vertices.length;i+=3){
+                    vertices[i]+=shift.x();
+                    vertices[i+1]+=shift.y();
+                    vertices[i+2]+=shift.z();
+                }
             }
         }
         float[][] pivots=mesh.pivots()==null?null:new float[mesh.pivots().length][];
@@ -76,6 +96,25 @@ public final class TissueSilhouette {
             float[] p=mesh.pivots()[stage];pivots[stage]=fit(bone,new V(p[0],p[1],p[2])).array();
         }
         return new Mesh(mesh.name(),mesh.skin(),mesh.phase(),mesh.motion(),mesh.axis(),pivots,keys,mesh.faces());
+    }
+    // A gap affects each vertex independently. Apply them in the same order
+    // as fit(), sharing the rest centre and plane across the whole shape key.
+    private static void fitSurface(Bone bone,float[] vertices){
+        var c=bone.box().centre();
+        for(var gap:bone.clearances()){
+            var n=gap.direction();
+            float limit=gap.distance();
+            for(int i=0;i<vertices.length;i+=3){
+                float r=(vertices[i]-c.x())*n.x()+(vertices[i+1]-c.y())*n.y()+(vertices[i+2]-c.z())*n.z();
+                float d;
+                if(r>limit)d=r-limit;
+                else if(r< -limit)d=r+limit;
+                else continue;
+                vertices[i]-=n.x()*d;
+                vertices[i+1]-=n.y()*d;
+                vertices[i+2]-=n.z()*d;
+            }
+        }
     }
     private static boolean limb(Bone b){return b.role()>=2&&b.role()<=5;}
     private static V centre(float[] points){V c=new V(0,0,0);for(int i=0;i<24;i+=3)c=c.add(new V(points[i],points[i+1],points[i+2]));return c.mul(.125F);}

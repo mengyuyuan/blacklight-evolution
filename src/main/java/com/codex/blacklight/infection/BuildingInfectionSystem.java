@@ -35,12 +35,13 @@ public final class BuildingInfectionSystem {
         return true;
     }
     public enum PlacementReject {
-        SANCTUARY, CITY_SPREAD_OFF, NEAR_AUTHORED_HIVE, NEAR_COLONY, NEAR_CLEARED, COLONY_LIMIT, CLEARED_LIMIT;
+        SANCTUARY, CITY_SPREAD_OFF, NEAR_AUTHORED_HIVE, NEAR_COLONY, NEAR_CLEARED, COLONY_LIMIT, CLEARED_LIMIT, TERRAIN_INHIBITOR;
         public String translationKey() {
             return "building.blacklight.reject." + name().toLowerCase(java.util.Locale.ROOT);
         }
     }
     public static PlacementReject diagnosePlacement(ServerLevel level, BlockPos pos, boolean manual) {
+        if (TerrainWards.protects(level, pos)) return PlacementReject.TERRAIN_INHIBITOR;
         var data = BuildingInfectionData.get(level);
         data.compactCleared();
         if (data.colonies.size() >= 64 || data.activeColonies() >= BuildingInfectionConfig.COLONIES.get())
@@ -196,7 +197,7 @@ public final class BuildingInfectionSystem {
             if (prevStage < 3 && c.stage >= 3) {
                 com.codex.blacklight.apex.ApexVirusEngine.awardColonyAssimilation(level, 250);
             }
-            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage) {
+            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage && !TerrainWards.protects(level, c.origin)) {
                 level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
                 immediateDirty=true;
             }
@@ -249,7 +250,7 @@ public final class BuildingInfectionSystem {
             int maturity = BuildingInfectionConfig.MATURITY.get() * 20;
             int next = c.activeTicks >= maturity ? 3 : c.activeTicks >= maturity / 2 ? 2 : 1;
             c.stage = Math.max(c.stage, next);
-            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage) {
+            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage && !TerrainWards.protects(level, c.origin)) {
                 level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
             }
             if (c.mass == null && core.hasProperty(BuildingInfectionCoreBlock.FACING)) {
@@ -276,7 +277,7 @@ public final class BuildingInfectionSystem {
     }
     private static boolean validSupport(ServerLevel level, BlockPos pos, Direction face) {
         var block = level.getBlockState(pos);
-        return !block.hasBlockEntity() && block.getFluidState().isEmpty() && block.getDestroySpeed(level,pos) >= 0
+        return !TerrainWards.protects(level, pos) && !block.hasBlockEntity() && block.getFluidState().isEmpty() && block.getDestroySpeed(level,pos) >= 0
                 && block.isFaceSturdy(level, pos, face);
     }
     private static Direction support(ServerLevel level, BlockPos pos) {
@@ -303,6 +304,8 @@ public final class BuildingInfectionSystem {
         long key = c.frontier.removeFirst(); var pos=BlockPos.of(key);
         if (!ready(level,pos) || !level.isPositionEntityTicking(pos)) { c.frontier.addLast(key); return; }
         if (!inRange(c,pos) || !allowedSite(level,pos)) return;
+        // Keep the edge available after removal, without spending nutrients or losing it to seen.
+        if (TerrainWards.protects(level, pos)) { c.frontier.addLast(key); return; }
         var previous=level.getBlockState(pos);
         if (!previous.isAir() && !previous.is(ModBlocks.TISSUE_ATTACHMENT.get())) return;
         var direction=support(level,pos); if(direction==null) return;
@@ -327,6 +330,7 @@ public final class BuildingInfectionSystem {
         var pos=BlockPos.of(c.surfaces.get(Math.floorMod(c.ageCursor++,c.surfaces.size())));
         if(!ready(level,pos)||!level.isPositionEntityTicking(pos)) return;
         var state=level.getBlockState(pos);
+        if (TerrainWards.blocksGrowth(level, pos, state)) return;
         if(state.is(ModBlocks.TISSUE_ATTACHMENT.get())&&state.getValue(TissueAttachmentBlock.AGE)<c.stage)
             level.setBlock(pos,state.setValue(TissueAttachmentBlock.AGE,c.stage),3);
     }
@@ -346,7 +350,7 @@ public final class BuildingInfectionSystem {
         double spawnMult=OutbreakData.spawnRateMultiplier(level);
         if(spawnMult<=0.0D)return false;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population)) return false;
-        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),Entity::isAlive).size()>=OutbreakData.scaleCap(BuildingInfectionConfig.MOB_LIMIT.get(),spawnMult)) return false;
+        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),PopulationGuard::occupant).size()>=OutbreakData.scaleCap(BuildingInfectionConfig.MOB_LIMIT.get(),spawnMult)) return false;
         if(!WorldOutbreakSystem.populationRoom(level,c.origin)) return false;
         int worldStage=CityEcology.stage(level,c.origin);
         int hunterEvery=com.codex.blacklight.config.GameplayBalanceConfig.HUNTER_EVERY.get();

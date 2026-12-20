@@ -113,7 +113,8 @@ public final class WeaponImpact {
         // entire committed attack here bypassed both light flinches and heavy control.
         boolean protectedAttack=v instanceof com.codex.blacklight.entity.BlacklightHive||v.isAlive()&&v instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.giantBoss();
         boolean controlled=false;
-        if(!protectedAttack&&ImpactControl.begin(v,profile,p.getYRot())){controlled=true;
+        float travelYaw=v instanceof ServerPlayer?PlayerContact.travelYaw(direction.x,direction.z,p.getYRot()):p.getYRot();
+        if(!protectedAttack&&ImpactControl.begin(v,profile,travelYaw)){controlled=true;
             double force=profile.push()*(volume<4?tier.force:1)*mass*resistance;
             // Tier lift pops ordinary bodies; massive ones stay grounded under the same hit.
             double lift=profile.lift()<0?profile.lift():profile.lift()+(volume<4?tier.lift:0);
@@ -121,6 +122,7 @@ public final class WeaponImpact {
             Vec3 inherited=v.isDeadOrDying()?HitStop.launchVelocity(v):Vec3.ZERO;
             v.setDeltaMovement(new Vec3(direction.x*force,vertical,direction.z*force).add(inherited));
             if(vertical>0)v.setOnGround(false);
+            if(v instanceof ServerPlayer player)PlayerContact.launched(player);
             v.hurtMarked=true;
             if(v instanceof Mob mob){mob.getNavigation().stop();mob.setXxa(0);mob.setZza(0);}
             // Every struck victim reacts; only attacker sound/camera is limited to the first.

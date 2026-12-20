@@ -68,22 +68,65 @@ public final class ConsumedMobVisuals {
         ((net.minecraft.client.renderer.entity.LivingEntityRenderer)event.getRenderer()).render(mob,mob.getYRot(),event.getPartialTick(),event.getPoseStack(),buffers,event.getPackedLight());
     }
 
+    // Circumference samples for the existing four- and six-sided tubes.
+    private static final double[][] DIRECTIONS={ring(4),ring(6)};
+    private static double[] ring(int sides){
+        var result=new double[2*sides];
+        for(int i=1;i<sides;i++){
+            double angle=i*(2*Math.PI/sides);
+            result[2*i]=Math.cos(angle);
+            result[2*i+1]=Math.sin(angle);
+        }
+        return result;
+    }
     public static void tube(PoseStack stack, VertexConsumer out, int light, Vec3 a, Vec3 b, double radius, int color) {
         Vec3 axis = b.subtract(a).normalize(), u = axis.cross(new Vec3(0,1,0)).normalize();
         if (u.lengthSqr() < .1) u = new Vec3(1,0,0);
         Vec3 v = axis.cross(u).normalize();
-        for (int i=0; i<6; i++) {
-            Vec3 n=u.scale(Math.cos(i*Math.PI/3)).add(v.scale(Math.sin(i*Math.PI/3)));
-            Vec3 m=u.scale(Math.cos((i+1)*Math.PI/3)).add(v.scale(Math.sin((i+1)*Math.PI/3)));
-            vertex(stack,out,light,a.add(n.scale(radius)),n,color); vertex(stack,out,light,b.add(n.scale(radius)),n,color);
-            vertex(stack,out,light,b.add(m.scale(radius)),m,color); vertex(stack,out,light,a.add(m.scale(radius)),m,color);
+        int sides=BattleFrames.pressure()>0&&radius<.10&&CrowdDetail.distant(out,stack.last().pose())?4:6;
+        var ring=DIRECTIONS[sides==4?0:1];
+        double nx=u.x,ny=u.y,nz=u.z;
+        for(int i=1;i<=sides;i++){
+            double x=u.x,y=u.y,z=u.z;
+            if(i<sides){
+                double c=ring[2*i],s=ring[2*i+1];
+                x=x*c+v.x*s;y=y*c+v.y*s;z=z*c+v.z*s;
+            }
+            edge(stack,out,light,a,radius,nx,ny,nz,color);
+            edge(stack,out,light,b,radius,nx,ny,nz,color);
+            edge(stack,out,light,b,radius,x,y,z,color);
+            edge(stack,out,light,a,radius,x,y,z,color);
+            nx=x;ny=y;nz=z;
         }
+    }
+
+    private static void edge(PoseStack stack,VertexConsumer out,int light,Vec3 p,double radius,
+                             double nx,double ny,double nz,int color){
+        vertex(stack,out,light,(float)(p.x+nx*radius),(float)(p.y+ny*radius),(float)(p.z+nz*radius),
+                (float)nx,(float)ny,(float)nz,color,.5F,.5F);
     }
     private static void vertex(PoseStack stack, VertexConsumer out, int light, Vec3 p, Vec3 n, int color) {
         vertex(stack,out,light,p,n,color,.5F,.5F);
     }
     public static void vertex(PoseStack stack, VertexConsumer out, int light, Vec3 p, Vec3 n, int color,float u,float v) {
-        out.vertex((stack.last()).pose(),(float)p.x,(float)p.y,(float)p.z).color(color).uv(u,v)
-                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal((stack.last()).normal(),(float)n.x,(float)n.y,(float)n.z).endVertex();
+        vertex(stack,out,light,(float)p.x,(float)p.y,(float)p.z,(float)n.x,(float)n.y,(float)n.z,color,u,v);
+    }
+    private static void vertex(PoseStack stack,VertexConsumer out,int light,float px,float py,float pz,
+                               float nx,float ny,float nz,int color,float u,float v){
+        var stream=ShaderQuads.sink(out);
+        if(stream!=null||out instanceof BufferBuilder&&(BattleFrames.levelPass()||BattleFrames.shaderView())){
+            var pose=stack.last();
+            var q=pose.pose().transformPosition(px,py,pz,new org.joml.Vector3f());
+            var normal=pose.normal().transform(nx,ny,nz,new org.joml.Vector3f());
+            if(stream instanceof ShaderQuads page){
+                page.vertex(q.x,q.y,q.z,color,u,v,OverlayTexture.NO_OVERLAY,light,normal.x,normal.y,normal.z);
+                return;
+            }
+            out.vertex(q.x,q.y,q.z,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,
+                    u,v,OverlayTexture.NO_OVERLAY,light,normal.x,normal.y,normal.z);
+            return;
+        }
+        out.vertex((stack.last()).pose(),px,py,pz).color(color).uv(u,v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal((stack.last()).normal(),nx,ny,nz).endVertex();
     }
 }

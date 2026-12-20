@@ -22,6 +22,13 @@ import org.joml.Vector4f;
 public final class FirstPersonConsumeTendrils {
     record Scene(ConsumeVisual visual,ConsumeVisual residueSource,float envelope,float residue,double age,float residueAge) {}
     private FirstPersonConsumeTendrils(){}
+    static Scene heavy(ConsumeVisual scene, long now, float partial) {
+        if (!HeavyConsumeLinks.active(scene.heavyMove())) return null;
+        float tick = now - scene.started() + partial;
+        float strength = HeavyConsumeLinks.strength(tick);
+        return strength <= .004F ? null : new Scene(scene, ConsumeVisual.EMPTY, strength, 0, tick/20, 0);
+    }
+
     static Scene active(AbstractClientPlayer actor,float partial){
         var mc=Minecraft.getInstance();
         if(actor!=mc.player||mc.getCameraEntity()!=actor||!mc.options.getCameraType().isFirstPerson()
@@ -49,6 +56,23 @@ public final class FirstPersonConsumeTendrils {
     }
     private record Target(Vec3 eye,Vec3 tip,int victim){}
     private static Target target(AbstractClientPlayer owner,Scene scene,boolean left,float partial,Matrix4f inverse){
+        if (HeavyConsumeLinks.active(scene.visual.heavyMove())) {
+            for (var mob : com.codex.blacklight.client.ClientCarryPlacement.activeConsumes()) {
+                var v = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+                if (v.started() != scene.visual.started() || v.consumerId() != owner.getId() || !v.consuming()) continue;
+                Vec3 tip = HeavyConsumeLinks.shell(mob, v, (float)scene.age*20);
+                var side = Vec3.directionFromRotation(0, v.facing() + 90);
+                tip = tip.add(side.scale((left ? -1 : 1) * Math.min(.23, mob.getBbWidth() * .13)));
+                var contact = MountedConsumeWound.endpoint(mob, v, !left);
+                if (contact != null) tip = tip.lerp(contact,HeavyPressure.ease(13,16,(float)scene.age*20));
+                var clip = com.codex.blacklight.client.TargetLockHud.handTarget(tip);
+                if (clip == null || clip.w <= .11F || !Float.isFinite(clip.x + clip.y + clip.w)) return null;
+                double x = clip.x / clip.w, y = clip.y / clip.w;
+                if (reticle(x,y) < 1.4) y = -.22;
+                return new Target(unproject(inverse, x, y, clip.w), tip, mob.getId());
+            }
+            return null;
+        }
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         for(var mob:owner.level().getEntitiesOfClass(LivingEntity.class,owner.getBoundingBox().inflate(8),e->e!=owner&&e.isAlive()&&!e.isInvisible())){
             var v=ModAttachments.getData(mob,ModAttachments.CONSUME_VISUAL);
@@ -196,7 +220,8 @@ public final class FirstPersonConsumeTendrils {
             // Keep the moving base on the segment between the two actual posed surface anchors.
             var base=forearm.lerp(wrist,along*(1-.67*growth.pull()));
             points[i]=base.add(across.scale(span*width)).add(outward.scale(height));
-            radii[i]=Math.min(.048,length*.23)*(.36+.64*arch)*localMass;
+            double pulse=ConsumePresentation.bolus(along,growth.pull());
+            radii[i]=Math.min(.048,length*.23)*(.36+.64*arch)*localMass*(1+.31*pulse);
         }
         return new Fold(points,radii);
     }

@@ -33,6 +33,7 @@ public final class MilitaryFormationSystem {
         final Set<UUID> failed=new HashSet<>();
         final Map<CommandKey,UUID> movingCommanders=new HashMap<>();
         long commandTick=-1,commandRevision=-1;
+        long lastCleanup=Long.MIN_VALUE;
         long planTick=-1,relayTick=-1,total;int inTick,peak,shortest=Integer.MAX_VALUE;
     }
     public record Metrics(long plans,int peakPlans,int shortestInterval,int plannedMembers){}
@@ -157,6 +158,13 @@ public final class MilitaryFormationSystem {
             if(point==null||job.exact()&&(delta.length()>16||!point.equals(BlockPos.containing(job.point())))){
                 s.failed.add(id);s.results.put(id,new PlanResult(job.point(),level.getGameTime(),false));continue;
             }
+            // Precise orders always need a fresh result for the requested cell.
+            var last=s.planned.get(id);
+            if(!job.exact()&&last!=null&&!s.failed.contains(id)
+                    &&com.codex.blacklight.infection.PursuitNavigation.canContinue(member,point,level.getGameTime()-last)){
+                member.getNavigation().setSpeedModifier(job.speed());
+                continue;
+            }
             if(s.planTick!=level.getGameTime()){s.planTick=level.getGameTime();s.inTick=0;}
             s.peak=Math.max(s.peak,++s.inTick);s.total++;var before=s.planned.put(id,level.getGameTime());if(before!=null)s.shortest=Math.min(s.shortest,(int)(level.getGameTime()-before));
             var path=((MilitaryGroundNavigation)member.getNavigation()).plan(point);
@@ -164,8 +172,12 @@ public final class MilitaryFormationSystem {
             if(reachable){member.getNavigation().moveTo(path,job.speed());s.failed.remove(id);}else s.failed.add(id);
             s.results.put(id,new PlanResult(job.point(),level.getGameTime(),reachable));
         }
-        s.jobs.entrySet().removeIf(e->level.getGameTime()-e.getValue().at()>100);
-        s.results.entrySet().removeIf(e->level.getGameTime()-e.getValue().at()>100);
+        long now=level.getGameTime();
+        if(s.lastCleanup!=now){
+            s.lastCleanup=now;
+            s.jobs.entrySet().removeIf(e->now-e.getValue().at()>100);
+            s.results.entrySet().removeIf(e->now-e.getValue().at()>100);
+        }
     }
     static void request(MilitarySoldier soldier,Vec3 destination,double speed){
         request(soldier,destination,speed,false);
@@ -187,8 +199,17 @@ public final class MilitaryFormationSystem {
     private static BlockPos standingAt(MilitarySoldier soldier,Vec3 destination){
         var level=soldier.level();var base=BlockPos.containing(destination);
         if(!level.hasChunkAt(base)||!level.getWorldBorder().isWithinBounds(base))return null;
-        int height=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,base.getX(),base.getZ());
-        for(int y:new int[]{base.getY(),base.getY()+1,base.getY()-1,base.getY()+2,base.getY()-2,height}){
+        // Probe the request and its neighbours first. Only fetch a heightmap for the last fallback.
+        for(int step=0;step<6;step++){
+            int y=switch(step){
+                case 0 -> base.getY();
+                case 1 -> base.getY()+1;
+                case 2 -> base.getY()-1;
+                case 3 -> base.getY()+2;
+                case 4 -> base.getY()-2;
+                default -> level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,base.getX(),base.getZ());
+            };
+            if(step==5&&Math.abs(y-base.getY())<=2)continue;
             if(Math.abs(y-soldier.getY())>16)continue;var p=new BlockPos(base.getX(),y,base.getZ());
             if(!level.getBlockState(p.below()).isFaceSturdy(level,p.below(),Direction.UP)||!level.getFluidState(p).isEmpty()||!level.getFluidState(p.above()).isEmpty())continue;
             if(level.noCollision(soldier,new AABB(p.getX()+.15,y,p.getZ()+.15,p.getX()+.85,y+1.95,p.getZ()+.85)))return p;

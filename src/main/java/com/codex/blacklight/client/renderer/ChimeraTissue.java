@@ -47,7 +47,7 @@ public final class ChimeraTissue {
         if(cached==null||!cached.assembly.uprightUpper())return host.tissueInheritance().sources().isEmpty()?inherited:new TissueEvolution.State(inherited.generation(),inherited.muscle(),inherited.carapace(),inherited.jaw(),inherited.grasp(),inherited.crest());
         for(var piece:cached.assembly.pieces())if(piece.name().equals("upper_body_fusion")){
             var source=host.tissueInheritance().sources().get(piece.species());if(source==null)return inherited;
-            var baseline=TissueEvolution.nativeState(host.nativeTissueCore(),TissueOrgans.seed(host.getUUID()),host.tissueAge(),authored);
+            var baseline=TissueEvolution.nativeState(host.nativeTissueCore(),host.tissueSeed(),host.tissueAge(),authored);
             return TissueChimera.receiverEvolution(baseline,inherited,TissueChimera.growth(source,host.tissueInheritanceVisualWork(partial)));
         }
         return inherited;
@@ -153,7 +153,7 @@ public final class ChimeraTissue {
     private static List<UpperModule> upperModules(BlacklightInfectedHost host,TissueChimera.Assembly assembly,Map<String,DonorVisual> visuals){
         if(assembly.upper()==null)return List.of();
         String species=assembly.pieces().stream().filter(p->p.name().equals("upper_body_fusion")).map(TissueChimera.Piece::species).findFirst().orElse("");
-        var visual=visuals.get(species);if(visual==null)return List.of();var result=new ArrayList<UpperModule>();long seed=TissueOrgans.seed(host.getUUID());
+        var visual=visuals.get(species);if(visual==null)return List.of();var result=new ArrayList<UpperModule>();long seed=host.tissueSeed();
         for(var core:UPPER_ORGANS){
             boolean head=core==TissueCore.HORN||core==TissueCore.PHARYNX||core==TissueCore.TONGUE||core==TissueCore.CROP||core==TissueCore.EXTRAORAL||core==TissueCore.GILL_RAKER||core==TissueCore.GILL_LAMELLA;
             boolean trunk=(core.vital()||core.colonial()||core.defensive())&&!head;

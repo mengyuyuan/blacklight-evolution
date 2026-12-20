@@ -22,9 +22,6 @@ public final class WorldOutbreakSystem {
     private static final java.util.Map<ServerLevel,BirthWindow> BIRTHS=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerLevel,Long> PROMOTED_AT=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerLevel,Integer> PROMOTED_AFTER=new java.util.WeakHashMap<>();
-    private static ServerLevel cachedCountLevel;
-    private static long cachedCountTick=Long.MIN_VALUE;
-    private static int cachedMobs,cachedInfected;
     private static final class BirthWindow {
         long window;int births;
         long infWindow;int infBirths;
@@ -81,9 +78,19 @@ public final class WorldOutbreakSystem {
         if(!active(level)||!InfectionEcologyConfig.naturalDimension(level)||level.getDifficulty()==Difficulty.PEACEFUL
                 ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)||OutbreakData.spawnRateMultiplier(level)<=0.0D)return;
         var data=OutbreakData.get(level.getServer());String key=level.dimension().location().toString();
-        if(data.seeded(key))return;
+        boolean repair=data.seeded(key);
+        if(repair&&(!data.unconfirmed(key)||!com.codex.blacklight.compat.NaturalInfectionProtection.checkLegacySeed()))return;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return;
         var players=level.players().stream().filter(p->p.isAlive()&&!p.isSpectator()).toList();if(players.isEmpty())return;
+        // Cocoons and stationary tendrils can appear in the infected census.
+        // Their presence doesn't prove the first mobile group was ever admitted.
+        if(repair&&com.codex.blacklight.world.LevelEntityCensus.get(level).infected.stream().anyMatch(mob->
+                mob.isAlive() && (mob.getPersistentData().getBoolean("blacklight:outbreak_spawn")
+                ||mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected
+                ||mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost))){
+            data.markSeeded(key);
+            return;
+        }
         var player=players.get(level.random.nextInt(players.size()));
         boolean apexOverworld=com.codex.blacklight.apex.ApexWorldData.get(level).active()
                 &&level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD);
@@ -108,12 +115,23 @@ public final class WorldOutbreakSystem {
             var pos=new BlockPos(x,chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x&15,z&15)+1,z);
             if(!ready(level,pos)||sanctuary(level,pos)||!level.isPositionEntityTicking(pos)||!level.getFluidState(pos.below()).isEmpty()
                     ||!level.getBlockState(pos.below()).isFaceSturdy(level,pos.below(),net.minecraft.core.Direction.UP))continue;
-            if(origin==null){origin=pos;data.markSeeded(key);CityEcology.release(level,pos);InfectionEcology.released(level,pos);seed(level,pos);
-                if (com.codex.blacklight.apex.ApexWorldData.get(level).active()) {
-                    com.codex.blacklight.apex.ApexTerrainSpread.seedWave(level, pos);
+            // Permission, collisions, population caps and entity-join vetoes all precede
+            // committing an origin. If none pass, the ordinary 100-tick retry remains live.
+            if(spawnAt(level,pos,OutbreakRules.Tier.FRESH)==null)continue;
+            born++;
+            if(origin==null){
+                origin=pos;
+                data.markSeeded(key);
+                InfectionEcology.released(level,pos);
+                if(!repair){
+                    CityEcology.release(level,pos);
+                    seed(level,pos);
+                    if(com.codex.blacklight.apex.ApexWorldData.get(level).active())
+                        com.codex.blacklight.apex.ApexTerrainSpread.seedWave(level,pos);
                 }
-                com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Blacklight outbreak reached {} at {}",key,pos);}
-            if(spawnAt(level,pos,OutbreakRules.Tier.FRESH)!=null)born++;
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Blacklight outbreak {} {} at {}",
+                        repair?"restored in":"reached",key,pos);
+            }
         }
     }
     /** Brood sacs (Lairs, colonies) keep their own per-sac cap, so the ambient chunk and crowd
@@ -131,7 +149,7 @@ public final class WorldOutbreakSystem {
         int infected=com.codex.blacklight.world.LevelEntityCensus.get(level).infectedMobs;
         if(infected+pendingConversions(level,null)>=OutbreakData.scaleCap(InfectionEcologyConfig.dimensionCap(level),spawnMult))return false;
         var area=new AABB(pos).inflate(48);
-        return pendingConversions(level,area)+level.getEntitiesOfClass(Mob.class,area,m->m.isAlive()&&nativeMob(m)).size()<OutbreakData.scaleCap(BROOD_LOCAL_CAP,spawnMult);
+        return pendingConversions(level,area)+level.getEntitiesOfClass(Mob.class,area,PopulationGuard::infected).size()<OutbreakData.scaleCap(BROOD_LOCAL_CAP,spawnMult);
     }
     public static final int BROOD_LOCAL_CAP=14;
     public static boolean addBrood(ServerLevel level,Mob mob){
@@ -151,12 +169,12 @@ public final class WorldOutbreakSystem {
         return CitySystem.futian(level)?FutianMap.inside(pos.getX(),pos.getZ())&&FutianLayout.sanctuary(pos.getX(),pos.getZ()):
                 CityLayout.inside(pos.getX(),pos.getZ())&&CityLayout.sanctuary(Math.floorDiv(pos.getX(),64),Math.floorDiv(pos.getZ(),64));
     }
-    private static boolean nativeMob(Mob mob){return BlacklightInfectionSystem.isInfected(mob);}
+    private static boolean nativeMob(Mob mob){return PopulationGuard.infected(mob);}
     public static OutbreakRules.Tier tierForPopulation(ServerLevel level,BlockPos pos,int roll){
         return tierForPopulation(level,pos,Math.floorMod(roll,100)/100D);
     }
     public static OutbreakRules.Tier tierForPopulation(ServerLevel level,BlockPos pos,double roll){
-        var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),m->m.isAlive()&&nativeMob(m));
+        var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),PopulationGuard::infected);
         int common=0,developed=0,mature=0,ancient=0;
         for(var mob:local){
             if(mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected)common++;
@@ -174,7 +192,7 @@ public final class WorldOutbreakSystem {
                 ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)||sanctuary(level,pos)||!ready(level,pos)
                 ||!level.isPositionEntityTicking(pos)||PROMOTED_AT.getOrDefault(level,Long.MIN_VALUE)==level.getGameTime()
                 ||CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return null;
-        var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),m->m.isAlive()&&nativeMob(m));
+        var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),PopulationGuard::infected);
         var common=local.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).map(m->(com.codex.blacklight.entity.BlacklightCommonInfected)m).toList();
         long developed=local.stream().filter(m->m instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()).count();
         int reserve=Math.min(OutbreakConfig.COMMON_RESERVE.get(),OutbreakConfig.LOCAL_CAP.get());
@@ -210,13 +228,8 @@ public final class WorldOutbreakSystem {
         }
         if(mobBirth&&!PopulationGuard.allows(level,pos))return false;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return false;
-        int infected=0,mobs=0;
-        if(level==cachedCountLevel&&level.getGameTime()==cachedCountTick){
-            mobs=cachedMobs;infected=cachedInfected;
-        }else{
-            var census=com.codex.blacklight.world.LevelEntityCensus.get(level);
-            mobs=census.totalMobs;infected=census.infectedMobs;
-        }
+        var census=com.codex.blacklight.world.LevelEntityCensus.get(level);
+        int mobs=census.totalMobs,infected=census.infectedMobs;
         var area=new AABB(pos).inflate(96);int localPending=0;
         for(var entry:births(level).pending.entrySet())if(unpublished(level,entry.getKey())){
             mobs++;if(entry.getValue()){infected++;if(entry.getKey().getBoundingBox().intersects(area))localPending++;}
@@ -225,7 +238,7 @@ public final class WorldOutbreakSystem {
         if(infected>=OutbreakData.scaleCap(InfectionEcologyConfig.dimensionCap(level),capScale)
                 ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(mobs,infected,CityConfig.MOB_LIMIT.get(),OutbreakData.scaleCap(OutbreakConfig.DIMENSION_CAP.get(),capScale),true)==0)return false;
         int localMobs=0,localNative=0;
-        for(var m:level.getEntitiesOfClass(Mob.class,area,LivingEntity::isAlive)){
+        for(var m:level.getEntitiesOfClass(Mob.class,area,PopulationGuard::occupant)){
             localMobs++;
             if(nativeMob(m))localNative++;
         }
@@ -243,17 +256,41 @@ public final class WorldOutbreakSystem {
     }
     /** Infection is a population transition, so its slot is reserved before addEffect callbacks. */
     public static boolean infectScheduled(ServerLevel level,Mob mob,java.util.function.BooleanSupplier infection){
-        if(!level.getServer().isSameThread()||births(level).infections.contains(mob)||!populationRoom(level,mob.blockPosition(),false))return false;
-        var window=births(level);window.infections.add(mob);boolean accepted=false;
-        try{accepted=infection.getAsBoolean();return accepted;}
-        finally{window.infections.remove(mob);if(accepted)births(level).infBirths++;}
+        return infectScheduled(level, mob, false, infection);
+    }
+    static boolean infectScheduled(ServerLevel level, Mob mob, boolean directContact, java.util.function.BooleanSupplier infection) {
+        if (!level.getServer().isSameThread() || births(level).infections.contains(mob)) return false;
+        if (directContact) {
+            // Only guaranteed parasite melee reaches this branch. Keep all location,
+            // protection and world opt-outs, including explicitly disabled populations.
+            if (!active(level) || level.getDifficulty() == Difficulty.PEACEFUL
+                    || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
+                    || sanctuary(level,mob.blockPosition()) || InfectionEcologyConfig.dimensionCap(level) <= 0
+                    || CityEcology.populationCap(level,mob.blockPosition()) <= 0
+                    || (CityTravel.isCity(level.dimension()) && (!CityConfig.SPAWNS.get() || !CityData.get(level).population))) return false;
+        } else if (!populationRoom(level,mob.blockPosition(),false)) return false;
+        var window = births(level);
+        window.infections.add(mob);
+        boolean accepted = false;
+        try {
+            accepted = infection.getAsBoolean();
+            return accepted;
+        } finally {
+            window.infections.remove(mob);
+            if (accepted && !directContact) births(level).infBirths++;
+        }
     }
     private static boolean unpublished(ServerLevel level,Mob mob){return mob.isAlive()&&!mob.isRemoved()&&level.getEntity(mob.getUUID())!=mob;}
     // A conversion reserves one infected slot before the effect makes it visible to the ordinary mob count.
     private static int pendingConversions(ServerLevel level,AABB area){
         int count=0;
-        for(var mob:births(level).infections)
-            if(!nativeMob(mob)&&(area==null||area.intersects(mob.getBoundingBox())))count++;
+        for(var mob:births(level).infections){
+            // Count a reservation until it is visible in the corresponding view.
+            // Effect callbacks may re-enter before the dimension census is updated.
+            if(area==null){
+                if(!com.codex.blacklight.world.LevelEntityCensus.get(level).infected.contains(mob))count++;
+            }else if(area.intersects(mob.getBoundingBox())&&!nativeMob(mob))count++;
+        }
         return count;
     }
     private static int pendingInfected(ServerLevel level){int count=0;for(boolean infected:births(level).pending.values())if(infected)count++;return count;}
@@ -404,12 +441,12 @@ public final class WorldOutbreakSystem {
                 ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))return;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return;
         var census=com.codex.blacklight.world.LevelEntityCensus.get(level);
-        int total=census.infectedMobs,allMobs=census.totalMobs;
-        cachedCountLevel=level;cachedCountTick=level.getGameTime();cachedMobs=allMobs;cachedInfected=total;
-        try{
         var players=level.players().stream().filter(p->p.isAlive()&&!p.isSpectator()).toList();if(players.isEmpty())return;
         if(baseTick)CityEcology.advanceBatch(level,players.stream().map(Entity::blockPosition).toList());
         int births=0,offset=level.random.nextInt(players.size());
+        // Give existing wildlife the first chance at a free slot. The conversion is
+        // recorded in the census before this tick's replenishment counts the room left.
+        if (baseTick && chanceMult > 0.0D) exposeNearby(level, players.get(offset), chanceMult);
         if(spawnTick){
         int batchLimit=OutbreakData.scaleCap(OutbreakConfig.BATCH.get(),spawnMult);
         int dimCap=OutbreakData.scaleCap(InfectionEcologyConfig.dimensionCap(level),spawnMult);
@@ -418,11 +455,11 @@ public final class WorldOutbreakSystem {
         for(int index=0;index<players.size()&&births<batchLimit;index++){
             var player=players.get((index+offset)%players.size());
             if(!visited.add(CityEcology.key(level,player.blockPosition())))continue;
-            var local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),m->m.isAlive()&&nativeMob(m));
+            var local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
             if(developSurplusCommon(level,player.blockPosition())!=null)
-                local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),m->m.isAlive()&&nativeMob(m));
-            if(total>=dimCap
-                    ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(allMobs,total,CityConfig.MOB_LIMIT.get(),cityDimCap,true)==0)continue;
+                local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
+            if(census.infectedMobs>=dimCap
+                    ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(census.totalMobs,census.infectedMobs,CityConfig.MOB_LIMIT.get(),cityDimCap,true)==0)continue;
             int localCap=OutbreakData.scaleCap(CityEcology.populationCap(level,player.blockPosition()),spawnMult);
             if(local.size()>=localCap)continue;
             long common=local.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).count();
@@ -436,7 +473,9 @@ public final class WorldOutbreakSystem {
             int spawnChance=OutbreakData.scalePercentChance(DistrictThreat.ambientChance(CityEcology.zone(level,player.blockPosition())),spawnMult);
             if(Math.floorMod(batchRoll,100)>=spawnChance)continue;
             int flyerRoll=level.random.nextInt(100);
-            int playerBirths=0,quota=OutbreakData.scaleCap(GameplayBalanceConfig.birthsPerPlayer(CityEcology.zone(level,player.blockPosition())),spawnMult);
+            int playerBirths = 0;
+            int quota = Math.min(localCap - local.size(), OutbreakData.scaleCap(
+                    GameplayBalanceConfig.birthsPerPlayer(CityEcology.zone(level,player.blockPosition())), spawnMult));
             for(int attempt=0;attempt<GameplayBalanceConfig.SPAWN_ATTEMPTS.get()&&playerBirths<quota;attempt++){
             int minimum=GameplayBalanceConfig.SPAWN_MIN.get(),maximum=Math.max(minimum,GameplayBalanceConfig.SPAWN_MAX.get());
             double angle=level.random.nextDouble()*Math.PI*2;int distance=minimum+level.random.nextInt(maximum-minimum+1);
@@ -446,15 +485,16 @@ public final class WorldOutbreakSystem {
             BlockPos pos=ready(level,near)&&level.getBlockState(near).isAir()&&level.getBlockState(near.below()).isFaceSturdy(level,near.below(),Direction.UP)
                     ?near:new BlockPos(x,chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x&15,z&15)+1,z);
             int safety=GameplayBalanceConfig.SPAWN_SAFETY.get();
-            if(!ready(level,pos)||!level.isPositionEntityTicking(pos)||!InfectionEcology.hasSource(level,pos)||Math.abs(pos.getY()-player.getY())>GameplayBalanceConfig.SPAWN_HEIGHT.get()
+            if(!ready(level,pos)||!level.isPositionEntityTicking(pos)||!InfectionEcology.ambientSource(level,pos,census)||Math.abs(pos.getY()-player.getY())>GameplayBalanceConfig.SPAWN_HEIGHT.get()
                     ||players.stream().anyMatch(p->p.distanceToSqr(pos.getCenter())<(double)safety*safety))continue;
             var tier=OutbreakRules.ambientTier(CityEcology.stage(level,pos),(int)common,developed,mature,ancient,
                     OutbreakConfig.COMMON_RESERVE.get(),CityEcology.populationCap(level,pos),level.random.nextDouble());
             boolean airborne=AirPopulation.wantsFlyer(CityEcology.stage(level,pos),flyerRoll)
                     &&AirPopulation.spawnFlyer(level,pos);
             if(airborne)flyerRoll=100;
-            if(airborne||spawnAt(level,pos,tier)!=null){births++;playerBirths++;total++;allMobs++;cachedMobs=allMobs;cachedInfected=total;if(CityEcology.zone(level,pos)!=DistrictThreat.Zone.GREEN&&level.random.nextDouble()<OutbreakData.scaleChance(GameplayBalanceConfig.SEED_CHANCE.get(),chanceMult))seed(level,pos);if(births>=batchLimit)break;
-                var newborn=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),m->m.isAlive()&&nativeMob(m));
+            if(airborne||spawnAt(level,pos,tier)!=null){births++;playerBirths++;if(CityEcology.zone(level,pos)!=DistrictThreat.Zone.GREEN&&level.random.nextDouble()<OutbreakData.scaleChance(GameplayBalanceConfig.SEED_CHANCE.get(),chanceMult))seed(level,pos);if(births>=batchLimit || playerBirths>=quota)break;
+                var newborn=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
+                if (newborn.size() >= localCap) break;
                 common=newborn.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).count();developed=0;mature=0;ancient=0;
                 for(var body:newborn)if(body instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()){developed++;if(host.tissueAge()>=TissueGrowth.MATURITY_TICKS)mature++;if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS)ancient++;}
             }
@@ -464,12 +504,30 @@ public final class WorldOutbreakSystem {
         // red zones of both the overworld and the city dimension.
         wildHydra(level,players.get(offset));
         }
-        // One exposure per scheduled batch; never scan or generate unloaded chunks.
-        if(baseTick&&chanceMult>0.0D){
-        var player=players.get(offset);int stage=CityEcology.stage(level,player.blockPosition());
-        var targets=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(GameplayBalanceConfig.EXPOSURE_RADIUS.get()),m->InfectionEcology.naturalEligible(m)&&!sanctuary(level,m.blockPosition()));
-        if(!targets.isEmpty()&&level.random.nextDouble()<OutbreakData.scaleChance(GameplayBalanceConfig.exposureChance(stage),chanceMult)){var target=targets.get(level.random.nextInt(targets.size()));if(Math.floorMod(level.random.nextInt(100),100)<DistrictThreat.ambientChance(CityEcology.zone(level,target.blockPosition())))BlacklightInfectionSystem.infectNaturally(target,null);}
+    }
+
+    private static void exposeNearby(ServerLevel level, net.minecraft.server.level.ServerPlayer player, double multiplier) {
+        int stage = CityEcology.stage(level, player.blockPosition());
+        // Roll once, before the entity query. One exposure can affect at most one mob.
+        if (level.random.nextDouble() >= OutbreakData.scaleChance(GameplayBalanceConfig.exposureChance(stage), multiplier)) return;
+        var area = player.getBoundingBox().inflate(GameplayBalanceConfig.EXPOSURE_RADIUS.get());
+        var targets = level.getEntitiesOfClass(Mob.class, area,
+                m -> InfectionEcology.naturalEligible(m) && !sanctuary(level, m.blockPosition()));
+        if (targets.isEmpty()) return;
+        // A cave or ocean full of distant mobs must not absorb every surface exposure.
+        // Bound tissue / colony lookups even when a mod adds hundreds of animals.
+        // Further candidates only use the live entity index. Never retry a veto or a failed roll.
+        int start = level.random.nextInt(targets.size());
+        int radius = InfectionEcologyConfig.value(InfectionEcologyConfig.SOURCE_RADIUS);
+        for (int i = 0; i < Math.min(32, targets.size()); ++i) {
+            var target = targets.get((start + i) % targets.size());
+            var pos = target.blockPosition();
+            boolean exposed = i < 8 ? InfectionEcology.hasSource(level, pos)
+                    : InfectionEcology.hasLivingSource(level, pos, radius);
+            if (!exposed) continue;
+            if (CityEcology.ambientAllowed(level, pos, level.random.nextInt(100)))
+                BlacklightInfectionSystem.infectNaturally(target, null);
+            return;
         }
-        }finally{cachedCountLevel=null;}
     }
 }

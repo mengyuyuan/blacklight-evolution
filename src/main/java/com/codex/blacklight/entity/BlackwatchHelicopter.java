@@ -380,6 +380,10 @@ public final class BlackwatchHelicopter extends Entity {
     @Override public void push(double x,double y,double z){/* Flight and crash movement use the airframe sweep, like other mechanical vehicles. */}
     @Override public boolean hurt(DamageSource source,float amount){return hurtAt(source,amount,null);}
     public boolean hurtAt(DamageSource source,float amount,Vec3 contact){
+        return hurtAt(source,amount,contact,null);
+    }
+    public boolean hurtAt(DamageSource source,float amount,Vec3 contact,
+                          com.codex.blacklight.military.vehicle.PlateImpact strike){
         if(level().isClientSide||isRemoved()||crashExploded||health()<=0||isInvulnerableTo(source)||!Float.isFinite(amount)||amount<=0||source.getEntity()!=null&&hasPassenger(source.getEntity()))return false;
         if(source.getEntity() instanceof LivingEntity actor&&com.codex.blacklight.military.vehicle.VehicleDamageBridge.protectedAircraft(actor,this))return false;
         entityData.set(HEALTH,Math.max(0,health()-amount));markHurt();
@@ -391,7 +395,7 @@ public final class BlackwatchHelicopter extends Entity {
             if(incoming.lengthSqr()<1e-8&&source.getDirectEntity()!=null)incoming=source.getDirectEntity().getDeltaMovement();
             if(incoming.lengthSqr()<1e-8)incoming=weaponPoint(new Vec3(0,1.5,0)).subtract(contact);
             var dent=HelicopterSkinContact.dent(this,contact,incoming,amount);
-            if(dent!=null)setDents(VehicleDeformation.add(dents(),dent));
+            if(dent!=null)setDents(VehicleDeformation.add(dents(),strike==null ? dent : strike.press(dent)));
         }
         if(health()<=0){phase(Phase.CRASH);playSound(VehicleSounds.event("helicopter_alarm"),2,1);}
         return true;

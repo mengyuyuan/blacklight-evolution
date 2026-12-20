@@ -108,6 +108,7 @@ public final class BlacklightInfectedHost extends Monster {
     public boolean isMetamorphosing(){int stage=entityData.get(EVOLVED_STATE).getInt("Stage");return stage==1||stage==3;}
     public java.util.Optional<com.codex.blacklight.infection.EvolvedMapping.Choice> evolvedChoice(){return com.codex.blacklight.infection.EvolvedChoiceCodec.read(hostData().getCompound("EvolvedChoice"));}
     public com.codex.blacklight.infection.EvolvedArchetype evolvedArchetype(){return com.codex.blacklight.infection.EvolvedArchetype.resolve(hostData().getCompound("EvolvedChoice").getString("Type"));}
+    public boolean evolvedAirReady(LivingEntity target){return evolvedCombat.airReady(target);}
     public int evolvedSpecialTarget(){return entityData.get(EVOLVED_ACTION).getInt("Target");}
     public int[] evolvedPatients(){return entityData.get(EVOLVED_ACTION).getIntArray("Patients");}
     public int evolvedShield(){var state=entityData.get(EVOLVED_STATE);return state.contains("Shield")?state.getInt("Shield"):20;}
@@ -203,16 +204,36 @@ public final class BlacklightInfectedHost extends Monster {
     private final com.codex.blacklight.infection.TissueFootfall footfall=new com.codex.blacklight.infection.TissueFootfall();
     public float supportPhase(float partial){return footfall.phase(partial);}
     public float supportStrength(float partial){return footfall.strength(partial);}
+    public com.codex.blacklight.infection.TissueFootfall.Axis supportAxis(float partial){
+        var scale=tissueFrame();
+        return footfall.axis(partial,scale.x,scale.z);
+    }
     // Visual calibration is published by the fitted late-body renderer.
     // It is client-only and never persisted or used for movement authority.
     private float rebuiltStride;
+    private com.codex.blacklight.infection.MorphPosture morphPosture;
+    public com.codex.blacklight.infection.MorphPosture morphPosture(){return morphPosture;}
+    public void sampleMorphPosture(int tick,float yaw,boolean air,float vy,float speed,TissueCore core,float elapsed){
+        if(!level().isClientSide)return;
+        if(morphPosture==null)morphPosture=new com.codex.blacklight.infection.MorphPosture();
+        morphPosture.tick(tick,yaw,air,vy,speed,core,elapsed);
+    }
     public void rebuiltStride(float unit){rebuiltStride=Float.isFinite(unit)&&unit>0?unit:0;}
     /** Live morph bodies are positioned after their own tick. Render-only avatars never tick.
      * Both sample the owner's step once the renderer's body yaw has been copied. */
     public void syncMorphFootfall(Player owner){
         if(!level().isClientSide)return;
         boolean planted=owner.onGround()&&!owner.isPassenger()&&!owner.isSwimming()&&!owner.getAbilities().flying;
-        advanceFootfall(owner.tickCount,planted?owner.getX()-owner.xo:0,planted?owner.getZ()-owner.zo:0);
+        boolean air=!owner.onGround()&&!owner.isInWater()&&!owner.isPassenger();
+        double dx=owner.getX()-owner.xo,dz=owner.getZ()-owner.zo,dy=owner.getY()-owner.yo;
+        boolean climbing=air && owner.horizontalCollision && (hostData().getBoolean("NativeClimbs")
+                || speciesId().equals("minecraft:spider") || speciesId().equals("minecraft:cave_spider"));
+        if(climbing){
+            double yaw=Math.toRadians(yBodyRot);
+            advanceFootfall(owner.tickCount,-Math.sin(yaw)*dy,Math.cos(yaw)*dy);
+        }else advanceFootfall(owner.tickCount,planted?dx:0,planted?dz:0);
+        if(morphPosture==null)morphPosture=new com.codex.blacklight.infection.MorphPosture();
+        morphPosture.travel(owner.tickCount,owner.getYRot(),air,dx,dy,dz,organActionCore(),organActionElapsed(0),climbing);
     }
     private void advanceFootfall(int tick,double dx,double dz){
         var f=tissueLineage();
@@ -231,14 +252,14 @@ public final class BlacklightInfectedHost extends Monster {
                 ||isEvolved()||hasMultipartBody()||devourerIdentity()||giantBoss())return null;
         var genes=tissueInheritance();
         String id=speciesId();
-        long seed=TissueOrgans.seed(getUUID());var core=nativeTissueCore();
+        long seed=tissueSeed();var core=nativeTissueCore();
         if(genes!=lineageGenes||lineageAge!=age||lineageSeed!=seed||!id.equals(lineageSpecies)||core!=lineageCore){
             cachedLineage=com.codex.blacklight.infection.TissueLineage.derive(id,seed,age,core,genes);
             lineageGenes=genes;lineageAge=age;lineageSeed=seed;lineageSpecies=id;lineageCore=core;
         }
         return cachedLineage;
     }
-    public com.codex.blacklight.infection.TissueBodyPlan.Frame tissueBodyPlan(){return com.codex.blacklight.infection.TissueBodyPlan.resolve(nativeTissuePlan(),nativeTissueCore(),TissueOrgans.seed(getUUID()),tissueAge(),tissueInheritance());}
+    public com.codex.blacklight.infection.TissueBodyPlan.Frame tissueBodyPlan(){return com.codex.blacklight.infection.TissueBodyPlan.resolve(nativeTissuePlan(),nativeTissueCore(),tissueSeed(),tissueAge(),tissueInheritance());}
     private static final EntityDataAccessor<Float> TISSUE_CORE_FRACTURE=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> TISSUE_STRIKE_TARGET=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> TISSUE_STRIKE_STARTED=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.LONG);
@@ -288,7 +309,12 @@ public final class BlacklightInfectedHost extends Monster {
     public TissueDigestion digestion(){return digestion;}
     public CompoundTag digestiveVisual(){return entityData.get(TISSUE_DIGESTION).copy();}
     public TissueDigestion.Profile digestiveProfile(){return new TissueDigestion.Profile(organPower(TissueCore.GIZZARD),organPower(TissueCore.FERMENT),organPower(TissueCore.ABSORPTIVE),organPower(TissueCore.PANCREAS),organPower(TissueCore.CROP),organPower(TissueCore.FAT),organPower(TissueCore.GILL_RAKER));}
-    private void publishDigestion(){if(!level().isClientSide){var visual=digestion.visual(digestiveProfile());if(!visual.equals(entityData.get(TISSUE_DIGESTION)))entityData.set(TISSUE_DIGESTION,visual);}}
+    private void publishDigestion(){
+        if(level().isClientSide)return;
+        var previous=entityData.get(TISSUE_DIGESTION);
+        var visual=digestion.visual(digestiveProfile(),previous);
+        if(visual!=previous)entityData.set(TISSUE_DIGESTION,visual);
+    }
     public boolean offerTissueFood(TissueDigestion.Kind kind,int nutrition){
         if(level().isClientSide||!isAlive()||hasMultipartBody()||devourerIdentity()||!digestion.offer(kind,nutrition,digestiveProfile()))return false;
         TissueNicheSystem.food(nicheMemory,kind);
@@ -401,7 +427,7 @@ public final class BlacklightInfectedHost extends Monster {
     }
     public void inheritTissue(UUID operation,TissueInheritance donor,long seed,long age,int donorPlan,TissueCore donorCore,String donorSpecies,String donorAppearance){
         if(level().isClientSide||!isAlive())return;
-        var before=tissueInheritance();var after=before.inherit(operation,donor,TissueOrgans.seed(getUUID()),tissueAge(),seed,age,TissueCompetitionConfig.rules(),donorPlan,knownNativeTissueCore(),donorCore,donorSpecies,donorAppearance);
+        var before=tissueInheritance();var after=before.inherit(operation,donor,tissueSeed(),tissueAge(),seed,age,TissueCompetitionConfig.rules(),donorPlan,knownNativeTissueCore(),donorCore,donorSpecies,donorAppearance);
         if(before==after)return;
         publishInheritance(after);
         depositTissueNutrition(24);
@@ -416,14 +442,24 @@ public final class BlacklightInfectedHost extends Monster {
         return tissueEvolution(authored,0);
     }
     public TissueEvolution.State tissueEvolution(boolean authored,float partial){
-        long seed=TissueOrgans.seed(getUUID());
+        long seed=tissueSeed();
         return tissueInheritance().appearance(TissueEvolution.nativeState(nativeTissueCore(),seed,tissueAge(),authored),nativeTissueCore(),tissueInheritanceVisualWork(partial));
     }
-    public TissueCore nativeTissueCore(){var core=TissueCore.byId(hostData().getString("NativeCore"));return core==null?TissueCore.forSeed(TissueOrgans.seed(getUUID())):core;}
+    /** A morph has a fresh network UUID but retains its donor's procedural proportions. */
+    public long tissueSeed(){
+        var data=hostData();
+        return data.contains("MorphSeed",4)?data.getLong("MorphSeed"):TissueOrgans.seed(getUUID());
+    }
+    public int foundingBranch(){
+        var data=hostData();
+        return data.contains("MorphBranch",99)?Math.max(0,Math.min(2,data.getInt("MorphBranch")))
+                :com.codex.blacklight.infection.TissueVariation.select(speciesId(),getUUID());
+    }
+    public TissueCore nativeTissueCore(){var core=TissueCore.byId(hostData().getString("NativeCore"));return core==null?TissueCore.forSeed(tissueSeed()):core;}
     /** Unknown future IDs keep their save identity but cannot mint a random functional organ. */
     public TissueCore knownNativeTissueCore(){return hostData().getString("NativeCore").isBlank()?nativeTissueCore():TissueCore.byId(hostData().getString("NativeCore"));}
     public double organPower(TissueCore core){
-        double base=tissueInheritance().power(core,knownNativeTissueCore(),TissueOrgans.seed(getUUID()),tissueAge());
+        double base=tissueInheritance().power(core,knownNativeTissueCore(),tissueSeed(),tissueAge());
         if(!hostData().contains(TissueAdaptationState.KEY)||isEvolved()||isMetamorphosing())return base;
         return Math.max(base,com.codex.blacklight.infection.TissueSpecialty.expression(speciesId(),adaptation(),core,"ground".equals(family()),level().getGameTime()));
     }
@@ -471,7 +507,7 @@ public final class BlacklightInfectedHost extends Monster {
         return start<0?-1:level().getGameTime()-start+partial;
     }
     public float tissueOrganReach() {
-        return TissueOrgans.reach(TissueOrgans.seed(getUUID()),tissueAge(),getBbWidth(),getBbHeight(),tissueBodyScale(),tissueEvolution(false));
+        return TissueOrgans.reach(tissueSeed(),tissueAge(),getBbWidth(),getBbHeight(),tissueBodyScale(),tissueEvolution(false));
     }
     public void advanceTissue(long ticks) {
         if (!level().isClientSide && isAlive()) {
@@ -491,7 +527,7 @@ public final class BlacklightInfectedHost extends Monster {
     private void updateTissueCombat() {
         var profile=EvolutionLedger.refresh(this);
         var inherited=tissueMetabolismActive()?tissueInheritance().combat():new TissueEvolution.Combat(0,0,0,0);
-        var innate=tissueMetabolismActive()?TissueEvolution.combat(TissueOrgans.seed(getUUID()),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
+        var innate=tissueMetabolismActive()?TissueEvolution.combat(tissueSeed(),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
         var frame=tissueFrame();
         double vitality=tissueMetabolismActive()?tissueBodyPlan().vitality(frame.x,frame.y,frame.z):1;
         double hp=((profile.healthFactor()+(tissueMetabolismActive()?profile.tissueSupport():0)+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH);
@@ -579,7 +615,7 @@ public final class BlacklightInfectedHost extends Monster {
         }
         boolean repairing=tissueRecoveryTicks==0&&getHealth()<getMaxHealth()-.01F&&!ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();
         var step=com.codex.blacklight.infection.TissueDevelopment.advance(tissueAge(),tissueInheritance(),
-                TissueOrgans.seed(getUUID()),knownNativeTissueCore(),tissueNutrition(),tissueNutritionDebt,
+                tissueSeed(),knownNativeTissueCore(),tissueNutrition(),tissueNutritionDebt,
                 tissueCultivationTicks,tissueTimeFractions,elapsed,speed,tissueMetabolismActive(),repairing,TissueCompetitionConfig.rules(),EvolutionLedger.stats(this));
         tissueNutritionDebt=step.debt();tissueCultivationTicks=step.cultivation();
         System.arraycopy(step.fractions(),0,tissueTimeFractions,0,tissueTimeFractions.length);
@@ -941,7 +977,7 @@ public final class BlacklightInfectedHost extends Monster {
             data.putInt("DragonOriginX",dragon.getFightOrigin().getX());data.putInt("DragonOriginZ",dragon.getFightOrigin().getZ());
         }
         entityData.set(HOST,data);
-        data=data.copy();data.putString("NativeCore",TissueCore.forNewHost(TissueOrgans.seed(getUUID()),nativeTissuePlan(),family.equals("water")).key());
+        data=data.copy();data.putString("NativeCore",TissueCore.forNewHost(tissueSeed(),nativeTissuePlan(),family.equals("water")).key());
         entityData.set(HOST,data);setAirSupply(com.codex.blacklight.forge.WingMath.clamp(source.getAirSupply(),-20,getMaxAirSupply()));refreshDimensions();
         if(!level().isClientSide&&!hasMultipartBody()&&tissueAge()==0&&tissueNutrition()==0)
             entityData.set(TISSUE_NUTRITION,TissueMetabolism.initialReserve(originalHealth));
@@ -1035,11 +1071,32 @@ public final class BlacklightInfectedHost extends Monster {
             if(!level().isClientSide&&bossBar!=null)updateBossBar(true);
         }
     }
+    private String resolvedSpecies;
+    private EntityType<?> resolvedType;
     private EntityType<?> sourceType() {
-        ResourceLocation id=ResourceLocation.tryParse(speciesId());
-        if(id==null)return EntityType.PIG;
-        EntityType<?> type=BuiltInRegistries.ENTITY_TYPE.get(id);
-        return type==null||type==getType()?EntityType.PIG:type;
+        String species=speciesId();
+        if(species.equals(resolvedSpecies))return resolvedType;
+        ResourceLocation id=ResourceLocation.tryParse(species);
+        EntityType<?> type=id==null?null:BuiltInRegistries.ENTITY_TYPE.get(id);
+        resolvedSpecies=species;
+        return resolvedType=type==null||type==getType()?EntityType.PIG:type;
+    }
+    /** Only the two visual fields saved for an ordinary wolf. Deserializing a
+     * complete tameable here also asks the server to convert a legacy owner name.
+     * Custom or old tags and other species still use their own deserializer. */
+    private static void restoreAppearance(Mob proxy,CompoundTag visual){
+        if(proxy.getClass()==net.minecraft.world.entity.animal.Wolf.class&&proxy.getType()==EntityType.WOLF
+                &&visual.size()==2&&visual.contains("Age",net.minecraft.nbt.Tag.TAG_INT)
+                &&visual.contains("CollarColor",net.minecraft.nbt.Tag.TAG_BYTE)){
+            int dye=visual.getByte("CollarColor");
+            if(dye>=0&&dye<16){
+                var wolf=(net.minecraft.world.entity.animal.Wolf)proxy;
+                wolf.setAge(visual.getInt("Age"));
+                wolf.setCollarColor(net.minecraft.world.item.DyeColor.byId(dye));
+                return;
+            }
+        }
+        proxy.readAdditionalSaveData(visual);
     }
     /** Detached render proxy. Never registered in the world or ticked as server AI. */
     public Mob appearance() {
@@ -1049,7 +1106,7 @@ public final class BlacklightInfectedHost extends Monster {
                 Entity value=sourceType().create(level());
                 if(!(value instanceof Mob))value=EntityType.PIG.create(level());
                 if(value instanceof Mob mob){
-                    mob.readAdditionalSaveData(hostData().getCompound("Visual"));
+                    restoreAppearance(mob,hostData().getCompound("Visual"));
                     mob.setNoAi(true);
                     created=mob;
                 }
@@ -1168,7 +1225,10 @@ public final class BlacklightInfectedHost extends Monster {
             @Override public boolean canContinueToUse() { return canUse(); }
         });
         goalSelector.addGoal(2,new MeleeAttackGoal(this,1.1,true) {
+            private final com.codex.blacklight.infection.InfectedPursuit groupMove=new com.codex.blacklight.infection.InfectedPursuit(BlacklightInfectedHost.this);
+            @Override public void stop(){groupMove.stop();super.stop();}
             @Override public void tick(){
+                if(groupMove.steer(BlacklightInfectedHost.this.getTarget()))return;
                 super.tick();
                 var h=BlacklightInfectedHost.this;
                 var target=h.getTarget();
@@ -1199,6 +1259,7 @@ public final class BlacklightInfectedHost extends Monster {
         goalSelector.addGoal(6,new WaterAvoidingRandomStrollGoal(this,.8) {
             @Override public boolean canUse() { return !DevourerFeedingSystem.isDevourer(BlacklightInfectedHost.this)&&family().equals("ground")&&super.canUse(); }
         });
+        targetSelector.addGoal(1,new com.codex.blacklight.infection.HiveAlarm(this));
         targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,target->validTarget(target)&&!(target instanceof BlacklightInfectedHost)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,target)));
     }
     @Override public boolean isWithinMeleeAttackRange(LivingEntity target) {
@@ -1223,7 +1284,7 @@ public final class BlacklightInfectedHost extends Monster {
             moveControl=new FlyingMoveControl(this,20,true);navigation=new FlyingPathNavigation(this,level());
         } else {
             moveControl=new net.minecraft.world.entity.ai.control.MoveControl(this);
-            navigation=family().equals("water")?new WaterBoundPathNavigation(this,level()):new GroundPathNavigation(this,level());
+            navigation=family().equals("water")?new WaterBoundPathNavigation(this,level()):new com.codex.blacklight.infection.PursuitNavigation(this,level());
             if(navigation instanceof GroundPathNavigation ground)ground.setCanFloat(true);
         }
     }
@@ -1738,7 +1799,7 @@ public final class BlacklightInfectedHost extends Monster {
             getPersistentData().remove("BlacklightColossusLink");
             getPersistentData().remove("BlacklightDevourAccelerationCore");
         }
-        if(!data.contains("NativeCore"))data.putString("NativeCore",TissueCore.forSeed(TissueOrgans.seed(getUUID())).key());
+        if(!data.contains("NativeCore"))data.putString("NativeCore",TissueCore.forSeed(tissueSeed()).key());
         TissueVitalSystem.migrate(this,data);
         if(!data.getBoolean("Evolved")&&data.getInt("NativeCombatVersion")<1){
             // Old hosts capped every native bite/punch at 18. Restore known native

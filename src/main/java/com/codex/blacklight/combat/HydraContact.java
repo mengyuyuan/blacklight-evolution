@@ -160,6 +160,17 @@ public final class HydraContact {
         }
         private Vec3 local(Vec3 p){var d=p.subtract(center);var basis=dual==null?axes:dual;return new Vec3(d.dot(basis[0]),d.dot(basis[1]),d.dot(basis[2]));}
         private Vec3 world(Vec3 p){return center.add(axes[0].scale(p.x)).add(axes[1].scale(p.y)).add(axes[2].scale(p.z));}
+        /** Outward normal of the nearest box face. Contact points can be slightly
+         * inside the hull after a swept overlap, particularly on a sloped plate. */
+        Vec3 surfaceNormal(Vec3 point, Vec3 viewer) {
+            var p = local(point);
+            int axis = 0;
+            double min = half.x - Math.abs(p.x);
+            if (half.y - Math.abs(p.y) < min) { axis = 1; min = half.y - Math.abs(p.y); }
+            if (half.z - Math.abs(p.z) < min) axis = 2;
+            var normal = normals[axis].normalize();
+            return viewer.dot(normal) < 0 ? normal.scale(-1) : normal;
+        }
         public Vec3 localPoint(Vec3 point){return local(point);}
         public Vec3 worldPoint(Vec3 point){return world(point);}
         private AABB localBounds(){return new AABB(-half.x,-half.y,-half.z,half.x,half.y,half.z);}
@@ -176,10 +187,14 @@ public final class HydraContact {
         private double radius(Vec3 axis){return half.x*Math.abs(axis.dot(axes[0]))+half.y*Math.abs(axis.dot(axes[1]))+half.z*Math.abs(axis.dot(axes[2]));}
         public boolean touches(Box other){
             if(!bounds.inflate(.00001).intersects(other.bounds))return false;
-            var delta=other.center.subtract(center);var directions=new ArrayList<Vec3>();directions.addAll(Arrays.asList(normals));directions.addAll(Arrays.asList(other.normals));
-            for(var a:axes)for(var b:other.axes)directions.add(a.cross(b));
-            for(var a:directions)if(a.lengthSqr()>1e-14&&Math.abs(delta.dot(a))>radius(a)+other.radius(a)+1e-6)return false;
+            var delta=other.center.subtract(center);
+            for(var a:normals)if(separates(other,delta,a))return false;
+            for(var a:other.normals)if(separates(other,delta,a))return false;
+            for(var a:axes)for(var b:other.axes)if(separates(other,delta,a.cross(b)))return false;
             return true;
+        }
+        private boolean separates(Box other,Vec3 delta,Vec3 axis){
+            return axis.lengthSqr()>1e-14&&Math.abs(delta.dot(axis))>radius(axis)+other.radius(axis)+1e-6;
         }
         public Vec3 contact(Box other){Vec3 p=other.center;for(int i=0;i<12;i++)p=nearest(other.nearest(p));return p;}
         public Vec3 contact(AABB target){
@@ -189,13 +204,18 @@ public final class HydraContact {
         }
         private static double clamp(double n,double h){return Math.max(-h,Math.min(h,n));}
     }
-    private static final Map<String,List<Cube>> CUBES=load();
-    private static final List<String> REGION_BONES=Arrays.stream(HydraMotion.INSTANCE.bones).filter(b->!CUBES.getOrDefault(b,List.of()).isEmpty()).toList();
-    public static List<String> regionBones(){return REGION_BONES;}
+    // Other creatures use the oriented-box helpers without ever spawning a hydra.
+    // Keep the model and motion files off their first attack's server tick.
+    private static final class Geometry {
+        static final Map<String,List<Cube>> CUBES=load();
+        static final List<String> REGION_BONES=Arrays.stream(HydraMotion.INSTANCE.bones)
+                .filter(b->!CUBES.getOrDefault(b,List.of()).isEmpty()).toList();
+    }
+    public static List<String> regionBones(){return Geometry.REGION_BONES;}
     public static List<Region> regions(float[][] pose,Vec3 origin,float yaw,float size){
         var result=new ArrayList<Region>();var matrices=HydraMotion.INSTANCE.transforms(pose);
         for(String bone:regionBones()){
-            var boxes=boxes(matrices,CUBES.get(bone),origin,yaw,size);AABB bounds=boxes.get(0).bounds;
+            var boxes=boxes(matrices,Geometry.CUBES.get(bone),origin,yaw,size);AABB bounds=boxes.get(0).bounds;
             for(var b:boxes)bounds=bounds.minmax(b.bounds);result.add(new Region(bone,boxes,bounds));
         }return result;
     }
@@ -218,10 +238,10 @@ public final class HydraContact {
         return boxes(HydraMotion.INSTANCE.sample(action,age),joint,origin,yaw,size);
     }
     public static List<Box> boxes(float[][] pose,String joint,Vec3 origin,float yaw,float size){
-        var geometry=new ArrayList<Cube>(CUBES.get(bone(joint)));
+        var geometry=new ArrayList<Cube>(Geometry.CUBES.get(bone(joint)));
         // The mouth is articulated under Head. Its visible underside is part of
         // the blunt head contact, otherwise the jaw can land with no terrain event.
-        if(joint.equals("Head"))geometry.addAll(CUBES.get("jaw"));
+        if(joint.equals("Head"))geometry.addAll(Geometry.CUBES.get("jaw"));
         return boxes(pose,geometry,origin,yaw,size);
     }
     /** Every moving visible cuboid, including the neck and the horn roots. */
@@ -229,7 +249,7 @@ public final class HydraContact {
         return boxes(pose,Body.CUBES,origin,yaw,size);
     }
     private static final class Body {
-        static final List<Cube> CUBES=HydraContact.CUBES.entrySet().stream()
+        static final List<Cube> CUBES=Geometry.CUBES.entrySet().stream()
                 .filter(e->!e.getKey().equals("root")&&!e.getKey().equals("base"))
                 .sorted(Map.Entry.comparingByKey()).flatMap(e->e.getValue().stream()).toList();
     }

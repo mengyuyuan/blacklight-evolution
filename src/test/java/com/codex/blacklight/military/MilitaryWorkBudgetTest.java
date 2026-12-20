@@ -38,6 +38,28 @@ class MilitaryWorkBudgetTest {
         }
         assertEquals(216, served.size());
     }
+    @Test void newArrivalWakesAQueueWhoseOtherMembersAreCoolingDown() {
+        var budget=new MilitaryWorkBudget();
+        for(var kind:MilitaryWorkBudget.Kind.values()){
+            budget.enqueue(kind,id(1),12);
+            assertEquals(java.util.List.of(id(1)),budget.drain(kind,12));
+            budget.enqueue(kind,id(1),12);
+            assertTrue(budget.drain(kind,12).isEmpty());
+            budget.enqueue(kind,id(2),12);
+            assertEquals(java.util.List.of(id(2)),budget.drain(kind,12));
+            assertTrue(budget.drain(kind,12).isEmpty());
+        }
+    }
+    @Test void fullQueueDefersOnlyUntilTheNextTickAndKeepsFifo() {
+        var budget=new MilitaryWorkBudget();
+        var kind=MilitaryWorkBudget.Kind.NAVIGATION;
+        for(int i=0;i<10;i++)budget.enqueue(kind,id(i),80);
+        assertEquals(8,budget.drain(kind,80).size());
+        budget.enqueue(kind,id(8),80);
+        budget.enqueue(kind,id(10),80);
+        assertTrue(budget.drain(kind,80).isEmpty());
+        assertEquals(java.util.List.of(id(8),id(9),id(10)),budget.drain(kind,81));
+    }
     @Test void cancellationRemovesPendingWorkAndClockRollbackDoesNotFreezeIt() {
         var budget = new MilitaryWorkBudget(); var kind = MilitaryWorkBudget.Kind.NAVIGATION;
         budget.enqueue(kind, id(1), 100); budget.enqueue(kind, id(2), 100); budget.remove(id(1));

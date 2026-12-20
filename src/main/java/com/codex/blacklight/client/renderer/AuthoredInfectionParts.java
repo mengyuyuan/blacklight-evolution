@@ -30,12 +30,12 @@ public final class AuthoredInfectionParts {
     }
     private static final ResourceLocation TISSUE=new ResourceLocation("blacklight","textures/entity/tissue_anatomy.png");
     private static final Map<String,Optional<JsonObject>> SOURCES=new HashMap<>();
-    private static final Map<EntityModel<?>,Map<String,Binding>> BINDINGS=new WeakHashMap<>();
+    private static final Map<EntityModel<?>,Map<String,Geometry>> BINDINGS=new WeakHashMap<>();
     private record NativePart(String name,ModelPart part,Matrix4f rest,ModelPart.Cube cube) {}
-    private record Face(Vector3f[] positions,float[] u,float[] v,Vector3f normal) {}
+    record Face(Vector3f[] positions,float[] u,float[] v,Vector3f normal) {}
     private static final Map<ModelPart.Cube,List<Face>> FACES=new WeakHashMap<>();
     private static List<Face> faces(ModelPart.Cube cube){return FACES.computeIfAbsent(cube,AuthoredInfectionParts::captureFaces);}
-    private static List<Face> captureFaces(ModelPart.Cube cube){
+    static List<Face> captureFaces(ModelPart.Cube cube){
         var result=new ArrayList<Face>();
         cube.compile(new PoseStack().last(),new com.codex.blacklight.forge.ForgeVertexConsumer(){
             Vector3f[] positions=new Vector3f[4];float[] us=new float[4],vs=new float[4];int index;
@@ -52,17 +52,96 @@ public final class AuthoredInfectionParts {
         },0,0,1,1,1,1);
         return result;
     }
-    private record Triangle(Vector3f a,Vector3f b,Vector3f c,Vector3f normal,int color,Face face,Vector3f uvA,Vector3f uvB,Vector3f uvC) {
-        Triangle(Vector3f a,Vector3f b,Vector3f c,Vector3f normal,int color,Face face){this(a,b,c,normal,color,face,a,b,c);}
+    private record UV(float u,float v) {}
+    private record Triangle(Vector3f a,Vector3f b,Vector3f c,Vector3f normal,int color,Face face,UV uvA,UV uvB,UV uvC) {
+        Triangle(Vector3f a,Vector3f b,Vector3f c,Vector3f normal,int color,Face face){this(a,b,c,normal,color,face,uv(a,face),uv(b,face),uv(c,face));}
     }
-    private record Piece(ModelPart.Cube cube,List<Triangle> skin,List<Triangle> growth,List<Triangle> late,int anatomy) {}
+    // Index geometry once, before per-host growth. A and C must match in the same order:
+    // Minecraft splits a quad ABCD into ABC + ACD. Keep all source triangles for donors.
+    private record GrowthMesh(List<Triangle> triangles,Vector3f[] points,int[] corners,int closedFrom) {
+        private static final GrowthMesh EMPTY=new GrowthMesh(List.of(),new Vector3f[0],new int[0],0);
+        static GrowthMesh bake(List<Triangle> source){return bake(source,source.size());}
+        static GrowthMesh bake(List<Triangle> source,int closedFrom){
+            if(source.isEmpty())return EMPTY;
+            var indices=new LinkedHashMap<Vector3f,Integer>();
+            int[] corners=new int[source.size()*4];
+            for(int i=0;i<source.size();i++){
+                var t=source.get(i);
+                int j=i*4;
+                corners[j]=indices.computeIfAbsent(t.a,k->indices.size()*3);
+                corners[j+1]=indices.computeIfAbsent(t.b,k->indices.size()*3);
+                corners[j+2]=indices.computeIfAbsent(t.c,k->indices.size()*3);
+                corners[j+3]=-1;
+                if(i>0 && i!=closedFrom && corners[j-4]==corners[j] && corners[j-2]==corners[j+1]
+                        && source.get(i-1).color==t.color && corners[j-3]!=corners[j+2]){
+                    corners[j-1]=corners[j+2];
+                }
+            }
+            return new GrowthMesh(List.copyOf(source),indices.keySet().toArray(Vector3f[]::new),corners,closedFrom);
+        }
+    }
+    private record GrowthPair(GrowthMesh full,GrowthMesh distant) {
+        static GrowthPair fixed(List<Triangle> triangles){
+            var mesh=GrowthMesh.bake(triangles);
+            return new GrowthPair(mesh,mesh);
+        }
+    }
+    // At subpixel scale the infected texture carries the wound. Close its opening
+    // with the six native UV faces before omitting the recessed interior.
+    private record Cover(GrowthMesh mesh,List<Face> faces) {
+        static Cover bake(ModelPart.Cube cube){
+            var faces=AuthoredInfectionParts.faces(cube);
+            if(faces.size()!=6)return null;
+            var triangles=new ArrayList<Triangle>(12);
+            for(var face:faces){
+                var v=face.positions;
+                triangles.add(new Triangle(v[0],v[1],v[2],face.normal,0,null));
+                triangles.add(new Triangle(v[0],v[2],v[3],face.normal,0,null));
+            }
+            var mesh=GrowthMesh.bake(triangles);
+            if(mesh.points.length!=8)return null;
+            for(int i=3;i<mesh.corners.length;i+=8)if(mesh.corners[i]<0)return null;
+            return new Cover(mesh,faces);
+        }
+    }
+    private record Piece(ModelPart.Cube cube,List<Triangle> skin,GrowthPair growth,GrowthPair late,int anatomy,Cover cover,GrowthMesh surface) {
+        Piece(ModelPart.Cube cube,List<Triangle> skin,GrowthPair growth,GrowthPair late,int anatomy){
+            this(cube,skin,growth,late,anatomy,skin.isEmpty()?null:Cover.bake(cube),GrowthMesh.bake(skin));
+        }
+    }
     public record Wound(float u,float v,float width,float height){}
+    // Keep the fitted mesh for the lifetime of its model. Poses, growth and scratch
+    // vectors belong to a single draw, including when another host is drawn recursively.
+    private record Geometry(Map<ModelPart,List<Piece>> pieces, Map<ModelPart,TissueMorphogenesis.Bone> frames,
+                            List<String> assignments, List<Wound> wounds) {
+        static final Geometry EMPTY=new Geometry(Collections.emptyMap(),Collections.emptyMap(),List.of(),List.of());
+    }
+    private static final class GeometryBuilder {
+        final Map<ModelPart,List<Piece>> pieces=new IdentityHashMap<>();
+        final Map<ModelPart,TissueMorphogenesis.Bone> frames=new IdentityHashMap<>();
+        final List<String> assignments=new ArrayList<>();
+        final List<Wound> wounds=new ArrayList<>();
+
+        Geometry finish(){
+            pieces.replaceAll((part,list)->List.copyOf(list));
+            return new Geometry(Collections.unmodifiableMap(pieces),Collections.unmodifiableMap(frames),
+                    List.copyOf(assignments),List.copyOf(wounds));
+        }
+    }
     public static final class Binding {
-        private final Map<ModelPart,List<Piece>> pieces=new IdentityHashMap<>();
+        private final Map<ModelPart,List<Piece>> pieces;
         private final Map<ModelPart,Pending> pending=new IdentityHashMap<>();
-        private final List<String> assignments=new ArrayList<>();
-        private final List<Wound> wounds=new ArrayList<>();
-        private final Map<ModelPart,TissueMorphogenesis.Bone> frames=new IdentityHashMap<>();
+        private final List<String> assignments;
+        private final List<Wound> wounds;
+        private final Map<ModelPart,TissueMorphogenesis.Bone> frames;
+
+        public Binding(){this(Geometry.EMPTY);}
+        private Binding(Geometry geometry){
+            pieces=geometry.pieces;
+            frames=geometry.frames;
+            assignments=geometry.assignments;
+            wounds=geometry.wounds;
+        }
         private float growth=1;
         private long growthSeed;
         private boolean staged;
@@ -78,6 +157,7 @@ public final class AuthoredInfectionParts {
         private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
         private final Set<ModelPart.Cube> replacedCubes=Collections.newSetFromMap(new IdentityHashMap<>());
         private final float[] remodelBuf=new float[9];
+        private final TriangleWriter writer=new TriangleWriter();
         private float renderClock,combatCharge;
         public void growth(float value,long seed){growth=Math.max(0,Math.min(1,value));growthSeed=seed;staged=true;}
         public void pulse(float clock,float charge){renderClock=clock;combatCharge=Math.max(0,Math.min(1,charge));}
@@ -103,13 +183,17 @@ public final class AuthoredInfectionParts {
             var n=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));if(n.lengthSquared()>1e-8F)n.normalize();else n.set(triangle.normal);
             return new Triangle(a,b,c,n,triangle.color,triangle.face,triangle.uvA,triangle.uvB,triangle.uvC);
         }
-        public List<Wound> wounds(){return List.copyOf(wounds);}
-        private record Pending(PoseStack.Pose pose,int light,int overlay,int color) {}
+        public List<Wound> wounds(){return wounds;}
+        private record Pending(PoseStack.Pose pose,int light,int overlay,int color,boolean covered) {
+            Pending(PoseStack.Pose pose,int light,int overlay,int color){this(pose,light,overlay,color,false);}
+        }
         public boolean available(){return !pieces.isEmpty();}
-        public List<String> assignments(){return List.copyOf(assignments);}
+        public List<String> assignments(){return assignments;}
         public boolean renderSkin(ModelPart part,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color){
             var matches=pieces.get(part);if(matches==null)return false;
             var posed=pose(part,pose);
+            boolean cover=!LEGACY_COVER&&(color>>>24)==255&&!pending.containsKey(part)
+                    &&CrowdDetail.distant(InfectedSkinBuffers.underlying(out),posed.pose());
             replacedCubes.clear();
             var boneFrame=frames.get(part);
             int skinTint=!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS
@@ -119,24 +203,34 @@ public final class AuthoredInfectionParts {
                 // the old stripe cover replaced the whole species once ancient.
                 if(!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS) {
                     int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):skinTint;
-                    for(var triangle:p.skin)emit(remodel(develop(triangle,boneFrame,evolution),boneFrame),posed,out,light,overlay,tint,true,0F,0F);
+                    if(cover&&p.cover!=null)writer.drawCover(p,this,boneFrame,posed,out,light,overlay,tint);
+                    else writer.drawSkin(p.surface,this,boneFrame,posed,out,light,overlay,tint);
                 }
             }
             if(replacedCubes.isEmpty())return false;
             for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes())
                 if(!replacedCubes.contains(cube))cube.compile(posed,out,light,overlay,(color>>16&255)/255F,(color>>8&255)/255F,(color&255)/255F,(color>>>24)/255F);
-            capture(part,pose,light,overlay,color);return true;
+            remember(part,posed,light,overlay,color,cover);return true;
         }
         public void capture(ModelPart part,PoseStack.Pose pose,int light,int overlay,int color){
             if(!pieces.containsKey(part)||pending.containsKey(part))return;
-            pose=pose(part,pose);
+            remember(part,pose(part,pose),light,overlay,color,false);
+        }
+        private void remember(ModelPart part,PoseStack.Pose pose,int light,int overlay,int color,boolean covered){
+            if(pending.containsKey(part))return;
             PoseStack copy=new PoseStack();copy.last().pose().set(pose.pose());copy.last().normal().set(pose.normal());
-            pending.put(part,new Pending(copy.last(),light,overlay,color));
+            pending.put(part,new Pending(copy.last(),light,overlay,color,covered));
         }
         public void flush(MultiBufferSource buffers){flush(buffers,false,false);}
         public void flush(MultiBufferSource buffers,boolean omitBody,boolean onlyBody){
             if(pending.isEmpty())return;
-            var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
+            var out=BattleFrames.solid(buffers,RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
+            try(var page=ShaderQuads.begin(out)){
+                growthPass(out,omitBody,onlyBody);
+            }
+            coverPass(buffers,omitBody,onlyBody);
+        }
+        private void growthPass(VertexConsumer out,boolean omitBody,boolean onlyBody){
             float beat=TissueShading.heartbeat(renderClock,TissueGrowth.sample(growthSeed,977));
             float late=TissueLateBody.progress(age);
             for(var e:pending.entrySet())try(var owner=AdaptiveRagdoll.attachment(e.getKey())){
@@ -152,10 +246,13 @@ public final class AuthoredInfectionParts {
                     float delay=p.anatomy==ConsumeAnatomy.BODY?0:.08F+variation*.12F;
                     fraction=Math.max(.07F,Math.min(1,(growth-delay)/(1-delay)))*(.86F+.14F*variation);
                 }
-                for(var triangle:p.growth)emit(remodel(develop(grow(triangle,p.cube,fraction),boneFrame,evolution),boneFrame),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
-                if(late>0)for(var triangle:p.late)emit(remodel(develop(grow(triangle,p.cube,late),boneFrame,evolution),boneFrame),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
+                boolean small=q.covered&&p.cover!=null;
+                writer.drawGrowth(small?p.growth.distant:p.growth.full,p.cube,fraction,this,boneFrame,q,out,beat,combatCharge);
+                if(late>0)writer.drawGrowth(small?p.late.distant:p.late.full,p.cube,late,this,boneFrame,q,out,beat,combatCharge);
             }
             }
+        }
+        private void coverPass(MultiBufferSource buffers,boolean omitBody,boolean onlyBody){
             // Use the exact same developed vertices for the tissue cover. A
             // thin normal offset avoids z-fighting without adding body volume.
             if(!LEGACY_COVER){pending.clear();return;}
@@ -191,14 +288,17 @@ public final class AuthoredInfectionParts {
             for(var piece:entry.getValue()){
                 // Mature hosts use a reconstructed whole-body surface under their exposed organs.
                 // Export both layers: exporting growth alone loses chest/upper arms and shifts the waist.
-                var triangles=new ArrayList<Triangle>();triangles.addAll(piece.skin);triangles.addAll(piece.growth);
+                var triangles=new ArrayList<Triangle>();triangles.addAll(piece.skin);triangles.addAll(piece.growth.full.triangles);
                 float late=TissueLateBody.progress(source.age());
-                if(late>0)for(var triangle:piece.late)triangles.add(grow(triangle,piece.cube,late));
+                int lateStart=triangles.size();
+                if(late>0)triangles.addAll(piece.late.full.triangles);
                 var points=new ArrayList<TissueMorphogenesis.V>();var faces=new ArrayList<int[]>();var colors=new ArrayList<Integer>();
-                for(var triangle:triangles){
+                for(int i=0;i<triangles.size();i++){
+                    var triangle=triangles.get(i);
+                    if(i>=lateStart)triangle=binding.writer.grow(triangle,piece.cube,late);
                     var evolved=develop(triangle,binding.frames.get(entry.getKey()),source.authored());
                     int first=points.size();for(var v:List.of(evolved.a,evolved.b,evolved.c))points.add(value(matrix.transformPosition(new Vector3f(v))));
-                    faces.add(new int[]{first,first+1,first+2,first+2});colors.add(piece.skin.contains(triangle)?0xff4a2c31:0xff000000|evolved.color);
+                    faces.add(new int[]{first,first+1,first+2,first+2});colors.add(i<piece.skin.size()?0xff4a2c31:0xff000000|evolved.color);
                 }
                 if(points.isEmpty())continue;
                 var pivot=value(matrix.transformPosition(new Vector3f()));
@@ -207,11 +307,46 @@ public final class AuthoredInfectionParts {
         }
         return result.isEmpty()?null:new TissueChimera.Body(List.copyOf(result),TissueChimera.bounds(result.stream().flatMap(p->p.vertices().stream()).toList()),nativeBody.anchorBox());
     }
-    public static void reload(){SOURCES.clear();BINDINGS.clear();FACES.clear();ReceiverModelPose.reloadRoots();InfectedWoundTextures.reload();AnatomicalTissue.reload();}
+    // Preloaded vanilla geometry is tied to the resource/model lifetime. No entities,
+    // animation state, custom model bindings or dynamic textures survive a logout.
+    private static final Map<EntityModel<?>,Map<String,Geometry>> PREPARED=new WeakHashMap<>();
+    public static int prepareVariants(String species,EntityModel<?> model){
+        return AnatomicalTissue.prepare(species,model);
+    }
+    public static boolean prepare(String species,EntityModel<?> model){
+        var mesh=geometry(species,model,false);
+        if(mesh.pieces.isEmpty())return false;
+        PREPARED.computeIfAbsent(model,k->new HashMap<>()).put(species,mesh);
+        InfectedMorphology.prepareTrails(model);
+        return true;
+    }
+    static List<Wound> preparedWounds(String species){
+        for(var bySpecies:PREPARED.values()){
+            var geometry=bySpecies.get(species);
+            if(geometry!=null)return geometry.wounds;
+        }
+        return List.of();
+    }
+    public static void endSession(){
+        SOURCES.clear();BINDINGS.clear();FACES.clear();
+        PREPARED.forEach((model,entries)->BINDINGS.put(model,new HashMap<>(entries)));
+        ReceiverModelPose.reloadRoots();
+        InfectedWoundTextures.reload();
+        AnatomicalTissue.reload();
+    }
+    public static void reload(){
+        PREPARED.clear();
+        AnatomicalTissue.clearPrepared();
+        InfectedMorphology.clearTrailBindings();
+        endSession();
+    }
     public static Binding bind(String species,EntityModel<?> model){return bind(species,model,false);}
     public static Binding bind(String species,EntityModel<?> model,boolean fur){
-        Binding cached=BINDINGS.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(species+(fur?"#fur":""),k->build(species,model,fur));
-        Binding fresh=new Binding();fresh.pieces.putAll(cached.pieces);fresh.frames.putAll(cached.frames);fresh.assignments.addAll(cached.assignments);fresh.wounds.addAll(cached.wounds);return fresh;
+        return new Binding(geometry(species,model,fur));
+    }
+    private static Geometry geometry(String species,EntityModel<?> model,boolean fur){
+        return BINDINGS.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(
+                species+(fur?"#fur":""),k->build(species,model,fur));
     }
     private static Optional<JsonObject> load(String species){
         ResourceLocation id=ResourceLocation.tryParse(species);
@@ -221,9 +356,10 @@ public final class AuthoredInfectionParts {
         try(var r=new InputStreamReader(resource.get().open(),StandardCharsets.UTF_8)){return Optional.of(JsonParser.parseReader(r).getAsJsonObject());}
         catch(Exception e){BlacklightNeoMod.LOGGER.error("Cannot load approved infection parts for {}",species,e);return Optional.empty();}
     }
-    private static Binding build(String species,EntityModel<?> model,boolean fur){
-        Binding binding=new Binding();var source=SOURCES.computeIfAbsent(species,AuthoredInfectionParts::load);
-        if(source.isEmpty())return binding;
+    private static Geometry build(String species,EntityModel<?> model,boolean fur){
+        var source=SOURCES.computeIfAbsent(species,AuthoredInfectionParts::load);
+        if(source.isEmpty())return Geometry.EMPTY;
+        var binding=new GeometryBuilder();
         List<NativePart> parts=new ArrayList<>();Set<ModelPart> seen=Collections.newSetFromMap(new IdentityHashMap<>());
         ModelPart root=ReceiverModelPose.root(model);
         if(root!=null)collect(root,"root",new Matrix4f(),parts,seen);
@@ -232,7 +368,7 @@ public final class AuthoredInfectionParts {
             collect(h.rightArm,"right_arm",new Matrix4f(),parts,seen);collect(h.leftArm,"left_arm",new Matrix4f(),parts,seen);
             collect(h.rightLeg,"right_leg",new Matrix4f(),parts,seen);collect(h.leftLeg,"left_leg",new Matrix4f(),parts,seen);
         }
-        if(parts.isEmpty())return binding;
+        if(parts.isEmpty())return Geometry.EMPTY;
         Map<ModelPart,Integer> anatomy=ConsumeAnatomy.model(model);
         var frames=new ArrayList<TissueMorphogenesis.Bone>();var frameParts=new HashMap<String,ModelPart>();
         for(int i=0;i<parts.size();i++){
@@ -299,12 +435,14 @@ public final class AuthoredInfectionParts {
                 detail=bovineHead(detail,bone.getAsJsonObject("reference"));
             triangles(detail,inverse,ratio,srcCentre,centre,cube,false,skin,growth);
             if(bone.has("lateGrowth"))triangles(bone.getAsJsonObject("lateGrowth"),inverse,ratio,srcCentre,centre,cube,false,skin,late);
-            {long voxelSeed=species.hashCode()*31L+name.hashCode();var g=blocky(growth,cube,voxelSeed);var l=blocky(late,cube,voxelSeed+7);growth.clear();growth.addAll(g);late.clear();late.addAll(l);}
+            long voxelSeed=species.hashCode()*31L+name.hashCode();
+            var g=blocky(growth,cube,voxelSeed);
+            var l=blocky(late,cube,voxelSeed+7);
             var frame=binding.frames.get(target.part);var sectioned=new ArrayList<Triangle>();
             for(var triangle:skin)for(var section:TissueSkin.sections(frame,value(triangle.a),value(triangle.b),value(triangle.c)))
                 sectioned.add(new Triangle(vector(section.a()),vector(section.b()),vector(section.c()),triangle.normal,triangle.color,triangle.face));
-            binding.pieces.computeIfAbsent(target.part,k->new ArrayList<>()).add(new Piece(cube,List.copyOf(sectioned),List.copyOf(growth),List.copyOf(late),anatomy.getOrDefault(target.part,ConsumeAnatomy.BODY)));
-            binding.assignments.add(name+" -> "+target.name+" ("+growth.size()+" growth triangles)");
+            binding.pieces.computeIfAbsent(target.part,k->new ArrayList<>()).add(new Piece(cube,List.copyOf(sectioned),g,l,anatomy.getOrDefault(target.part,ConsumeAnatomy.BODY)));
+            binding.assignments.add(name+" -> "+target.name+" ("+g.full.triangles.size()+" growth triangles)");
         }
         // Segmented wings have independently animated tips. Fitting a whole
         // wing to its narrow base hides most late membranes beside the chest.
@@ -313,7 +451,7 @@ public final class AuthoredInfectionParts {
             var target=parts.stream().filter(p->p.name.equals(name)).findFirst().orElse(null);
             if(target==null)continue;
             var late=localTriangles(data);
-            binding.pieces.computeIfAbsent(target.part,k->new ArrayList<>()).add(new Piece(target.cube,List.of(),List.of(),late,anatomy.getOrDefault(target.part,ConsumeAnatomy.BODY)));
+            binding.pieces.computeIfAbsent(target.part,k->new ArrayList<>()).add(new Piece(target.cube,List.of(),GrowthPair.fixed(List.of()),GrowthPair.fixed(late),anatomy.getOrDefault(target.part,ConsumeAnatomy.BODY)));
             binding.assignments.add(name+" -> "+target.name+" ("+late.size()+" late local triangles)");
         }
         for(var list:binding.pieces.values())for(var piece:list)if(!piece.skin.isEmpty()){
@@ -325,22 +463,28 @@ public final class AuthoredInfectionParts {
                 for(int x=0;x<12;x++)for(int y=0;y<12;y++){
                     float u=u0+(x+.5F)*(u1-u0)/12,v=v0+(y+.5F)*(v1-v0)/12;
                     boolean covered=false;
-                    for(var t:tris){float[] a=uv(t.a,face),b=uv(t.b,face),c=uv(t.c,face);if(inside(u,v,a,b,c)){covered=true;break;}}
+                    for(var t:tris)if(inside(u,v,t.uvA,t.uvB,t.uvC)){covered=true;break;}
                     if(!covered)gaps.add(new Wound(u,v,(u1-u0)/12,(v1-v0)/12));
                 }
                 if(gaps.size()<100)binding.wounds.addAll(gaps);
             }
         }
         BlacklightNeoMod.LOGGER.info("Bound authored infection growth {}: {} native parts, {} source assignments, coat={}",species,binding.pieces.size(),binding.assignments.size(),fur);
-        return binding;
+        return binding.finish();
     }
     /** Protruding smooth growth becomes pixel blocks on the native cube grid.
      * Recessed wound beds stay as authored; they are cut into the hide. */
-    private static List<Triangle> blocky(List<Triangle> source,ModelPart.Cube cube,long seed){
-        if(source.isEmpty()||Boolean.getBoolean("blacklight.smoothGrowth"))return source;
+    private static GrowthPair blocky(List<Triangle> source,ModelPart.Cube cube,long seed){
+        if(source.isEmpty()||Boolean.getBoolean("blacklight.smoothGrowth"))return GrowthPair.fixed(source);
         float[][] tris=new float[source.size()][];int[] colors=new int[source.size()];
         for(int i=0;i<tris.length;i++){var t=source.get(i);tris[i]=new float[]{t.a.x,t.a.y,t.a.z,t.b.x,t.b.y,t.b.z,t.c.x,t.c.y,t.c.z};colors[i]=t.color;}
-        var voxels=TissueVoxels.convert(tris,colors,new float[]{cube.minX,cube.minY,cube.minZ},new float[]{cube.maxX,cube.maxY,cube.maxZ},.9F,seed);
+        var voxels=TissueVoxels.convert(tris,colors,new float[]{cube.minX,cube.minY,cube.minZ},new float[]{cube.maxX,cube.maxY,cube.maxZ},.9F,seed,true);
+        var full=trianglesFromVoxels(voxels.full());
+        var detailed=GrowthMesh.bake(full);
+        var distant=trianglesFromVoxels(voxels.distantShell());
+        return new GrowthPair(detailed,GrowthMesh.bake(distant,0));
+    }
+    private static List<Triangle> trianglesFromVoxels(List<TissueVoxels.Tri> voxels){
         var result=new ArrayList<Triangle>(voxels.size());
         for(var v:voxels){var p=v.p();result.add(new Triangle(new Vector3f(p[0],p[1],p[2]),new Vector3f(p[3],p[4],p[5]),new Vector3f(p[6],p[7],p[8]),new Vector3f(v.nx(),v.ny(),v.nz()),v.color(),null));}
         return result;
@@ -368,15 +512,22 @@ public final class AuthoredInfectionParts {
         }
         return List.copyOf(result);
     }
-    private static boolean inside(float x,float y,float[] a,float[] b,float[] c){
-        float d=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(d)<1e-10)return false;
-        float p=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/d,q=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/d;
+    private static boolean inside(float x,float y,UV a,UV b,UV c){
+        float d=(b.v-c.v)*(a.u-c.u)+(c.u-b.u)*(a.v-c.v);if(Math.abs(d)<1e-10)return false;
+        float p=((b.v-c.v)*(x-c.u)+(c.u-b.u)*(y-c.v))/d,q=((c.v-a.v)*(x-c.u)+(a.u-c.u)*(y-c.v))/d;
         return p>=-.0001F&&q>=-.0001F&&p+q<=1.0001F;
     }
-    private static float[] uv(Vector3f point,Face face){
-        Vector3f a=face.positions[0],ab=new Vector3f(face.positions[1]).sub(a),ad=new Vector3f(face.positions[3]).sub(a),av=new Vector3f(point).sub(a);
-        float s=av.dot(ab)/ab.lengthSquared(),t=av.dot(ad)/ad.lengthSquared();
-        return new float[]{face.u[0]+s*(face.u[1]-face.u[0])+t*(face.u[3]-face.u[0]),face.v[0]+s*(face.v[1]-face.v[0])+t*(face.v[3]-face.v[0])};
+    // Project once in the rest pose. Wound sampling and animated skin share the exact UVs.
+    private static UV uv(Vector3f point,Face face){
+        if(face==null)return null;
+        var a=face.positions[0];var b=face.positions[1];var d=face.positions[3];
+        float abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
+        float adx=d.x-a.x,ady=d.y-a.y,adz=d.z-a.z;
+        float avx=point.x-a.x,avy=point.y-a.y,avz=point.z-a.z;
+        float s=(avx*abx+avy*aby+avz*abz)/(abx*abx+aby*aby+abz*abz);
+        float r=(avx*adx+avy*ady+avz*adz)/(adx*adx+ady*ady+adz*adz);
+        return new UV(face.u[0]+s*(face.u[1]-face.u[0])+r*(face.u[3]-face.u[0]),
+                face.v[0]+s*(face.v[1]-face.v[0])+r*(face.v[3]-face.v[0]));
     }
     private static double volume(JsonObject ref){var lo=ref.getAsJsonArray("min");var hi=ref.getAsJsonArray("max");return (hi.get(0).getAsDouble()-lo.get(0).getAsDouble())*(hi.get(1).getAsDouble()-lo.get(1).getAsDouble())*(hi.get(2).getAsDouble()-lo.get(2).getAsDouble());}
     private static JsonObject combinedReference(List<JsonObject> bones){
@@ -501,48 +652,200 @@ public final class AuthoredInfectionParts {
         }
         return null;
     }
-    private static Triangle grow(Triangle t,ModelPart.Cube cube,float amount){
-        if(amount>=1)return t;
-        Vector3f a=grow(t.a,cube,amount),b=grow(t.b,cube,amount),c=grow(t.c,cube,amount);
-        Vector3f n=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));
-        if(n.lengthSquared()>1e-8F)n.normalize();else n.set(t.normal);
-        return new Triangle(a,b,c,n,t.color,t.face,t.uvA,t.uvB,t.uvC);
-    }
-    private static Vector3f grow(Vector3f v,ModelPart.Cube cube,float amount){
-        // Interior wound surfaces stay in place; only protrusions emerge from their own root surface.
-        Vector3f root=new Vector3f(Math.max(cube.minX,Math.min(cube.maxX,v.x)),
-                Math.max(cube.minY,Math.min(cube.maxY,v.y)),Math.max(cube.minZ,Math.min(cube.maxZ,v.z)));
-        return root.lerp(v,amount);
-    }
-    private static void emit(Triangle t,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color,boolean skin,float beat,float charge){
-        int rgba=skin?color:(color&0xff000000)|t.color;
-        if(!skin&&!LEGACY_COVER){
-            if(glows(t.color)){
-                light=net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+    // Each binding owns its scratch space. A nested render or a donor snapshot must never
+    // retain vectors that are about to be overwritten by the next face.
+    private static final class TriangleWriter {
+        private final Vector3f position=new Vector3f(),normal=new Vector3f(),edge=new Vector3f();
+        private final Vector3f a=new Vector3f(),b=new Vector3f(),c=new Vector3f(),faceNormal=new Vector3f();
+
+        private final Vector3f secondNormal=new Vector3f();
+        private float[] local=new float[0],posed=new float[0];
+
+        // Each unique position grows, breathes and transforms once per part. These arrays
+        // belong to this binding, never to cached geometry or to another entity.
+        private boolean prepare(GrowthMesh mesh,ModelPart.Cube cube,float amount,Binding actor,
+                                TissueMorphogenesis.Bone frame,PoseStack.Pose pose){
+            int count=mesh.points.length*3;
+            if(local.length<count){
+                local=new float[count];
+                posed=new float[count];
+            }
+            boolean evolve=frame!=null&&actor.evolution.active();
+            boolean grounded=evolve&&support(frame);
+            boolean remodel=frame!=null&&(frame.role()==0||frame.role()==1)
+                    &&(actor.digestiveProfile.digestive()||actor.vitalProfile.active());
+            int i=0;
+            for(var point:mesh.points){
+                if(amount<1)root(a,point,cube,amount);else a.set(point);
+                local[i++]=a.x;local[i++]=a.y;local[i++]=a.z;
+            }
+            if(evolve)new TissueEvolution.GrowthField(frame,actor.evolution,grounded).apply(local,count);
+            if(remodel){
+                TissueDigestiveMotion.surface(local,count,frame,actor.digestiveProfile,actor.digestiveState,actor.digestiveTime);
+                var field=actor.vitalField(frame);
+                if(field!=null)field.apply(local,count);
+            }
+            var matrix=pose.pose();
+            for(i=0;i<count;i+=3){
+                matrix.transformPosition(local[i]/16,local[i+1]/16,local[i+2]/16,position);
+                posed[i]=position.x;posed[i+1]=position.y;posed[i+2]=position.z;
+            }
+            return amount<1||evolve||remodel;
+        }
+
+        private boolean direction(Vector3f dst,int ia,int ib,int ic){
+            dst.set(local[ib]-local[ia],local[ib+1]-local[ia+1],local[ib+2]-local[ia+2]);
+            edge.set(local[ic]-local[ia],local[ic+1]-local[ia+1],local[ic+2]-local[ia+2]);
+            dst.cross(edge);
+            if(!(dst.lengthSquared()>1e-8F))return false;
+            dst.normalize();
+            return true;
+        }
+
+        // Surface positions repeat at wound edges and UV seams. Only the position
+        // is shared. Retain the source UV for each corner and the original winding.
+        void drawSkin(GrowthMesh mesh,Binding actor,TissueMorphogenesis.Bone frame,PoseStack.Pose pose,
+                      VertexConsumer out,int light,int overlay,int color){
+            boolean deformed=prepare(mesh,null,1F,actor,frame,pose);
+            float red=(color>>>16&255)/255F,green=(color>>>8&255)/255F,blue=(color&255)/255F,alpha=(color>>>24)/255F;
+            var target=InfectedSkinBuffers.underlying(out);
+            // The original glow collector receives the unmodified colour, UV and normal.
+            // Its replay happens later in the same owner scope. Only batch the base surface.
+            try(var stream=ShaderQuads.begin(target)){
+                var glow=InfectedSkinBuffers.glow(out);
+                int tint=stream==null?0:InfectedSkinBuffers.packColor(out,red,green,blue,alpha);
+                for(int i=0;i<mesh.triangles.size();i++){
+                    var face=mesh.triangles.get(i);
+                    int start=i*4,ia=mesh.corners[start],ib=mesh.corners[start+1],ic=mesh.corners[start+2];
+                    if(!deformed)faceNormal.set(face.normal);
+                    else if(!direction(faceNormal,ia,ib,ic)){
+                        // A collapsed remodeled surface inherits the normal from its last valid stage.
+                        var tri=actor.remodel(develop(face,frame,actor.evolution),frame);
+                        if(stream!=null)ShaderQuads.beforeVanilla(target);
+                        emit(tri,pose,out,light,overlay,color,true,0F,0F);
+                        continue;
+                    }
+                    pose.normal().transform(faceNormal,normal);
+                    int packed=stream==null?0:CrowdStream.packNormal(normal.x,normal.y,normal.z);
+                    for(int j=0;j<4;j++){
+                        int k=j==0?ia:j==1?ib:ic;
+                        UV uv=j==0?face.uvA:j==1?face.uvB:face.uvC;
+                        if(stream==null){
+                            out.vertex(posed[k],posed[k+1],posed[k+2],red,green,blue,alpha,uv.u,uv.v,overlay,light,
+                                    normal.x,normal.y,normal.z);
+                        }else{
+                            stream.packed(posed[k],posed[k+1],posed[k+2],tint,uv.u,uv.v,overlay,light,packed);
+                            if(glow!=null)glow.vertex(posed[k],posed[k+1],posed[k+2],red,green,blue,alpha,
+                                    uv.u,uv.v,overlay,light,normal.x,normal.y,normal.z);
+                        }
+                    }
+                }
+            }
+        }
+
+        void drawCover(Piece piece,Binding actor,TissueMorphogenesis.Bone frame,PoseStack.Pose pose,
+                       VertexConsumer out,int light,int overlay,int color){
+            var mesh=piece.cover.mesh;
+            prepare(mesh,piece.cube,1F,actor,frame,pose);
+            float r=(color>>>16&255)/255F,g=(color>>>8&255)/255F,b=(color&255)/255F,a=(color>>>24)/255F;
+            for(int f=0;f<6;f++){
+                var face=piece.cover.faces.get(f);
+                int start=f*8,first=mesh.corners[start];
+                pose.normal().transform(face.normal,normal);
+                if(CrowdDetail.backFacing(normal.x,normal.y,normal.z,posed[first],posed[first+1],posed[first+2]))continue;
+                for(int j=0;j<4;j++){
+                    int index=mesh.corners[start+j];
+                    out.vertex(posed[index],posed[index+1],posed[index+2],r,g,b,a,face.u[j],face.v[j],
+                            overlay,light,normal.x,normal.y,normal.z);
+                }
+            }
+        }
+
+        void drawGrowth(GrowthMesh mesh,ModelPart.Cube cube,float amount,Binding actor,
+                        TissueMorphogenesis.Bone frame,Binding.Pending q,VertexConsumer out,float beat,float charge){
+            if(mesh.points.length==0)return;
+            boolean deformed=prepare(mesh,cube,amount,actor,frame,q.pose);
+            int[] corners=mesh.corners;
+            var stream=ShaderQuads.sink(out);
+            for(int i=0;i<mesh.triangles.size();i++){
+                var t=mesh.triangles.get(i);
+                int j=i*4,ia=corners[j],ib=corners[j+1],ic=corners[j+2],id=corners[j+3];
+                if(!deformed)faceNormal.set(t.normal);
+                else if(!direction(faceNormal,ia,ib,ic)){
+                    // A collapsed triangle needs the normal from its last non-degenerate stage.
+                    var tri=actor.remodel(develop(grow(t,cube,amount),frame,actor.evolution),frame);
+                    ShaderQuads.beforeVanilla(out);
+                    emit(tri,q.pose,out,q.light,q.overlay,q.color,false,beat,charge);
+                    continue;
+                }
+                if(id>=0){
+                    // Breathing or an evolved limb can fold an otherwise flat voxel.
+                    // Never smooth a crease or discard the second face's lighting.
+                    boolean valid=!deformed||direction(secondNormal,ia,ic,id);
+                    var n=deformed?secondNormal:mesh.triangles.get(i+1).normal;
+                    if(valid&&n.x==faceNormal.x&&n.y==faceNormal.y&&n.z==faceNormal.z)i++;
+                    else id=-1;
+                }
+                q.pose.normal().transform(faceNormal,normal);
+                if(i>=mesh.closedFrom&&CrowdDetail.backFacing(normal.x,normal.y,normal.z,posed[ia],posed[ia+1],posed[ia+2]))continue;
+                int rgba=growthColor(q.color,t.color,local[ia],local[ia+2],faceNormal.y,beat,charge);
+                int light=!LEGACY_COVER&&glows(t.color)?net.minecraft.client.renderer.LightTexture.FULL_BRIGHT:q.light;
+                float red=(rgba>>>16&255)/255F,green=(rgba>>>8&255)/255F,blue=(rgba&255)/255F,alpha=(rgba>>>24)/255F;
+                int tint=stream==null?0:CrowdStream.rgba(red,green,blue,alpha);
+                int packed=stream==null?0:CrowdStream.packNormal(normal.x,normal.y,normal.z);
+                for(int v=0;v<4;v++){
+                    int off=v==0?ia:v==1?ib:v==2||id<0?ic:id;
+                    if(stream!=null)stream.packed(posed[off],posed[off+1],posed[off+2],tint,.5F,.5F,q.overlay,light,packed);
+                    else out.vertex(posed[off],posed[off+1],posed[off+2],red,green,blue,alpha,.5F,.5F,q.overlay,light,normal.x,normal.y,normal.z);
+                }
+            }
+        }
+
+        private static int growthColor(int tint,int material,float x,float z,float ny,float beat,float charge){
+            int rgba=(tint&0xff000000)|material;
+            if(LEGACY_COVER)return rgba;
+            if(glows(material)){
                 float gain=.85F+.15F*beat+.22F*charge;
                 int cr=Math.min(255,Math.round(((rgba>>>16)&255)*gain));
                 int cg=Math.min(255,Math.round(((rgba>>>8)&255)*(.9F+.25F*charge)));
                 int cb=Math.min(255,Math.round((rgba&255)*.95F));
-                rgba=(rgba&0xff000000)|(cr<<16)|(cg<<8)|cb;
-            }else{
-                boolean isFlesh=(t.color&0xffffff)==0x6b0e18||(t.color&0xffffff)==0x5a1220||(t.color&0xffffff)==0x5e262a;
-                float jitter=((Float.floatToRawIntBits(t.a.x)*31+Float.floatToRawIntBits(t.a.z))&255)/255F;
-                rgba=TissueShading.modulate(rgba,isFlesh,t.normal.y,.45F,jitter,beat);
+                return (rgba&0xff000000)|(cr<<16)|(cg<<8)|cb;
             }
+            int rgb=material&0xffffff;
+            boolean isFlesh=rgb==0x6b0e18||rgb==0x5a1220||rgb==0x5e262a;
+            float jitter=((Float.floatToRawIntBits(x)*31+Float.floatToRawIntBits(z))&255)/255F;
+            return TissueShading.modulate(rgba,isFlesh,ny,.45F,jitter,beat);
         }
-        for(int j=0;j<4;j++){
-            Vector3f v=j==0?t.a:j==1?t.b:t.c;float u=.5F,w=.5F;
-            if(skin){
-                var p=t.face;var a=p.positions[0];var b=p.positions[1];var d=p.positions[3];
-                Vector3f source=j==0?t.uvA:j==1?t.uvB:t.uvC;
-                float abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
-                float adx=d.x-a.x,ady=d.y-a.y,adz=d.z-a.z;
-                float avx=source.x-a.x,avy=source.y-a.y,avz=source.z-a.z;
-                float s=(avx*abx+avy*aby+avz*abz)/(abx*abx+aby*aby+abz*abz);
-                float r=(avx*adx+avy*ady+avz*adz)/(adx*adx+ady*ady+adz*adz);
-                u=p.u[0]+s*(p.u[1]-p.u[0])+r*(p.u[3]-p.u[0]);w=p.v[0]+s*(p.v[1]-p.v[0])+r*(p.v[3]-p.v[0]);
+
+        Triangle grow(Triangle t,ModelPart.Cube cube,float amount){
+            if(amount>=1)return t;
+            root(a,t.a,cube,amount);
+            root(b,t.b,cube,amount);
+            root(c,t.c,cube,amount);
+            faceNormal.set(b).sub(a).cross(edge.set(c).sub(a));
+            if(faceNormal.lengthSquared()>1e-8F)faceNormal.normalize();else faceNormal.set(t.normal);
+            return new Triangle(a,b,c,faceNormal,t.color,t.face,t.uvA,t.uvB,t.uvC);
+        }
+        private static void root(Vector3f dst,Vector3f v,ModelPart.Cube cube,float amount){
+            dst.set(Math.max(cube.minX,Math.min(cube.maxX,v.x)),Math.max(cube.minY,Math.min(cube.maxY,v.y)),
+                    Math.max(cube.minZ,Math.min(cube.maxZ,v.z))).lerp(v,amount);
+        }
+        void emit(Triangle t,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color,boolean skin,float beat,float charge){
+            int rgba=skin?color:growthColor(color,t.color,t.a.x,t.a.z,t.normal.y,beat,charge);
+            if(!skin&&!LEGACY_COVER&&glows(t.color))light=net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+            pose.normal().transform(t.normal,normal);
+            float red=(rgba>>>16&255)/255F,green=(rgba>>>8&255)/255F,blue=(rgba&255)/255F,alpha=(rgba>>>24)/255F;
+            // A triangle fills a QUADS slot. Reuse its third transformed corner for the last vertex.
+            for(int j=0;j<3;j++){
+                Vector3f v=j==0?t.a:j==1?t.b:t.c;float u=.5F,w=.5F;
+                if(skin){
+                    UV source=j==0?t.uvA:j==1?t.uvB:t.uvC;
+                    u=source.u;w=source.v;
+                }
+                pose.pose().transformPosition(v.x/16,v.y/16,v.z/16,position);
+                for(int n=j==2?2:1;n>0;n--)
+                    out.vertex(position.x,position.y,position.z,red,green,blue,alpha,u,w,overlay,light,normal.x,normal.y,normal.z);
             }
-            out.vertex(pose.pose(),v.x/16,v.y/16,v.z/16).color(rgba).uv(u,w).overlayCoords(overlay).uv2(light).normal(pose.normal(),t.normal.x,t.normal.y,t.normal.z).endVertex();
         }
     }
     private static void emitTissue(Triangle original,Triangle triangle,TissueMorphogenesis.Bone frame,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color,long seed,long age,int role) {

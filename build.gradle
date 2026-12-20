@@ -47,6 +47,9 @@ sourceSets {
         }
     }
 }
+// Retired local outfit 3. Keep the opt-in YSM bridge's source mesh and texture.
+sourceSets.main.java.exclude 'com/codex/blacklight/client/model/MercerArmorMesh.java'
+sourceSets.main.resources.exclude 'assets/blacklight/models/mercer_armor.json', 'assets/blacklight/textures/entity/mercer_armor.png'
 def compactMotionOutput=layout.buildDirectory.dir('generated/compactMotionProfile')
 def compactMapOutput=layout.buildDirectory.dir('generated/compactMapResources')
 def compactMapManifest=layout.buildDirectory.file('generated/compactMapManifest.json')
@@ -71,7 +74,7 @@ def encodeCompactMaps=tasks.register('encodeCompactMaps',JavaExec) {
     outputs.dir(compactMapOutput)
     outputs.file(compactMapManifest)
     maxHeapSize='384m'
-    jvmArgs '-XX:ActiveProcessorCount=2'
+    jvmArgs '-XX:ActiveProcessorCount=4'
     javaLauncher=javaToolchains.launcherFor {languageVersion=JavaLanguageVersion.of(17)}
     doLast {compactMapState.names=null}
 }
@@ -316,6 +319,7 @@ tasks.withType(Jar).configureEach {
             'Blacklight-Public-Release-Ready': 'false',
             'Blacklight-Asset-Notice': 'THIRD_PARTY_ASSETS.md')
     exclude 'com/codex/blacklight/gametest/**'
+    exclude 'com/codex/blacklight/combat/*GameTest*.class', 'com/codex/blacklight/combat/GroundCases*.class'
     exclude 'com/codex/blacklight/visualqa/**', 'blacklight.visual-qa.mixins.json'
     exclude 'com/codex/blacklight/client/HydraReleaseSmoke*.class', 'com/codex/blacklight/client/CreatureCombatSmoke*.class'
     exclude 'com/codex/blacklight/city/*GameTest*.class'
@@ -792,10 +796,22 @@ tasks.register('verifyBundledMotionResources',JavaExec) {
 }
 tasks.named('assemble') { dependsOn tasks.named('verifyBundledMotionResources') }
 
+tasks.register('verifyCompactMapResources',JavaExec) {
+    group='verification'
+    dependsOn tasks.named('reobfJarJar')
+    classpath=sourceSets.resourceTools.runtimeClasspath
+    mainClass='CompactMapPacker'
+    maxHeapSize='384m'
+    jvmArgs '-XX:ActiveProcessorCount=2'
+    javaLauncher=javaToolchains.launcherFor {languageVersion=JavaLanguageVersion.of(17)}
+    doFirst {setArgs(['--verify',tasks.named('jarJar',Jar).get().archiveFile.get().asFile.absolutePath,file('src/main/resources').absolutePath])}
+}
+tasks.named('assemble') {dependsOn tasks.named('verifyCompactMapResources')}
+
 tasks.register('verifyPackageSizeBudget') {
     group='verification'
     dependsOn tasks.named('reobfJarJar')
-    def budget=providers.gradleProperty('packageSizeBudgetBytes').orElse('227000000')
+    def budget=providers.gradleProperty('packageSizeBudgetBytes').orElse('179000000')
     inputs.property('packageSizeBudgetBytes',budget)
     inputs.file(tasks.named('jarJar',Jar).flatMap {it.archiveFile})
     outputs.file(layout.buildDirectory.file('reports/package-size.json'))
@@ -892,6 +908,7 @@ if (['nativeFrameworkTest', 'nativeFrameworkLiveTest'].any { project.hasProperty
 }
 
 apply from: 'gradle/greene-molt-resources.gradle'
+apply from: 'gradle/compact-assets.gradle'
 
 // Private reference exports are never release inputs, including stale incremental output.
 tasks.withType(Jar).configureEach {

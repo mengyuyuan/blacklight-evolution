@@ -1,5 +1,6 @@
 package com.codex.blacklight.power;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.entity.BiomassHusk;
 import net.minecraft.core.BlockPos;
 import net.minecraftforge.common.util.BlockSnapshot;
@@ -30,12 +31,12 @@ public final class BiomassTerrain {
             int radius=layer==0?5:layer==1?4:2;
             if(broken>=160||x*x+z*z>radius*radius)continue;
             BlockPos pos=center.offset(x,-layer,z);
-            if(!level.isInWorldBounds(pos)||!level.hasChunkAt(pos)||!level.mayInteract(owner,pos))continue;
+            if(!level.isInWorldBounds(pos)||!level.hasChunkAt(pos)||TerrainWards.protects(level,pos)||!level.mayInteract(owner,pos))continue;
             var state=level.getBlockState(pos);float hardness=state.getDestroySpeed(level,pos);
             if(state.isAir()||!state.getFluidState().isEmpty()||state.hasBlockEntity()||hardness<0||hardness>5)continue;
             var event=new BlockEvent.BreakEvent(level,pos,state,owner);var old=OWN_BREAK.get();OWN_BREAK.set(event);
             try{MinecraftForge.EVENT_BUS.post(event);}finally{if(old==null)OWN_BREAK.remove();else OWN_BREAK.set(old);}
-            if(event.isCanceled()||!level.getBlockState(pos).equals(state))continue;
+            if(event.isCanceled()||!level.getBlockState(pos).equals(state)||TerrainWards.protects(level,pos))continue;
             if(!level.destroyBlock(pos,true,owner))continue;
             broken++;
 
@@ -80,6 +81,7 @@ public final class BiomassTerrain {
         int limit=Math.max(0,Math.min(256,rules.getInt(BiomassRules.LIMIT)));
         if(history.getInt("count")>=limit)return;
         BlockPos pos=BlockPos.containing(p.getX(),p.getY()-.05,p.getZ());
+        if (TerrainWards.protects(level, pos)) return;
         String key=level.dimension().location()+":"+pos.asLong();var visited=history.getCompound("visited");
         if(visited.contains(key)||visited.getAllKeys().size()>=256)return;
         visited.putBoolean(key,true);history.put("visited",visited);root.put("blacklightSlimeTrail",history);
@@ -91,7 +93,7 @@ public final class BiomassTerrain {
         if(!soil&&!stone)return;
         var broken=new BlockEvent.BreakEvent(level,pos,before,p);var previous=OWN_BREAK.get();OWN_BREAK.set(broken);
         try{MinecraftForge.EVENT_BUS.post(broken);}finally{if(previous==null)OWN_BREAK.remove();else OWN_BREAK.set(previous);}
-        if(broken.isCanceled()||!level.getBlockState(pos).equals(before))return;
+        if(broken.isCanceled()||!level.getBlockState(pos).equals(before)||TerrainWards.protects(level,pos))return;
         var tissue=(soil?ModBlocks.INFECTED_SOIL:ModBlocks.INFECTED_STONE).get().defaultBlockState();
         var snapshot=BlockSnapshot.create(level.dimension(),level,pos);
         if(!level.setBlock(pos,tissue,2))return;
@@ -112,7 +114,7 @@ public final class BiomassTerrain {
         return pos;
     }
     private static boolean place(net.minecraft.server.level.ServerLevel level,ServerPlayer owner,BlockPos pos,BlockState tissue){
-        if(!level.isInWorldBounds(pos)||!level.hasChunkAt(pos)||!level.mayInteract(owner,pos))return false;
+        if(!level.isInWorldBounds(pos)||!level.hasChunkAt(pos)||TerrainWards.protects(level,pos)||!level.mayInteract(owner,pos))return false;
         var before=level.getBlockState(pos);
         if(!before.isAir()||!level.getEntities((net.minecraft.world.entity.Entity)null,new AABB(pos),e->e instanceof net.minecraft.world.entity.LivingEntity||e.isPickable()).isEmpty())return false;
         var snapshot=BlockSnapshot.create(level.dimension(),level,pos);

@@ -275,7 +275,7 @@ public final class InfectedModelPose {
     public static ReceiverState receiverState(LivingEntity entity, float partial) {
         var visual = com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
         boolean active = visual.active();
-        double[] projection = active && (visual.consuming() || GrappleMotion.active(visual))
+        double[] projection = active && (visual.consuming() || GrappleMotion.pairedReceiver(visual))
                 ? ConsumePlacementTrack.projection(GrappleMotion.sceneKey(entity, visual),
                         GrappleMotion.receiverProgress(entity, visual, partial)).orElse(null) : null;
         var hit = com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.HIT_REACTION);

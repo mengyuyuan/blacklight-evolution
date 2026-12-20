@@ -1,10 +1,12 @@
 package com.codex.blacklight.client.animation;
 
+import com.codex.blacklight.combat.HeavyConsume;
 import com.codex.blacklight.combat.ConsumeReaction;
 import com.codex.blacklight.combat.ConsumePlacementTrack;
 import com.codex.blacklight.combat.ConsumeSequence;
 import com.codex.blacklight.combat.ConsumeVariant;
 import com.codex.blacklight.combat.ConsumeVisual;
+import com.codex.blacklight.combat.ConsumeGrip;
 import com.codex.blacklight.combat.GrappleMotion;
 import com.codex.blacklight.mixin.client.AgeableModelAccessor;
 import com.codex.blacklight.power.PowerForm;
@@ -29,6 +31,11 @@ public final class ConsumeVictimPose {
             if(!data.consuming()){
                 float buck=(float)Math.sin(time*.42F), thrash=(float)Math.sin(time*.67F+.9F);
                 return new ConsumeReaction.Pose(.16F+buck*.24F,thrash*.32F,0,.72F,.45F+buck*.25F,-.25F-buck*.28F,0);
+            }
+            if (data.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(entity)) {
+                var frame = HunterPairPose.receiver(data, com.codex.blacklight.combat.HunterConsume.seconds(
+                        data, entity.level().getGameTime(), partial));
+                if (frame != null) return frame.reaction();
             }
             float t=data.motionProgress(entity.level().getGameTime(),partial);
             float[] beats=com.codex.blacklight.combat.ConsumeSequence.mountedBeatFractions(form);
@@ -57,12 +64,53 @@ public final class ConsumeVictimPose {
         return ConsumeReaction.sample(forms[net.minecraft.util.Mth.clamp(data.form(),0,forms.length-1)],data.motionProgress(entity.level().getGameTime(),partial));
     }
     public static org.joml.Matrix4f bodyTransform(LivingEntity entity,float partial) {
+        // Rigs solved at their own hips must not get another standing
+        // rotation around the entity origin. Unrecognised rigs retain a
+        // weight shift even when the renderer exposes no named joints.
+        var visual = ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (visual.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(entity)) {
+            var body = new org.joml.Matrix4f();
+            if (entity instanceof com.codex.blacklight.entity.BlacklightBioHorror
+                    || entity instanceof net.minecraft.world.entity.animal.IronGolem
+                    || entity instanceof net.minecraft.world.entity.monster.Ravager
+                    || entity instanceof net.minecraft.world.entity.monster.warden.Warden
+                    || entity instanceof net.minecraft.world.entity.monster.EnderMan) return body;
+            var weight = HeavyReceiverMotion.sample(visual, entity.level().getGameTime(), partial);
+            float yaw = (float)Math.toRadians(-visual.facing());
+            return body.rotateY(yaw).rotateX(-.11F*weight.fold()).rotateZ(.12F*weight.bank())
+                    .scale(1, 1 + .065F*weight.rise() - .046F*weight.collapse(), 1).rotateY(-yaw);
+        }
         var p=reaction(entity,partial);float h=entity.getBbHeight(),g=p.grounded();
         var matrix=new org.joml.Matrix4f();
-        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(GrappleMotion.greeneGrip(entity,visual))return matrix;
+        if(visual.grip()!=0 && visual.consuming()){
+            float time=visual.progress(entity.level().getGameTime(),partial);
+            float front=ConsumeGrip.fold(visual.grip(),time,true),rear=ConsumeGrip.fold(visual.grip(),time,false);
+            float yaw=(float)Math.toRadians(-entity.yBodyRot);
+            float size=1-.32F*ConsumeGrip.ease((time-.42F)/.23F);
+            if(ConsumeGrip.upright(visual.grip())){
+                float bend=ConsumeGrip.kind(visual.grip())==ConsumeGrip.REAR?.38F:.22F;
+                return matrix.rotateY(yaw).translate(0,h*.49F,0).rotateX(bend*front)
+                        .rotateZ(ConsumeGrip.lead(visual.grip())*.14F*rear)
+                        .scale(size,size*(1-.16F*rear),size).translate(0,-h*.49F,0).rotateY(-yaw);
+            }
+            if(ConsumeGrip.heavy(visual.grip())){
+                return matrix.rotateY(yaw).translate(0,h*.46F,0).rotateX(.18F*(front-rear))
+                        .rotateZ(ConsumeGrip.lead(visual.grip())*.09F*front)
+                        .scale(size,size*(1-.14F*rear),size).translate(0,-h*.46F,0).rotateY(-yaw);
+            }
+            return matrix.rotateY(yaw).translate(0,h*.46F,0)
+                    .rotateX(.23F*(front-rear)).rotateZ(ConsumeGrip.side(visual.grip())*.13F*front)
+                    .scale(size,size*(1-.09F*rear),size).translate(0,-h*.46F,0).rotateY(-yaw);
+        }
         if(entity instanceof com.codex.blacklight.entity.BlacklightHunter&&NativeReceiverPose.available(entity,partial))return matrix;
         if(com.codex.blacklight.combat.ConsumeSequence.bruteMount(entity)&&com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return matrix;
+        if(ConsumeSequence.mountedStage(visual.stage()) && HeavyConsume.braced(entity)) {
+            if(HeavyConsume.brood(entity))return matrix;
+            float yaw=(float)Math.toRadians(-visual.facing());
+            return matrix.rotateY(yaw).rotateX(p.bend()*.04F).rotateZ(p.twist()*.035F)
+                    .scale(1,1-.06F*p.slump()-.025F*Math.max(0F,p.bend()),1).rotateY(-yaw);
+        }
         if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))
             return matrix.translate(0,-Math.max(0F,p.bend())*h*.045F-p.slump()*h*.075F,0)
                     .rotateY((float)Math.toRadians(-entity.yBodyRot)).translate(0,h*.65F,0)
@@ -114,7 +162,7 @@ public final class ConsumeVictimPose {
     public static void body(LivingEntity entity,PoseStack stack,float partial) {
         var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,visual,stack,partial);
-        if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage())&&visual.consuming()){
+        if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage())&&visual.consuming() && !HeavyConsume.braced(entity)){
             var p=reaction(entity,partial);
             float squash=net.minecraft.util.Mth.clamp(Math.abs(p.bend())*.55F,0F,.85F);
             if(squash>.04F)stack.scale(1F+squash*.095F,1F-squash*.11F,1F+squash*.095F);
@@ -124,7 +172,7 @@ public final class ConsumeVictimPose {
     /** Effects follow the posed torso even when Blacklight already applies the pose to its mesh. */
     public static org.joml.Matrix4f effectTransform(LivingEntity entity,float partial) {
         var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
-        if(!(entity instanceof net.minecraft.client.player.AbstractClientPlayer)||!com.codex.blacklight.combat.ConsumeSequence.humanoid(entity)||(!visual.consuming()&&!GrappleMotion.active(visual))||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return bodyTransform(entity,partial);
+        if(!(entity instanceof net.minecraft.client.player.AbstractClientPlayer)||!com.codex.blacklight.combat.ConsumeSequence.humanoid(entity)||(!visual.consuming()&&!GrappleMotion.pairedReceiver(visual))||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return bodyTransform(entity,partial);
         var form=PowerForm.values()[com.codex.blacklight.forge.WingMath.clamp(visual.form(),0,PowerForm.values().length-1)];
         float t=GrappleMotion.receiverProgress(entity,visual,partial);
         String key=GrappleMotion.sceneKey(entity,visual);
@@ -172,6 +220,15 @@ public final class ConsumeVictimPose {
         var p=reaction(entity,partial);
         var saved=new IdentityHashMap<ModelPart,PartPose>();SAVED.put(model,saved);
         restrain(model,saved);
+        var hold = ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (ConsumeSequence.mountedStage(hold.stage()) && HeavyConsume.braced(entity)) {
+            if (hold.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyModelPose.apply(model, entity, hold, partial)) {
+                if (model instanceof HumanoidModel<?> h) followClothing(h, saved);
+                return;
+            }
+            braceHeavy(model, saved, p);
+            return;
+        }
         if(applyNative(model,saved,entity,partial)) {
             return;
         }
@@ -208,6 +265,34 @@ public final class ConsumeVictimPose {
             ImpactRagdoll.pose(model,entity,partial,physical);
         }
     }
+    /** Retain the planted bind legs, including all four ravager feet. */
+    private static void braceHeavy(EntityModel<?> model, Map<ModelPart,PartPose> saved, ConsumeReaction.Pose p) {
+        float nod = .32F * p.bend() + .26F * p.slump();
+        float turn = .22F * p.twist();
+        float flinch = -.33F * p.brace() + .15F * p.slump();
+        if (model instanceof HumanoidModel<?> h) {
+            rotate(saved, h.head, nod, turn, 0);
+            rotate(saved, h.hat, nod, turn, 0);
+            rotate(saved, h.body, p.bend()*.11F, turn*.50F, 0);
+            rotate(saved, h.rightArm, flinch, 0, -.14F);
+            rotate(saved, h.leftArm, flinch, 0, .14F);
+            followClothing(h, saved);
+        } else if (model instanceof HierarchicalModel<?> hierarchy) {
+            var root = hierarchy.root();
+            if (root.hasChild("neck")) rotate(saved, root.getChild("neck"), nod*.70F, turn, 0);
+            if (root.hasChild("head")) rotate(saved, root.getChild("head"), nod, turn, 0);
+            if (root.hasChild("body")) rotate(saved, root.getChild("body"), p.bend()*.05F, turn*.35F, 0);
+            if (root.hasChild("right_arm")) rotate(saved, root.getChild("right_arm"), flinch, 0, -.10F);
+            if (root.hasChild("left_arm")) rotate(saved, root.getChild("left_arm"), flinch, 0, .10F);
+        } else if (model instanceof AgeableModelAccessor a) {
+            for (var head : a.blacklight$heads()) rotate(saved, head, nod, turn, 0);
+            for (var part : a.blacklight$body()) {
+                rotate(saved, part, p.bend()*.06F, turn*.35F, 0);
+                break;
+            }
+        }
+    }
+
     private static void quillStruggle(EntityModel<?> model,LivingEntity host,com.codex.blacklight.entity.QuillOrgan organ,float partial){
         float t=organ.age()+partial;
         var local=organ.getPosition(partial).subtract(host.getPosition(partial)).yRot((float)Math.toRadians(host.yBodyRot));
@@ -240,7 +325,44 @@ public final class ConsumeVictimPose {
     }
     private static boolean applyNative(EntityModel<?> model,Map<ModelPart,PartPose> saved,LivingEntity entity,float partial) {
         var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
-        if(!visual.consuming()&&!GrappleMotion.active(visual))return false;
+        if(!visual.consuming()&&!GrappleMotion.pairedReceiver(visual))return false;
+        if(ConsumeGrip.upright(visual.grip()) && model instanceof HumanoidModel<?> human){
+            float t=visual.progress(entity.level().getGameTime(),partial);
+            float resist=ConsumeGrip.brace(visual.grip(),t),sink=ConsumeGrip.fold(visual.grip(),t,true);
+            int lead=ConsumeGrip.lead(visual.grip());
+            limb(saved,human.head,.41F*sink-.22F*resist,lead*.21F*sink,0);
+            limb(saved,human.hat,human.head.xRot,human.head.yRot,human.head.zRot);
+            limb(saved,human.body,.14F*sink,lead*.18F*sink,0);
+            limb(saved,human.leftArm,-1.34F*resist-.37F*sink,.32F*resist,-.18F-.26F*resist);
+            limb(saved,human.rightArm,-1.13F*resist-.24F*sink,-.28F*resist,.17F+.21F*resist);
+            limb(saved,human.leftLeg,-.25F*sink+lead*.23F*sink,0,-.12F*sink);
+            limb(saved,human.rightLeg,-.25F*sink-lead*.23F*sink,0,.12F*sink);
+            followClothing(human,saved);
+            return true;
+        }
+        if(visual.grip()!=0 && !ConsumeGrip.upright(visual.grip()) && model instanceof AgeableModelAccessor low){
+            float t=visual.progress(entity.level().getGameTime(),partial);
+            float front=ConsumeGrip.fold(visual.grip(),t,true),hind=ConsumeGrip.fold(visual.grip(),t,false);
+            for(var part:low.blacklight$heads())rotate(saved,part,.39F*front,.17F*ConsumeGrip.lead(visual.grip())*front,0);
+            int i=0;
+            for(var part:low.blacklight$body()){
+                if(i==0)rotate(saved,part,.24F*(front-hind),0,0);
+                else if(entity instanceof net.minecraft.world.entity.animal.Chicken){
+                    // ChickenModel exposes body, two legs, then two wings. Do not use foreleg angles for wings.
+                    float sign=(i&1)==0?-1:1;
+                    if(i<=2)limb(saved,part,.97F*hind+sign*.24F*front,0,sign*.095F*front);
+                    else if(i<=4)limb(saved,part,.26F*hind,sign*.18F*hind,sign*(.12F+1.02F*ConsumeGrip.wing(t)));
+                }
+                else if(ConsumeGrip.heavy(visual.grip())&&i<=4){
+                    float weight=i<=2?hind:front;
+                    limb(saved,part,(i<=2?.71F:-.77F)*weight,0,(i%2==0?1:-1)*.17F*weight);
+                    part.y+=1.35F*weight;
+                }
+                else if(i<=4)limb(saved,part,i<=2?.98F*hind:-1.07F*front,0,(i%2==0?1:-1)*.12F*front);
+                i++;
+            }
+            return true;
+        }
         boolean large=com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage());
         var projection=com.codex.blacklight.combat.ConsumePlacementTrack.projection(GrappleMotion.sceneKey(entity,visual),GrappleMotion.receiverProgress(entity,visual,partial));
         if(projection.isEmpty())return false;
@@ -455,6 +577,24 @@ public final class ConsumeVictimPose {
                 pose.orElseEmpty("Arm_L").rotation().rotateZ(.30F*w);
                 pose.orElseEmpty("Leg_R").rotation().rotateX(.25F*w);
                 pose.orElseEmpty("Leg_L").rotation().rotateX(.18F*w);
+            }
+            return;
+        }
+        var gripScene=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+        if(ConsumeGrip.upright(gripScene.grip())&&gripScene.consuming()){
+            float t=gripScene.progress(entity.level().getGameTime(),partial);
+            int lead=ConsumeGrip.lead(gripScene.grip());
+            float resist=ConsumeGrip.brace(gripScene.grip(),t),sink=ConsumeGrip.fold(gripScene.grip(),t,true);
+            pose.orElseEmpty("Root").translation().set(0,-.10F*sink,0);
+            pose.orElseEmpty("Root").rotation().identity();
+            pose.orElseEmpty("Chest").rotation().rotationXYZ(.15F*sink,lead*.16F*sink,0);
+            pose.orElseEmpty("Head").rotation().rotationXYZ(.30F*sink-.22F*resist,lead*.20F*sink,0);
+            for(String limb:new String[]{"L","R"}){
+                int sign=limb.equals("R")?1:-1;
+                pose.orElseEmpty("Arm_"+limb).rotation().rotationXYZ(-1.19F*resist-.28F*sink,-sign*.22F*resist,sign*.22F);
+                pose.orElseEmpty("Hand_"+limb).rotation().rotationX(-.67F*resist);
+                pose.orElseEmpty("Thigh_"+limb).rotation().rotationX((-.50F-sign*lead*.17F)*sink);
+                pose.orElseEmpty("Leg_"+limb).rotation().rotationX(.89F*sink);
             }
             return;
         }

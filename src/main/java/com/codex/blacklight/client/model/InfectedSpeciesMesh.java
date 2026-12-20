@@ -169,8 +169,51 @@ public final class InfectedSpeciesMesh {
         }
     }
 
+    // The renderer event supplies the actual client models. Weak references keep a retired
+    // resource pack or a replacement renderer from being held alive by preloading.
+    private static final Map<String,java.lang.ref.WeakReference<net.minecraft.client.model.EntityModel<?>>> COMMON=new LinkedHashMap<>();
+    @SubscribeEvent public static void models(net.minecraftforge.client.event.EntityRenderersEvent.AddLayers event) {
+        COMMON.clear();
+        remember("cow",event.getRenderer(net.minecraft.world.entity.EntityType.COW));
+        remember("pig",event.getRenderer(net.minecraft.world.entity.EntityType.PIG));
+        remember("sheep",event.getRenderer(net.minecraft.world.entity.EntityType.SHEEP));
+        remember("wolf",event.getRenderer(net.minecraft.world.entity.EntityType.WOLF));
+        remember("chicken",event.getRenderer(net.minecraft.world.entity.EntityType.CHICKEN));
+        remember("spider",event.getRenderer(net.minecraft.world.entity.EntityType.SPIDER));
+    }
+    private static void remember(String path,Object renderer){
+        if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?> living){
+            var model=living.getModel();
+            if(model!=null&&model.getClass().getName().startsWith("net.minecraft.client.model."))
+                COMMON.put("minecraft:"+path,new java.lang.ref.WeakReference<>(model));
+        }
+    }
+    private static void prepareCommon(){
+        if(COMMON.isEmpty()||Boolean.getBoolean("blacklight.proceduralTissueOnly"))return;
+        long start=System.nanoTime();
+        int ready=0,variants=0;
+        for(var entry:COMMON.entrySet()){
+            var model=entry.getValue().get();
+            if(model==null)continue;
+            try{
+                if(com.codex.blacklight.client.renderer.AuthoredInfectionParts.prepare(entry.getKey(),model)){
+                    ready++;
+                    variants+=com.codex.blacklight.client.renderer.AuthoredInfectionParts.prepareVariants(entry.getKey(),model);
+                }
+            }catch(RuntimeException error){
+                BlacklightNeoMod.LOGGER.warn("Skipping optional tissue preload for {}",entry.getKey(),error);
+            }
+        }
+        BlacklightNeoMod.LOGGER.info("Prepared {} common infection models during reload in {} ms ({} procedural variants)",ready,(System.nanoTime()-start)/1_000_000,variants);
+    }
     @SubscribeEvent public static void reload(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager -> {CACHE.clear();ConnectedCreatureMesh.invalidate();com.codex.blacklight.client.renderer.AuthoredInfectionParts.reload();});
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager -> {
+            CACHE.clear();
+            ConnectedCreatureMesh.invalidate();
+            com.codex.blacklight.client.renderer.AuthoredInfectionParts.reload();
+            prepareCommon();
+            com.codex.blacklight.client.renderer.CombatPreparation.prepare(manager);
+        });
     }
 
     public AABB bounds() { return bounds; }

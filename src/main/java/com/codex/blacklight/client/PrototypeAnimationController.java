@@ -31,8 +31,8 @@ public final class PrototypeAnimationController {
     private PrototypeAnimationController() {
     }
 
-    public static void tickLevel(Minecraft minecraft, boolean localCharging,
-                                 boolean localMovingIntent, boolean localSprintIntent) {
+    /** One pass per client tick, before local movement ownership is resolved. */
+    static void tickObservers(Minecraft minecraft) {
         if (minecraft.level == null) {
             STATES.clear();
             LocomotionVisualState.clear();
@@ -44,27 +44,37 @@ public final class PrototypeAnimationController {
             return remove;
         });
         for (AbstractClientPlayer player : minecraft.level.players()) {
-            var blacklight = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
-            if (!blacklight.isInfected() || !blacklight.isPrototypeMode()
-                    || player.isInWater() && !WaterRunning.onSurface(player) || player.isInLava()) {
-                STATES.remove(player);
-                LocomotionVisualState.remove(player.getId());
-                continue;
-            }
-            com.codex.blacklight.animation.MotionLibrary.warmConsume(blacklight.getActivePower());
-            boolean local = player == minecraft.player;
-            RuntimeState runtime = STATES.computeIfAbsent(player, ignored -> new RuntimeState());
-            WallTraversal.Mode wallMode=ClientWallMotion.modeFor(player);
-            boolean motionChanged = runtime.update(player,
-                    local && localCharging,
-                    local && localMovingIntent,
-                    local && localSprintIntent,
-                    wallMode);
-            LocomotionVisualState.set(player.getId(), runtime.direction, runtime.phase,runtime.sprintGait,runtime.visualSpeed);
-            // The independent pose runtime samples this phase without reinstalling
-            // animation mappings or restarting a continuing stride.
-            runtime.weaponOwned=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec()!=null;
+            if (player != minecraft.player) tickPlayer(player, false, false, false);
         }
+    }
+
+    /** Local prediction supplies input intent only once its controlling mode is known. */
+    public static void tickLevel(Minecraft minecraft, boolean localCharging,
+                                 boolean localMovingIntent, boolean localSprintIntent) {
+        var local = minecraft.player;
+        if (local != null && local.level() == minecraft.level)
+            tickPlayer(local, localCharging, localMovingIntent, localSprintIntent);
+    }
+
+    private static void tickPlayer(AbstractClientPlayer player, boolean charging,
+                                   boolean moving, boolean sprinting) {
+        var blacklight = ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
+        if (!blacklight.isInfected() || !blacklight.isPrototypeMode()
+                || player.isInWater() && !WaterRunning.onSurface(player) || player.isInLava()) {
+            STATES.remove(player);
+            LocomotionVisualState.remove(player.getId());
+            return;
+        }
+        com.codex.blacklight.animation.MotionLibrary.warmConsume(blacklight.getActivePower());
+        RuntimeState runtime = STATES.computeIfAbsent(player, ignored -> new RuntimeState());
+        runtime.update(player, charging, moving, sprinting, ClientWallMotion.modeFor(player));
+        LocomotionVisualState.set(player.getId(), runtime.direction, runtime.phase,
+                runtime.sprintGait, runtime.visualSpeed);
+        runtime.weaponOwned = ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec() != null;
+    }
+
+    static boolean movingForGait(boolean local, boolean movingIntent, int hurtTime, double horizontalSqr) {
+        return local ? movingIntent : hurtTime == 0 && horizontalSqr >= MOVING_SPEED_SQR;
     }
 
     public static LocomotionDirection directionFor(Entity entity) {
@@ -188,7 +198,7 @@ public final class PrototypeAnimationController {
             boolean local = player == minecraft.player;
             // Crowds and knockback move the local entity without any requested step.
             // Remote movement has to be inferred from travel after a hit has settled.
-            boolean nowMoving = movingIntent || !local && player.hurtTime == 0 && horizontalSqr >= MOVING_SPEED_SQR;
+            boolean nowMoving = movingForGait(local, movingIntent, player.hurtTime, horizontalSqr);
             boolean grounded = visualGrounded(player, velocity, nowMoving);
             boolean ontoPlatform = previousWallMode != WallTraversal.Mode.NONE
                     && wallMode == WallTraversal.Mode.NONE && grounded;

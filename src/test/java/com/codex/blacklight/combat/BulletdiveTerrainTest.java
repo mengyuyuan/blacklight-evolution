@@ -9,6 +9,83 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BulletdiveTerrainTest {
+    private record StoneCrater(int width,int depth,int removed) {}
+    // Exercise the streamed ordering with real stone hardness, including the
+    // remaining energy check. The theoretical radius alone misses narrow pits.
+    private static StoneCrater stone(BulletdiveTerrain.Plan plan) {return crater(plan,1.5F);}
+    private static StoneCrater crater(BulletdiveTerrain.Plan plan,float hardness) {
+        var wave=new BulletdiveTerrain.WaveCursor(plan,0,0,plan.depth(),(x,z)->true);
+        int width=0,depth=0,removed=0;
+        double cost=BulletdiveTerrain.hardnessCost(hardness),remaining=plan.energy();
+        while(!wave.exhausted()&&remaining>=cost) {
+            var hit=wave.step();
+            if(hit==null||!BulletdiveTerrain.canBreak(plan,hit.column().distanceSquared(),hit.layer(),hardness,6,false))continue;
+            if(hit.layer()==0 && hit.column().z()==0)width++;
+            if(hit.column().distanceSquared()==0)depth++;
+            remaining-=cost;removed++;wave.advance(hit);
+        }
+        return new StoneCrater(width,depth,removed);
+    }
+    @Test void greaterDropsNeverTradeStoneDepthForWidthOrViceVersa(){
+        for(float hardness:new float[]{.5F,1.5F,3F}){
+            StoneCrater last=new StoneCrater(0,0,0);
+            for(int h=7;h<=96;h++){
+                var now=crater(BulletdiveTerrain.plan(h),hardness);
+                assertTrue(now.width()>=last.width()&&now.depth()>=last.depth()&&now.removed()>=last.removed(),
+                        "regression at height "+h+" hardness "+hardness+" "+last+" to "+now);
+                last=now;
+            }
+            for(int h:new int[]{120,160,255,320,512,640,1024,2048}){
+                var plan=BulletdiveTerrain.plan(h);
+                var now=crater(plan,hardness);
+                assertEquals(plan.depth(),now.depth(),"centre ran out of energy at "+h);
+                assertEquals(2*plan.radius()-1,now.width(),"rim did not open at "+h);
+                assertTrue(now.removed()>last.removed() && now.depth()>last.depth() && now.width()>last.width());
+                last=now;
+            }
+        }
+        assertEquals(20,stone(BulletdiveTerrain.plan(640)).depth());
+        assertTrue(stone(BulletdiveTerrain.plan(330)).removed()>stone(BulletdiveTerrain.plan(320)).removed());
+    }
+    @Test void highStoneImpactsSpendEnergyAcrossBothAxesWithoutLosingTheirCentre() {
+        for(int h:new int[]{80,160,320,640,1024}) {
+            var narrow=BulletdiveTerrain.plan(h,1);
+            var broad=BulletdiveTerrain.plan(h);
+            assertEquals(narrow.radius(),broad.radius(),"combat reach must not change");
+            assertEquals(narrow.depth(),broad.depth());
+            assertEquals(BulletdiveTerrain.localStrength(narrow,9,2),BulletdiveTerrain.localStrength(broad,9,2));
+            var old=stone(narrow);var current=stone(broad);
+            assertTrue(current.width()>=old.width()*2.5,"narrow impact at "+h+" "+current);
+            assertTrue(current.depth()>=old.depth(),"lost centre depth at "+h+" "+current);
+            assertTrue(current.width()<2*broad.radius());
+            assertTrue(current.removed()<=broad.budget());
+        }
+        assertEquals(new StoneCrater(9,12,456),stone(BulletdiveTerrain.plan(320,1)));
+    }
+    @Test void serverSpreadOnlyRampsUpAfterShortDropsAndRespectsPhysicalLimits() {
+        assertEquals(BulletdiveTerrain.plan(12,1),BulletdiveTerrain.plan(12,4));
+        assertEquals(0,BulletdiveTerrain.plan(6,4).budget());
+        var low=BulletdiveTerrain.plan(32,1);var high=BulletdiveTerrain.plan(32,4);
+        assertTrue(high.energy()>low.energy()&&high.energy()<low.energy()*16);
+        assertEquals(8*(320-6),BulletdiveTerrain.plan(320,1).energy());
+        assertEquals(64,com.codex.blacklight.config.GameplayBalanceConfig.BULLETDIVE_DEBRIS_LIMIT.getDefault());
+        assertTrue(Double.isFinite(BulletdiveTerrain.plan(Double.MAX_VALUE,4).energy()));
+    }
+    @Test void spreadCannotCrossAGapOrPassThroughProtectedGround() {
+        var plan=BulletdiveTerrain.plan(640,4);
+        var wave=new BulletdiveTerrain.WaveCursor(plan,0,0,3,(x,z)->x==0&&z==0);
+        int visited=0;
+        while(!wave.exhausted()) {
+            var cell=wave.step();if(cell==null)continue;
+            var c=cell.column();
+            assertTrue(c.x()>=0&&c.x()<16&&c.z()>=0&&c.z()<16);
+            assertTrue(cell.layer()<3);
+            visited++;
+            if(c.x()==2){assertEquals(0,cell.layer());continue;}
+            wave.advance(cell);
+        }
+        assertTrue(visited>500);
+    }
     @Test void lootPressureStopsFurtherDestructionAcrossOwnersAndResumesAfterCleanup(){
         var load=new BulletdiveTerrain.LoadBudget(767,0,0);
         assertTrue(load.available());
@@ -40,6 +117,11 @@ class BulletdiveTerrainTest {
         assertTrue(veryHigh.radius()>higher.radius()&&veryHigh.depth()>higher.depth());
         assertTrue(veryHigh.energy()>higher.energy()&&veryHigh.budget()>higher.budget());
         assertEquals(1_000_000,veryHigh.height());
+        assertEquals(709,veryHigh.radius());
+        assertEquals(751,veryHigh.depth());
+        assertEquals(751,BulletdiveTerrain.columnDepth(veryHigh,0));
+        assertTrue(BulletdiveTerrain.columnDepth(veryHigh,708L*708)>0);
+        assertEquals(0,BulletdiveTerrain.columnDepth(veryHigh,709L*709));
         assertEquals((long)Math.floor(veryHigh.energy()),veryHigh.budget());
         assertEquals(0,BulletdiveTerrain.plan(6).budget());
         assertEquals(0,BulletdiveTerrain.plan(Double.NaN).budget());

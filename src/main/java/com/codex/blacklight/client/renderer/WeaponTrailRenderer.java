@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -124,7 +123,8 @@ public final class WeaponTrailRenderer {
         var mc=Minecraft.getInstance();if(mc.level==null){TRAILS.clear();FROZEN_AT.clear();return;}
         if(TRAILS.isEmpty()){FROZEN_AT.clear();return;}
         double now=(double)mc.level.getGameTime()+e.getPartialTick();
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();VertexConsumer out=null;
+        // Transparent ribbon edges must not write depth into the next arc.
+        var type=ImpactSprayMaterial.type();var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();VertexConsumer out=null;
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();
         try{
             TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
@@ -223,8 +223,8 @@ public final class WeaponTrailRenderer {
                 ribbon(out,stack,previous,sample,.58,1.0,1.6,210,0xf2dcd6);
             }
             case HAMMERFISTS -> {
-                ribbon(out,stack,previous,sample,.08,.75,4.2,175,0x2b211f);
-                ribbon(out,stack,previous,sample,.35,1.0,3.2,150,0x8f3a29);
+                ribbon(out,stack,previous,sample,.17,.71,3.6,128,0x2b211f);
+                ribbon(out,stack,previous,sample,.43,.94,2.8,112,0x8f3a29);
             }
             case WHIPFIST -> {
                 ribbon(out,stack,previous,sample,.10,.72,3.4,160,0x6b141a);

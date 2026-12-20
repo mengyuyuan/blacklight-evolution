@@ -1,0 +1,32 @@
+{
+  "name": "大型吸收与生化炸弹",
+  "category": "blacklight:powers",
+  "sortnum": 3,
+  "icon": "blacklight:tissue_fiber",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/giant.png"
+      ],
+      "border": true,
+      "text": "先削弱，抓稳再吸收。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)大型处决$()$(br2)先削弱大型目标。贴近抓取，确认抓稳后再按使用。锤拳、利爪与卷须的吸收姿态各有差异。$(br2)部分首领需要额外条件，检查当前任务和服务器规则。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/bomb.png"
+      ],
+      "border": true,
+      "text": "植入后投出，远离落点。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)生化炸弹$()$(br2)学会招式后抓住普通目标。点变形键植入，再按住攻击蓄力投掷。植入后有引爆时限，尽快投出。$(br2)近距离不要对着队友或基地练习。"
+    }
+  ]
+}

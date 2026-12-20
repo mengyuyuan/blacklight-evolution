@@ -32,14 +32,16 @@ public final class WingAnimationSnapshot {
             float forward=(float)com.codex.blacklight.forge.WingMath.clamp((-Math.sin(yaw)*v.x+Math.cos(yaw)*v.z)/.52,-1,1);
             float side=(float)com.codex.blacklight.forge.WingMath.clamp((Math.cos(yaw)*v.x+Math.sin(yaw)*v.z)/.52,-1,1);
             float vertical=(float)com.codex.blacklight.forge.WingMath.clamp(v.y/.52,-1,1);
-            float turn=-net.minecraft.util.Mth.wrapDegrees(p.getYRot()-p.yRotO)/6;
+            var maneuver=WingFlightVisuals.maneuver(p,1);
+            float turn=maneuver.turn();
             float age=(p.level().getGameTime()-f.started())/20F;
             float brake=f.phase()==WingFlightState.HOVER?1-SovereignFlightMotion.smooth(age/.65F):0;
             var dynamics=WingFlightVisuals.sample(p,1);
             brake=Math.max(brake,dynamics.brake());
             s.previous=s.current;
-            s.current=s.clock.update(p.tickCount/20.,deployment,air,speed,forward,side,vertical,turn,brake,dynamics.thrust());
+            s.current=s.clock.update(p.tickCount/20.,deployment,air,speed,forward,-side,vertical,turn,brake,dynamics.thrust());
             s.current=SovereignWingMotion.streamline(s.current,dynamics.streamline()*air*(1-dynamics.brake())*(1-dynamics.thrust()*.35F));
+            s.current=maneuver.wings(s.current,air,dynamics.brake(),dynamics.streamline());
             if(s.previous==null)s.previous=s.current;
             s.tick=p.tickCount;
         }

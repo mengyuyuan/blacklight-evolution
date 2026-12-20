@@ -62,10 +62,8 @@ public final class HelicopterPilotVisual {
             if(!(mc.level.getEntity(craftId) instanceof BlackwatchHelicopter craft))return;
             if(!requested&&ticks>65){requested=true;mc.gameMode.interact(mc.player,craft,net.minecraft.world.InteractionHand.MAIN_HAND);}
             var hijack=craft.pilot().hijack();frame="";
-            boolean mercer=hijack.active()&&hijack.ticks()>=35&&hijack.ticks()<48||manual>=27&&manual<38;
-            if(com.codex.blacklight.client.tuning.MercerAppearance.active(mc.player)!=mercer)com.codex.blacklight.client.tuning.MercerAppearance.toggle();
             if(hijack.active()){
-                int t=hijack.ticks();frame=t>=40&&t<48?"MERCER_PULL":t>=65?"ENTRY":t>=55?"EJECT":t>=31?"PULL":t>=12?"LATCH":"";
+                int t=hijack.ticks();frame=t>=40&&t<48?"PULL_LATE":t>=65?"ENTRY":t>=55?"EJECT":t>=31?"PULL":t>=12?"LATCH":"";
                 mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             }else if(craft.pilot().slot(mc.player.getUUID())==0&&mc.player.getVehicle()==craft){
                 manual++;mc.options.setCameraType(manual>=125&&manual<=148||manual>=250?CameraType.FIRST_PERSON:CameraType.THIRD_PERSON_BACK);
@@ -76,7 +74,7 @@ public final class HelicopterPilotVisual {
                 if(manual>=125&&manual<141){mc.options.keyAttack.setDown(true);mc.options.keyUse.setDown(true);}
                 if(manual>=160&&manual<236)mc.options.keySprint.setDown(true);
                 maximumHeight=Math.max(maximumHeight,craft.getY());maximumYaw=Math.max(maximumYaw,Math.abs(craft.getYRot()));
-                frame=manual>=32&&manual<38?"MERCER_SEATED":manual>=255?"COCKPIT_LANDED":manual>=240?"LANDED":manual>=175?"DESCENT":manual>=132?"COCKPIT_FIRE":manual>=105?"THIRD_PERSON":manual>=85?"TURN":manual>=60?"ASCENT":manual>=25?"SEATED":"";
+                frame=manual>=32&&manual<38?"SEATED_LATE":manual>=255?"COCKPIT_LANDED":manual>=240?"LANDED":manual>=175?"DESCENT":manual>=132?"COCKPIT_FIRE":manual>=105?"THIRD_PERSON":manual>=85?"TURN":manual>=60?"ASCENT":manual>=25?"SEATED":"";
                 if(manual>=270&&!verified){
                     verified=true;var playerId=mc.player.getUUID();server.execute(()->{try{
                         var c=(BlackwatchHelicopter)server.overworld().getEntity(craftId);var p=server.getPlayerList().getPlayer(playerId);
@@ -88,7 +86,7 @@ public final class HelicopterPilotVisual {
             }
             var row=new JsonObject();row.addProperty("tick",ticks);row.addProperty("manualTick",manual);row.addProperty("phase",craft.phase().name());row.addProperty("hijackTick",hijack.ticks());row.addProperty("y",craft.getY());row.addProperty("yaw",craft.getYRot());row.addProperty("rounds",craft.controlData().getInt("Rounds"));row.addProperty("rockets",craft.controlData().getInt("Rockets"));row.addProperty("seat",craft.pilot().slot(mc.player.getUUID()));frames.add(row);
             if(serverVerified){
-                if(maximumHeight<86||maximumYaw<20||!captured.containsAll(List.of("LATCH","PULL","MERCER_PULL","EJECT","ENTRY","SEATED","MERCER_SEATED","ASCENT","TURN","THIRD_PERSON","COCKPIT_FIRE","DESCENT","LANDED","COCKPIT_LANDED"))||!sounds.containsAll(List.of("vehicle.helicopter_door","vehicle.helicopter_rotor","vehicle.helicopter_turbine","vehicle.coaxial","vehicle.rocket")))throw new IllegalStateException("Missing native motion/render/audio evidence: "+captured+" / "+sounds+" / height="+maximumHeight+" yaw="+maximumYaw);
+                if(maximumHeight<86||maximumYaw<20||!captured.containsAll(List.of("LATCH","PULL","PULL_LATE","EJECT","ENTRY","SEATED","SEATED_LATE","ASCENT","TURN","THIRD_PERSON","COCKPIT_FIRE","DESCENT","LANDED","COCKPIT_LANDED"))||!sounds.containsAll(List.of("vehicle.helicopter_door","vehicle.helicopter_rotor","vehicle.helicopter_turbine","vehicle.coaxial","vehicle.rocket")))throw new IllegalStateException("Missing native motion/render/audio evidence: "+captured+" / "+sounds+" / height="+maximumHeight+" yaw="+maximumYaw);
                 Files.writeString(output.resolve("frames.json"),new GsonBuilder().setPrettyPrinting().create().toJson(frames));Files.writeString(output.resolve("sounds.json"),new Gson().toJson(sounds));
                 Files.writeString(output.resolve("status.txt"),"PASS: real player interaction, production keyboard packets, timed capture, finite fire and landing; visual review required");done=true;mc.stop();
             }
