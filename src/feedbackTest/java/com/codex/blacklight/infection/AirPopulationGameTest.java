@@ -74,31 +74,43 @@ public final class AirPopulationGameTest {
     @GameTest(template="wall_test",batch="air_population_outbreak",timeoutTicks=140)
     public static void flyersAreRealAirborneBirthsWithRegionalLimits(GameTestHelper h){
         var w=new World(h,2,295);
-        h.startSequence().thenWaitUntil(()->h.assertTrue(
-                w.level.isPositionEntityTicking(w.center) && w.level.isPositionEntityTicking(w.center.east(22))
-                        && w.level.isPositionEntityTicking(w.center.west(22)), "waiting for all three flight columns to tick"))
-                .thenExecute(()->{
-            try(w){
-                h.assertTrue(!AirPopulation.wantsFlyer(0,0) && AirPopulation.wantsFlyer(1,9)
-                        && !AirPopulation.wantsFlyer(1,10) && AirPopulation.wantsFlyer(2,19)
-                        && AirPopulation.wantsFlyer(3,29),"later infection stages admit more airborne births");
-                w.block(w.center.above(12),Blocks.STONE);
-                h.assertTrue(!AirPopulation.spawnFlyer(w.level,w.center),"an enclosed column cannot produce a flyer");
-                w.block(w.center.above(12),Blocks.AIR);
-                w.block(w.center.above(6),Blocks.OAK_LEAVES);
-                for(var pos:List.of(w.center,w.center.east(22))){
-                    if(!AirPopulation.spawnFlyer(w.level,pos))h.assertTrue(false,"scheduled flyer "+flightConditions(w,pos));
-                    var at=w.level.getEntitiesOfClass(EncounterMob.class,new AABB(pos).inflate(4,20,4),m->m.kind()==EncounterKind.FLYER);
-                    w.bodies.addAll(at);
-                }
-                var flyers=w.level.getEntitiesOfClass(EncounterMob.class,new AABB(w.center).inflate(28),m->m.kind()==EncounterKind.FLYER);
-                h.assertTrue(flyers.size()==2 && flyers.stream().allMatch(m->m.getY()>=w.center.getY()+5 && m.isNoGravity()
-                        && m.getPersistentData().getBoolean("blacklight:outbreak_spawn")),"both are live ambient flyers above ground");
-                h.assertTrue(flyers.stream().anyMatch(m->m.getBlockX()==w.center.getX() && m.getY()>w.center.getY()+6),"the woodland flyer clears the canopy");
-                h.assertTrue(!AirPopulation.spawnFlyer(w.level,w.center.west(22)),"the area's third flyer is refused");
+        // getChunk does not guarantee the entity manager has made every column tickable.
+        checkFlightColumns(h,w,120);
+    }
+
+    private static void checkFlightColumns(GameTestHelper h,World w,int remaining){
+        if(!w.level.isPositionEntityTicking(w.center)||!w.level.isPositionEntityTicking(w.center.east(22))
+                ||!w.level.isPositionEntityTicking(w.center.west(22))){
+            if(remaining<=0){
+                w.close();
+                h.assertTrue(false,"entity sections for the three flight columns never started ticking at "+w.center);
+                return;
             }
-            h.succeed();
-        });
+            for(int i=0;i<256&&w.level.getChunkSource().pollTask();i++){}
+            java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+            h.runAfterDelay(1,()->checkFlightColumns(h,w,remaining-1));
+            return;
+        }
+        try(w){
+            h.assertTrue(!AirPopulation.wantsFlyer(0,0) && AirPopulation.wantsFlyer(1,9)
+                    && !AirPopulation.wantsFlyer(1,10) && AirPopulation.wantsFlyer(2,19)
+                    && AirPopulation.wantsFlyer(3,29),"later infection stages admit more airborne births");
+            w.block(w.center.above(12),Blocks.STONE);
+            h.assertTrue(!AirPopulation.spawnFlyer(w.level,w.center),"an enclosed column cannot produce a flyer");
+            w.block(w.center.above(12),Blocks.AIR);
+            w.block(w.center.above(6),Blocks.OAK_LEAVES);
+            for(var pos:List.of(w.center,w.center.east(22))){
+                if(!AirPopulation.spawnFlyer(w.level,pos))h.assertTrue(false,"scheduled flyer "+flightConditions(w,pos));
+                var at=w.level.getEntitiesOfClass(EncounterMob.class,new AABB(pos).inflate(4,20,4),m->m.kind()==EncounterKind.FLYER);
+                w.bodies.addAll(at);
+            }
+            var flyers=w.level.getEntitiesOfClass(EncounterMob.class,new AABB(w.center).inflate(28),m->m.kind()==EncounterKind.FLYER);
+            h.assertTrue(flyers.size()==2 && flyers.stream().allMatch(m->m.getY()>=w.center.getY()+5 && m.isNoGravity()
+                    && m.getPersistentData().getBoolean("blacklight:outbreak_spawn")),"both are live ambient flyers above ground");
+            h.assertTrue(flyers.stream().anyMatch(m->m.getBlockX()==w.center.getX() && m.getY()>w.center.getY()+6),"the woodland flyer clears the canopy");
+            h.assertTrue(!AirPopulation.spawnFlyer(w.level,w.center.west(22)),"the area's third flyer is refused");
+        }
+        h.succeed();
     }
 
     private static String flightConditions(World w,BlockPos pos){

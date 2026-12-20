@@ -23,7 +23,7 @@ import net.neoforged.neoforge.gametest.*;
 
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class MechanicalTargetGameTest {
-    @GameTest(template="blackwatch_arena",timeoutTicks=300,batch="mechanical_target")
+    @GameTest(template="blackwatch_arena",timeoutTicks=1780,batch="mechanical_target")
     public static void realGunMeleeLocksAndBlackwatchImmunity(GameTestHelper h){
         var l=h.getLevel();var base=new BlockPos(52008,100,52008);var forced=new ArrayList<ChunkPos>();var actors=new ArrayList<Entity>();
         for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){var c=new ChunkPos((base.getX()>>4)+x,(base.getZ()>>4)+z);if(!l.getForcedChunks().contains(c.toLong())){forced.add(c);l.setChunkForced(c.x,c.z,true);}l.getChunk(c.x,c.z);}
@@ -33,7 +33,17 @@ public final class MechanicalTargetGameTest {
         var rifle=FirearmsRegistry.weapon(WeaponCatalog.RIFLE.id());var stack=rifle.getDefaultInstance();FirearmItem.store(stack,new AmmoState(30,0,0));p.setItemInHand(InteractionHand.MAIN_HAND,stack);
         var soldier=ModEntities.BLACKWATCH_SOLDIER.get().create(l);soldier.moveTo(p.getX()+8,100,p.getZ()+8,0,0);soldier.setNoAi(true);l.addFreshEntity(soldier);actors.add(soldier);
         var civilian=EntityType.ZOMBIE.create(l);civilian.setNoAi(true);civilian.moveTo(p.getX()-8,100,p.getZ()+8,0,0);l.addFreshEntity(civilian);actors.add(civilian);
-        h.startSequence().thenWaitUntil(()->h.assertTrue(l.isPositionEntityTicking(base),"mechanical arena actually ticks"))
+        BlacklightCommonInfected[] victim={null};
+        float[] startingHealth={0};
+        // The tank crosses a chunk boundary before the assisted throw and the
+        // soldier fires in a third column. A loaded section may not track actors.
+        h.startSequence().thenWaitUntil(()->{
+            boolean ready=l.isPositionEntityTicking(base)&&l.isPositionEntityTicking(base.offset(0,0,12))
+                    &&l.isPositionEntityTicking(base.offset(-8,0,8))&&l.isPositionEntityTicking(base.offset(8,0,8))
+                    &&l.isPositionEntityTicking(base.offset(8,0,18));
+            if(!ready)java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+            h.assertTrue(ready,"all mechanical arena actors are ticking");
+        })
         .thenExecute(()->{
             CombatTargeting.requestLock(p,tank.getId());h.assertTrue(CombatTargeting.lockedEntity(p)==tank,"ordinary gun user locks native tank");
             com.codex.blacklight.animation.PlayerActions.get().synchronizeMode(p,false);
@@ -42,6 +52,8 @@ public final class MechanicalTargetGameTest {
             var parked=tank.position();
             tank.setPos(p.getX(),p.getY(),p.getZ()+12);
             tank.setDeltaMovement(new Vec3(.35,0,0));
+            h.assertTrue(l.getEntity(tank.getId())==tank&&CombatTargeting.lockedEntity(p)==tank,
+                    "crossing an active section preserves the same hull lock");
             var thrown=BlockThrowAim.solve(p,p.getEyePosition(),civilian.getBoundingBox().getCenter(),true,2);
             h.assertTrue(thrown.target()==tank.getId()&&thrown.velocity().x>0,"a locked moving hull gets a leading throw even with a mob under the crosshair");
             tank.setPos(parked);tank.setDeltaMovement(Vec3.ZERO);
@@ -71,10 +83,16 @@ public final class MechanicalTargetGameTest {
             h.assertTrue(BlacklightInfectionSystem.infect(civilian,soldier),"civilian infection remains available");
             civilian.discard();h.assertTrue(com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtSpecial(p,tank,tank.health()+1)
                     &&tank.health()==0&&tank.isRemoved(),"enough lawful mechanical damage destroys tank once");
-            var common=ModEntities.COMMON_INFECTED.get().create(l);common.moveTo(soldier.getX(),100,soldier.getZ()+10,0,0);common.setNoAi(true);l.addFreshEntity(common);actors.add(common);
-            soldier.setNoAi(false);soldier.initializeNativeLoadout("blackwatch-immunity-qa");soldier.setTarget(common);soldier.getPersistentData().putInt("QACommon",common.getId());
+            var common=ModEntities.COMMON_INFECTED.get().create(l);common.moveTo(soldier.getX(),100,soldier.getZ()+10,0,0);common.setNoAi(true);common.setPersistenceRequired();l.addFreshEntity(common);actors.add(common);
+            victim[0]=common;startingHealth[0]=common.getHealth();
+            soldier.setNoAi(false);soldier.initializeNativeLoadout("blackwatch-immunity-qa");soldier.setTarget(common);
         }).thenIdle(160).thenExecute(()->{
-            var common=l.getEntity(soldier.getPersistentData().getInt("QACommon"));h.assertTrue(common==null||!common.isAlive(),"real Blackwatch AI kills nearby ordinary infected");
+            h.assertTrue(victim[0].getHealth()<startingHealth[0],"Blackwatch must damage the target in the first 160 ticks");
+        }).thenWaitUntil(()->{
+            // A soldier's rifle has a finite magazine and a 64-tick fire cycle.
+            // Track the actual victim through the kill. Unloading is not a kill.
+            h.assertTrue(victim[0].getHealth()<=0,"Blackwatch must finish the ordinary infected, hp="+victim[0].getHealth());
+        }).thenExecute(()->{
             h.assertTrue(soldier.isAlive()&&!BlacklightInfectionSystem.isInfected(soldier),"Blackwatch remains operational and immune during cleanup");
             for(var e:actors){if(e==p)l.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);else e.discard();}for(var c:forced)l.setChunkForced(c.x,c.z,false);
             System.out.println("MECHANICAL_TARGET_PASS real rifle + five weapon forms, wall, tank lock, infection immunity and real AI cleanup");h.succeed();

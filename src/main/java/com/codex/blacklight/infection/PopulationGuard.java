@@ -16,7 +16,8 @@ public final class PopulationGuard {
         return ambient&&!named&&!hasTarget&&!passenger&&nearestPlayerSq>(double)trimDistance*trimDistance;
     }
     static boolean occupant(Mob mob) {
-        return mob.isAlive() && !(mob instanceof com.codex.blacklight.entity.BlacklightHive);
+        return mob.isAlive() && !(mob instanceof com.codex.blacklight.entity.BlacklightHive)
+                && !com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(mob);
     }
     static boolean infected(Mob mob) {
         return occupant(mob) && BlacklightInfectionSystem.isInfected(mob);

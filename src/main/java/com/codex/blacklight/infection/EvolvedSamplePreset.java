@@ -9,13 +9,27 @@ public final class EvolvedSamplePreset {
     private static final TissueCore[] FILLERS={TissueCore.HEART,TissueCore.CARAPACE,TissueCore.JAW,TissueCore.GRASP,TissueCore.CREST,TissueCore.TENDON};
     public static com.codex.blacklight.entity.BlacklightInfectedHost matureHost(net.minecraft.server.level.ServerLevel level,
             EvolvedArchetype archetype) {
+        return sample(level, archetype, false);
+    }
+
+    /** The quarantine specimen starts a scripted molt immediately. It needs mature
+     * genes, not the unrelated full-grown body of a free-roaming chimera. */
+    public static com.codex.blacklight.entity.BlacklightInfectedHost quarantineEscapee(net.minecraft.server.level.ServerLevel level) {
+        return sample(level, EvolvedArchetype.PREDATOR, true);
+    }
+
+    private static com.codex.blacklight.entity.BlacklightInfectedHost sample(net.minecraft.server.level.ServerLevel level,
+            EvolvedArchetype archetype, boolean molting) {
         var host=com.codex.blacklight.registry.ModEntities.INFECTED_HOST.get().create(level);if(host==null)return null;
         host.inherit(net.minecraft.world.entity.EntityType.ZOMBIE.create(level));
         var genes=com.codex.blacklight.infection.EvolvedSamplePreset.organs(archetype);
         long seed=com.codex.blacklight.infection.TissueOrgans.seed(host.getUUID());
         var inventory=new com.codex.blacklight.infection.TissueInheritance(genes,6,2100,false,null,1,6).digest(1,true,seed,504000,com.codex.blacklight.infection.TissueInheritance.Rules.DEFAULT,com.codex.blacklight.infection.TissueCore.MUSCLE);
         var tag=new net.minecraft.nbt.CompoundTag();host.saveWithoutId(tag);tag.getCompound("BlacklightHost").putString("NativeCore",com.codex.blacklight.infection.TissueCore.MUSCLE.key());
-        tag.putLong("BlacklightTissueAge",504000);tag.put("BlacklightTissueInheritance",com.codex.blacklight.infection.TissueInheritanceCodec.write(inventory));tag.putInt("BlacklightTissueNutrition",100);host.load(tag);host.advanceTissue(0);
+        tag.putLong("BlacklightTissueAge",504000);tag.put("BlacklightTissueInheritance",com.codex.blacklight.infection.TissueInheritanceCodec.write(inventory));tag.putInt("BlacklightTissueNutrition",100);
+        if (molting) tag.putFloat("BlacklightTissueScale", EvolvedForm.scale(inventory));
+        host.load(tag);
+        if (!molting) host.advanceTissue(0);
         return host;
     }
 

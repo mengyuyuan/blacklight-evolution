@@ -46,7 +46,14 @@ public final class ColossusPhysics {
     }
 
     public static float weakPointMultiplier(HitZone zone, boolean staggered) {
+        if (zone == HitZone.NONE) return 1.0F;
         return (staggered || zone == HitZone.REACTOR_CORE) ? WEAKPOINT_MULTIPLIER : 1.0F;
+    }
+
+    /** Keep the finite damage contract even at the largest legal input. */
+    public static float scaleHit(float amount, float multiplier) {
+        if (!Float.isFinite(amount) || amount <= 0 || !Float.isFinite(multiplier) || multiplier <= 0) return 0;
+        return (float)Math.min(Float.MAX_VALUE, (double)amount * multiplier);
     }
 
     public static boolean isTrampleable(BlockState state) {

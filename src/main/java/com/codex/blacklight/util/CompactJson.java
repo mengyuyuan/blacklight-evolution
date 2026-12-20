@@ -186,31 +186,57 @@ public final class CompactJson {
             var residuals = new ByteArrayInputStream(packed, plane, (int) wordBytes);
             var predictor = new Predictor();
             var literal=new DataInputStream(new ByteArrayInputStream(packed,rawOffset,rawLength));long[] history=new long[16];
-            var out=new ByteArrayOutputStream(length);
+            // The exact size is authenticated below. Decode directly into the final buffer
+            // and avoid one stream call per punctuation byte and one array per literal.
+            byte[] result = new byte[length];
+            int at = 0;
             for (int i = 0; i < skeleton.length; i++) {
                 byte next = skeleton[i];
-                if(next!=0){if(out.size()==length)throw new IOException("Compact JSON overflow");out.write(next);continue;}
-                if(tagAt==tags.length)throw new IOException("Missing compact JSON tag");
-                int tag=tags[tagAt++]&255;byte[] value;
-                if(tag==0){
-                    int size=literal.readInt();if(size<1||size>length-out.size()||size>literal.available())throw new IOException("Invalid raw JSON number");
-                    value=literal.readNBytes(size);
-                    if (modern) predictor.remember(i > 0 && skeleton[i - 1] == '[' ? 0 : predictor.cursor, 0);
-                } else if (modern) {
-                    double number = predictor.decode(tag, i > 0 && skeleton[i - 1] == '[', residuals);
-                    if (!Double.isFinite(number)) throw new IOException("Non-finite compact JSON number");
-                    value = format(number, ((tag - 1) / 36) % 3).getBytes(StandardCharsets.US_ASCII);
-                }else{
-                    if(tag>3||valueAt==valueCount)throw new IOException("Invalid compact JSON number tag");
-                    long delta=0;for(int lane=0;lane<8;lane++)delta=(delta<<8)|(packed[plane+lane*valueCount+valueAt]&255L);
-                    int old=valueAt++&15;long bits=delta^history[old];history[old]=bits;double number=Double.longBitsToDouble(bits);
-                    if(!Double.isFinite(number))throw new IOException("Non-finite compact JSON number");
-                    value=format(number,tag-1).getBytes(StandardCharsets.US_ASCII);
+                if (next != 0) {
+                    if (at == length) throw new IOException("Compact JSON overflow");
+                    result[at++] = next;
+                    continue;
                 }
-                if(value.length>length-out.size())throw new IOException("Compact JSON overflow");out.write(value);
+                if (tagAt == tags.length) throw new IOException("Missing compact JSON tag");
+                int tag = tags[tagAt++] & 255;
+                boolean first = i > 0 && skeleton[i - 1] == '[';
+                if (tag == 0) {
+                    int size = literal.readInt();
+                    if (size < 1 || size > length - at || size > literal.available()) throw new IOException("Invalid raw JSON number");
+                    literal.readFully(result, at, size);
+                    at += size;
+                    if (modern) predictor.remember(first ? 0 : predictor.cursor, 0);
+                    continue;
+                }
+                double number;
+                int style;
+                if (modern) {
+                    number = predictor.decode(tag, first, residuals);
+                    style = ((tag - 1) / 36) % 3;
+                } else {
+                    if (tag > 3 || valueAt == valueCount) throw new IOException("Invalid compact JSON number tag");
+                    long delta = 0;
+                    for (int lane = 0; lane < 8; lane++) delta = (delta << 8) | (packed[plane + lane * valueCount + valueAt] & 255L);
+                    int old = valueAt++ & 15;
+                    long bits = delta ^ history[old];
+                    history[old] = bits;
+                    number = Double.longBitsToDouble(bits);
+                    style = tag - 1;
+                }
+                if (!Double.isFinite(number)) throw new IOException("Non-finite compact JSON number");
+                // Matrices are dominated by exact zeros and unit axes. Preserve the sign
+                // of floating zero and the original integer vs floating spelling.
+                String value;
+                if (number == 0) value = style == 2 ? "0" : Double.doubleToRawLongBits(number) < 0 ? "-0.0" : "0.0";
+                else if (number == 1) value = style == 2 ? "1" : "1.0";
+                else if (number == -1) value = style == 2 ? "-1" : "-1.0";
+                else value = format(number, style);
+                if (value.length() > length - at) throw new IOException("Compact JSON overflow");
+                for (int j = 0; j < value.length(); j++) result[at++] = (byte) value.charAt(j);
             }
-            if(tagAt!=tagCount||(modern ? residuals.available()!=0 : valueAt!=valueCount)||literal.available()!=0||out.size()!=length)throw new IOException("Truncated compact JSON");
-            byte[] result=out.toByteArray();if(!MessageDigest.isEqual(expected,sha(result)))throw new IOException("Compact JSON identity mismatch");
+            if (tagAt != tagCount || (modern ? residuals.available() != 0 : valueAt != valueCount)
+                    || literal.available() != 0 || at != length) throw new IOException("Truncated compact JSON");
+            if (!MessageDigest.isEqual(expected, sha(result))) throw new IOException("Compact JSON identity mismatch");
             return result;
         }
     }

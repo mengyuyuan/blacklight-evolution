@@ -220,23 +220,25 @@ public final class WorldOutbreakSystem {
     }
     /** All scheduled brood and ambient births share the actual loaded population. */
     public static boolean populationRoom(ServerLevel level,BlockPos pos){
-        return populationRoom(level,pos,true);
+        return populationAdmission(level,pos,true)==Admission.ACCEPTED;
     }
-    private static boolean populationRoom(ServerLevel level,BlockPos pos,boolean mobBirth){
+    enum Admission { ACCEPTED, DENIED, CAPACITY }
+
+    private static Admission populationAdmission(ServerLevel level,BlockPos pos,boolean mobBirth){
         double spawnMult=OutbreakData.spawnRateMultiplier(level);
-        if(mobBirth&&spawnMult<=0.0D)return false;
+        if(mobBirth&&spawnMult<=0.0D)return Admission.DENIED;
         double capScale=mobBirth?spawnMult:Math.max(1.0D,spawnMult);
         if(!active(level)||!InfectionEcologyConfig.naturalDimension(level)||!com.codex.blacklight.compat.NaturalInfectionProtection.allowed(level,pos)||level.getDifficulty()==Difficulty.PEACEFUL||sanctuary(level,pos)
-                ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))return false;
+                ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))return Admission.DENIED;
         var bw=births(level);
         if(mobBirth){
-            if(bw.births+pendingInfected(level)+bw.infections.size()>=OutbreakData.scaleCap(OutbreakConfig.BATCH.get(),capScale))return false;
+            if(bw.births+pendingInfected(level)+bw.infections.size()>=OutbreakData.scaleCap(OutbreakConfig.BATCH.get(),capScale))return Admission.CAPACITY;
         }else{
             int infCap=OutbreakData.scaleCap(OutbreakConfig.BATCH.get(),Math.max(1.0D,OutbreakData.infectionChanceMultiplier(level)));
-            if(bw.infBirths+bw.infections.size()>=infCap)return false;
+            if(bw.infBirths+bw.infections.size()>=infCap)return Admission.CAPACITY;
         }
-        if(mobBirth&&!PopulationGuard.allows(level,pos))return false;
-        if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return false;
+        if(mobBirth&&!PopulationGuard.allows(level,pos))return Admission.DENIED;
+        if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return Admission.DENIED;
         var census=com.codex.blacklight.world.LevelEntityCensus.get(level);
         int mobs=census.totalMobs,infected=census.infectedMobs;
         var area=new AABB(pos).inflate(96);int localPending=0;
@@ -245,14 +247,15 @@ public final class WorldOutbreakSystem {
         }
         infected+=pendingConversions(level,null);
         if(infected>=OutbreakData.scaleCap(InfectionEcologyConfig.dimensionCap(level),capScale)
-                ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(mobs,infected,CityConfig.MOB_LIMIT.get(),OutbreakData.scaleCap(OutbreakConfig.DIMENSION_CAP.get(),capScale),true)==0)return false;
+                ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(mobs,infected,CityConfig.MOB_LIMIT.get(),OutbreakData.scaleCap(OutbreakConfig.DIMENSION_CAP.get(),capScale),true)==0)return Admission.CAPACITY;
         int localMobs=0,localNative=0;
         for(var m:level.getEntitiesOfClass(Mob.class,area,PopulationGuard::occupant)){
             localMobs++;
             if(nativeMob(m))localNative++;
         }
         int reserved=pendingConversions(level,area);
-        return localPending+reserved+localNative<OutbreakData.scaleCap(InfectionEcologyConfig.regionalCap(level,localMobs+localPending,CityEcology.populationCap(level,pos)),capScale);
+        return localPending+reserved+localNative<OutbreakData.scaleCap(InfectionEcologyConfig.regionalCap(level,localMobs+localPending,CityEcology.populationCap(level,pos)),capScale)
+                ?Admission.ACCEPTED:Admission.CAPACITY;
     }
     /** Includes unpublished reservations held through real entity-join callbacks. */
     public static int cityPopulationSlots(ServerLevel level,boolean infectedBirth){
@@ -265,10 +268,10 @@ public final class WorldOutbreakSystem {
     }
     /** Infection is a population transition, so its slot is reserved before addEffect callbacks. */
     public static boolean infectScheduled(ServerLevel level,Mob mob,java.util.function.BooleanSupplier infection){
-        return infectScheduled(level, mob, false, infection);
+        return attemptInfection(level, mob, false, infection)==Admission.ACCEPTED;
     }
-    static boolean infectScheduled(ServerLevel level, Mob mob, boolean directContact, java.util.function.BooleanSupplier infection) {
-        if (!level.getServer().isSameThread() || births(level).infections.contains(mob)) return false;
+    static Admission attemptInfection(ServerLevel level, Mob mob, boolean directContact, java.util.function.BooleanSupplier infection) {
+        if (!level.getServer().isSameThread() || births(level).infections.contains(mob)) return Admission.DENIED;
         if (directContact) {
             // Only guaranteed parasite melee reaches this branch. Keep all location,
             // protection and world opt-outs, including explicitly disabled populations.
@@ -276,14 +279,17 @@ public final class WorldOutbreakSystem {
                     || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                     || sanctuary(level,mob.blockPosition()) || InfectionEcologyConfig.dimensionCap(level) <= 0
                     || CityEcology.populationCap(level,mob.blockPosition()) <= 0
-                    || (CityTravel.isCity(level.dimension()) && (!CityConfig.SPAWNS.get() || !CityData.get(level).population))) return false;
-        } else if (!populationRoom(level,mob.blockPosition(),false)) return false;
+                    || (CityTravel.isCity(level.dimension()) && (!CityConfig.SPAWNS.get() || !CityData.get(level).population))) return Admission.DENIED;
+        } else {
+            var room=populationAdmission(level,mob.blockPosition(),false);
+            if(room!=Admission.ACCEPTED)return room;
+        }
         var window = births(level);
         window.infections.add(mob);
         boolean accepted = false;
         try {
             accepted = infection.getAsBoolean();
-            return accepted;
+            return accepted?Admission.ACCEPTED:Admission.DENIED;
         } finally {
             window.infections.remove(mob);
             if (accepted && !directContact) births(level).infBirths++;

@@ -64,8 +64,13 @@ public final class InfectionProtectionGameTest {
 
     @GameTest(template="wall_test",timeoutTicks=100,batch="infection_plan_load")
     public static void oversizedSavedPathIsRejectedBeforeTick(GameTestHelper h) {
-        var stem=new BuildingBiomassField.Stem(java.util.List.of(new BuildingBiomassField.Point(-200,0,0),
-            new BuildingBiomassField.Point(200,0,0)),4,4,0,100,-1);
+        var axis=java.util.List.of(new BuildingBiomassField.Point(-200,0,0),new BuildingBiomassField.Point(200,0,0));
+        // The old radius-four fixture covers 28,412 cells. At radius five the
+        // same 400-block span covers 41,952, above the 32,768-cell budget.
+        var legal=new BuildingBiomassField.Stem(axis,4,4,0,100,-1);
+        var within=new BuildingBiomassPlan(java.util.List.of(legal),java.util.List.of(BlockPos.ZERO));
+        h.assertTrue(BuildingBiomassPlan.load(within.save())!=null,"a long path inside the cell budget must round-trip");
+        var stem=new BuildingBiomassField.Stem(axis,5,5,0,100,-1);
         var excessive=new BuildingBiomassPlan(java.util.List.of(stem),java.util.List.of(BlockPos.ZERO));
         h.assertTrue(BuildingBiomassPlan.load(excessive.save())==null,"saved paths must satisfy the cell budget before entering the colony tick loop");
         var ordinary=new BuildingBiomassPlan(java.util.List.of(new BuildingBiomassField.Stem(java.util.List.of(

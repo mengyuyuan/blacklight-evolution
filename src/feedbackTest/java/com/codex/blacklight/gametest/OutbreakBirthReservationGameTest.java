@@ -47,7 +47,10 @@ public final class OutbreakBirthReservationGameTest {
         void leaveOneDimensionSlot(){
             int existing=0;
             for(var entity:level.getAllEntities())
-                if(entity instanceof Mob mob&&mob.isAlive()&&BlacklightInfectionSystem.isInfected(mob))existing++;
+                // Hives have their own population. Including one here makes a
+                // supposed last-slot test leave two slots in a populated world.
+                if(entity instanceof Mob mob&&mob.isAlive()&&!(mob instanceof com.codex.blacklight.entity.BlacklightHive)
+                        &&BlacklightInfectionSystem.isInfected(mob))existing++;
             OutbreakConfig.DIMENSION_CAP.set(existing+1);
         }
         Mob spawn(BlockPos pos){var m=WorldOutbreakSystem.spawnAt(level,pos,OutbreakRules.Tier.FRESH);if(m!=null){ownedMobs.add(m);m.setNoAi(true);}return m;}

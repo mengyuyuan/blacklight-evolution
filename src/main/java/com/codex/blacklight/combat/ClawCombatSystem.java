@@ -78,7 +78,12 @@ public final class ClawCombatSystem {
         if (request == ClawActionPayload.Action.GRAB) {
             long now = player.level().getGameTime();
             Long last = GRAB_REQUEST_AT.get(player);
-            if (last != null && now >= last && now - last < 4) return;
+            // An immediate second press can cancel an acquisition. Once the body
+            // is held, keep the original debounce for grab/throw input overlap.
+            if (last != null && now >= last && now - last < 4) {
+                ConsumeSystem.cancelPendingCapture(player);
+                return;
+            }
             GRAB_REQUEST_AT.put(player, now);
             ConsumeSystem.request(player);
             return;

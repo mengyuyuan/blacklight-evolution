@@ -155,7 +155,7 @@ public final class InfectionCombatVisuals {
         // with fewer subdivisions only on distant sub-pixel filaments.
         if(segments>=24&&width>0&&width<=.03&&BattleFrames.groupView()
                 &&CrowdDetail.distant(out,pose.last().pose())){
-            float depth=-pose.last().pose().m32();
+            float depth=CrowdDetail.eyeDepth(pose.last().pose());
             float pixels=com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11()
                     *net.minecraft.client.Minecraft.getInstance().getWindow().getHeight()/(2F*depth);
             if(width*pixels<.75&&radius*pixels<24)segments=16;

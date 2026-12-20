@@ -14,7 +14,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "$(l)Backspines$()$(br2)Attack for light fire, use for heavy fire. Aim both shots at the same spot. Grab recalls quills while backspines are equipped. Monitor biomass."
+      "text": "$(l)Backspines$()$(br2)Attack for light shots, use for heavy fire. Aim both at the same spot and watch your biomass.$(br2)Tap grab to recall quills. If harvest is blocked, wait 5 seconds and try again manually."
     },
     {
       "type": "patchouli:text",

@@ -53,7 +53,7 @@ public class PlayerEffectGameTest {
             level.setBlockAndUpdate(tile.above(2),Blocks.AIR.defaultBlockState());
             level.setBlockAndUpdate(tile.above(3),Blocks.STONE.defaultBlockState());
         }
-        ClawCombatSystem.eruptGroundSpike(p);
+        ClawCombatSystem.eruptGroundSpike(p,0F);
         var all=level.getEntitiesOfClass(GroundSpikeEntity.class,new AABB(target).inflate(8));
         h.assertTrue(all.size()==6,"small master should emit six source shards, got "+all.size());
         for(var shard:all) {
@@ -96,12 +96,13 @@ public class PlayerEffectGameTest {
         var upstairs=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());
         upstairs.setNoAi(true);upstairs.setPos(spot.add(0,4,0));h.getLevel().addFreshEntity(upstairs);
         mob.setDeltaMovement(.23,0,0);
-        ClawCombatSystem.eruptGroundSpike(p);
+        ClawCombatSystem.eruptGroundSpike(p,0F);
         h.assertTrue(upstairs.isAlive()&&upstairs.getHealth()==upstairs.getMaxHealth()&&!GroundSpikePin.held(upstairs),
                 "blocked upper storey was hit by a lower shaft");
         upstairs.discard();
         var shard=h.getLevel().getEntitiesOfClass(GroundSpikeEntity.class,new AABB(tile).inflate(4)).stream()
-                .filter(v->v.position().distanceToSqr(spot)<.001).findFirst().orElseThrow();
+                .filter(v->v.position().distanceToSqr(spot)<.001).findFirst().orElse(null);
+        if(shard==null){h.fail("expected ground spike missing at "+spot);return;}
         Vec3 base=shard.position();
         h.assertTrue(GroundSpikePin.held(mob)&&mob.getHealth()<200,"surviving target caught at actual shaft");
         h.runAfterDelay(7,()->{

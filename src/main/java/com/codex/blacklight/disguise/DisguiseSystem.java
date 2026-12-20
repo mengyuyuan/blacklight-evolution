@@ -353,6 +353,9 @@ public final class DisguiseSystem {
         if(newlyExposed&&disguised)message(p,"disguise_exposed");
     }
     private static boolean recognizer(Mob mob){
+        // A server morph body stands at its owner's eyes. It can render a guard
+        // or monster but is never an independent witness, pursuer or victim.
+        if (MorphBodyManager.isAnyMorphProxy(mob)) return false;
         return mob instanceof com.codex.blacklight.entity.MilitarySoldier || mob instanceof Monster&&BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("minecraft");
     }
     private static boolean sees(Mob mob,ServerPlayer p){

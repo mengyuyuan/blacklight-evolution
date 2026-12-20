@@ -68,7 +68,7 @@ public final class GunplayVisuals {
         if(ACTIVE.isEmpty())return;
         var pose=e.getPoseStack();var camera=e.getCamera().getPosition();var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(type);
         pose.pushPose();
-        try{
+        try(var effects=ShaderQuads.beginSpray(out)){
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=new Vec3(p.x(),p.y(),p.z()),end=new Vec3(p.endX(),p.endY(),p.endZ());
                 if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(camera,start,end,112):start.distanceToSqr(camera)>96*96)continue;
@@ -109,8 +109,7 @@ public final class GunplayVisuals {
                     if(p.impact()>0&&age<10)impact(pose,out,end,p,age);
                 }
             }
-            buffers.endBatch(type);
-        }finally{pose.popPose();}
+        }finally{pose.popPose();buffers.endBatch(type);}
     }
     private static void casing(PoseStack pose,VertexConsumer out,Vec3 start,Vec3 axis,long seed,double age){
         var right=axis.cross(new Vec3(0,1,0)).normalize();double t=age/20;

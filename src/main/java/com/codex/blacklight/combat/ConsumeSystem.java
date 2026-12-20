@@ -35,7 +35,7 @@ public final class ConsumeSystem {
     public static final float HEALTH_LIMIT = .15F;
     public static final float DIRECT_GRAB_MAX_HEALTH = 50F;
     public static boolean smallHealthTarget(net.minecraft.world.entity.LivingEntity target) {
-        return com.codex.blacklight.power.CombatScale.originalMaximum(target)<=DIRECT_GRAB_MAX_HEALTH;
+        return com.codex.blacklight.power.CombatScale.originalMaximum(target)<DIRECT_GRAB_MAX_HEALTH;
     }
 
     private static final Map<ServerPlayer, Session> ACTIVE = new HashMap<>();
@@ -193,7 +193,7 @@ public final class ConsumeSystem {
     private static boolean canGrabAtFullHealth(LivingEntity target) {
         if(target instanceof com.codex.blacklight.entity.MilitarySoldier
                 &&!com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(target))return true;
-        return com.codex.blacklight.power.CombatScale.originalMaximum(target)<DIRECT_GRAB_MAX_HEALTH
+        return smallHealthTarget(target)
                 &&!(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.isEvolved());
     }
     private static boolean smallDirectScene(Session s) {
@@ -1423,10 +1423,14 @@ public final class ConsumeSystem {
                 target instanceof ServerPlayer victimPlayer
                         ? com.codex.blacklight.power.PlayerAssimilationSurgeSystem.preDeductVictimEp(player, victimPlayer)
                         : null;
-        if(!defeatForConsume(player,target)){
-            if (target instanceof ServerPlayer victimPlayer && pendingPvp != null && pendingPvp.victimLostEp() > 0) {
-                com.codex.blacklight.power.PlayerAssimilationSurgeSystem.refundVictimEp(victimPlayer, pendingPvp.victimLostEp());
-            }
+        boolean defeated=false;
+        try{
+            defeated=defeatForConsume(player,target);
+        }finally{
+            if (!defeated && target instanceof ServerPlayer victimPlayer)
+                com.codex.blacklight.power.PlayerAssimilationSurgeSystem.cancelPlayerConsume(player, victimPlayer, pendingPvp);
+        }
+        if(!defeated){
             if(paired)clearRecovery(player);
             message(player,"consume_cancelled");return;
         }
@@ -1442,8 +1446,9 @@ public final class ConsumeSystem {
                 com.codex.blacklight.disguise.DisguiseSystem.activateCapturedPlayerDisguise(player, identity, com.codex.blacklight.config.MultiplayerConfig.pvpConsumeAutoDisguise());
             }
             ConsumeSounds.phase(player, session.sound("finish"), player.position().add(0, 1, 0), .96F, 1F);
-            FieldNotes.record(player, Component.translatable("message.blacklight.pvp_consume_complete",
-                    outcome.stolenEp(), outcome.biomass(), outcome.durationTicks() / 20));
+            FieldNotes.record(player, Component.translatable(outcome.sameTargetCooldown()
+                            ? "message.blacklight.pvp_consume_cooldown" : "message.blacklight.pvp_consume_complete",
+                    outcome.stolenEp(), outcome.victimLostEp(), outcome.grantedEp(), outcome.biomass(), outcome.durationTicks() / 20));
             FieldNotes.record(victimPlayer, Component.translatable("message.blacklight.pvp_consume_victim",
                     player.getDisplayName(), outcome.victimLostEp()));
             return;
@@ -1568,6 +1573,10 @@ public final class ConsumeSystem {
         message(player, "consume_cancelled");
     }
     /** Escape a pending grapple without interrupting a committed consume scene. */
+    static void cancelPendingCapture(ServerPlayer player){
+        var session=ACTIVE.get(player);
+        if(session!=null&&ConsumeVisual.acquiring(session.stage))cancel(player);
+    }
     public static boolean releaseUncommitted(ServerPlayer player,boolean onlyMounted){
         var session=ACTIVE.get(player);
         if(session==null||session.committed()||onlyMounted&&!session.large)return false;

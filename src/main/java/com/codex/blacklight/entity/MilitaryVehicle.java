@@ -237,14 +237,14 @@ public final class MilitaryVehicle extends Entity {
                 if (!assigned) passenger.stopRiding();
             }
             if (leaseRevision != seats.revision()) {
-                authority().revokeAll(); leases.clear(); previousActions.keySet().retainAll(actual); leaseRevision = seats.revision();
+                authority().revokeAll(); leases.clear(); pendingSeatSwitch.clear(); previousActions.keySet().retainAll(actual); leaseRevision = seats.revision();
             }
             Set<UUID> operational = new HashSet<>();
             for (Entity passenger : getPassengers()) if (passenger instanceof ServerPlayer player && crewOperational(player)) {
                 operational.add(player.getUUID());
                 if (!leases.containsKey(player.getUUID())) { UUID token = authority().grant(session(player)); if (token != null) leases.put(player.getUUID(), token); }
             }
-            for (UUID id : List.copyOf(leases.keySet())) if (!operational.contains(id)) { authority().revoke(id); leases.remove(id); previousActions.remove(id); }
+            for (UUID id : List.copyOf(leases.keySet())) if (!operational.contains(id)) { authority().revoke(id); leases.remove(id); previousActions.remove(id); pendingSeatSwitch.remove(id); }
         } finally { reconciling = false; }
     }
     /** Inputs contain no client position, player identity, ammunition or damage. aimYaw is native MC yaw. */
@@ -272,11 +272,23 @@ public final class MilitaryVehicle extends Entity {
         reconcileCrew(); positionRider(player); syncVehicleState(); return true;
     }
     private final Map<UUID, Long> lastSeatSwitch = new HashMap<>();
+    private static final int SEAT_INTERVAL = 4;
+    // At most one new press per occupant during cooldown. Seat revisions invalidate
+    // it along with the old lease, including changes made by another passenger.
+    private final Set<UUID> pendingSeatSwitch = new LinkedHashSet<>();
     public boolean requestNextSeat(ServerPlayer player) {
-        if (player == null || player.getVehicle() != this) return false;
+        if (level().isClientSide || destroyed || controlLocked() || player == null || player.level() != level()
+                || player.getVehicle() != this || !crewOperational(player)) return false;
+        reconcileCrew();
+        UUID id = player.getUUID();
+        if (seatOf(id) == null) return false;
         long now = level().getGameTime();
-        Long last = lastSeatSwitch.get(player.getUUID());
-        if (last != null && now - last < 4) return false;
+        Long last = lastSeatSwitch.get(id);
+        if (last != null && now >= last && now - last < SEAT_INTERVAL) {
+            pendingSeatSwitch.add(id);
+            return true;
+        }
+        pendingSeatSwitch.remove(id);
         String current = seatOf(player.getUUID()); int index = -1;
         for (int i = 0; i < definition.seats().size(); i++) if (definition.seats().get(i).id().equals(current)) index = i;
         for (int n = 1; n <= definition.seats().size(); n++) if (switchSeat(player, definition.seats().get((index+n) % definition.seats().size()).id())) {
@@ -285,6 +297,19 @@ public final class MilitaryVehicle extends Entity {
         }
         return false;
     }
+    private void tickSeatSwitches() {
+        if (pendingSeatSwitch.isEmpty()) return;
+        long now = level().getGameTime();
+        for (Entity passenger : getPassengers()) {
+            UUID id = passenger.getUUID();
+            if (!pendingSeatSwitch.contains(id)) continue;
+            long elapsed = now - lastSeatSwitch.getOrDefault(id, now);
+            if (elapsed >= 0 && elapsed < SEAT_INTERVAL) continue;
+            pendingSeatSwitch.remove(id);
+            if (elapsed >= SEAT_INTERVAL && elapsed <= SEAT_INTERVAL + 1
+                    && passenger instanceof ServerPlayer player) requestNextSeat(player);
+        }
+    }
     @Override protected boolean canAddPassenger(Entity passenger) { return !destroyed && !controlLocked() && getPassengers().size() < definition.seats().size() && passenger instanceof LivingEntity; }
     @Override protected void addPassenger(Entity passenger) {
         super.addPassenger(passenger);
@@ -292,7 +317,7 @@ public final class MilitaryVehicle extends Entity {
     }
     @Override protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
-        if (!level().isClientSide) { seats.remove(passenger.getUUID()); leases.remove(passenger.getUUID()); previousActions.remove(passenger.getUUID()); authority().revoke(passenger.getUUID()); reconcileCrew(); syncVehicleState(); }
+        if (!level().isClientSide) { seats.remove(passenger.getUUID()); leases.remove(passenger.getUUID()); previousActions.remove(passenger.getUUID()); pendingSeatSwitch.remove(passenger.getUUID()); lastSeatSwitch.remove(passenger.getUUID()); authority().revoke(passenger.getUUID()); reconcileCrew(); syncVehicleState(); }
     }
     @Override protected void positionRider(Entity passenger, Entity.MoveFunction callback) {
         String id = seatOf(passenger.getUUID());
@@ -337,7 +362,8 @@ public final class MilitaryVehicle extends Entity {
         }
         if (mechanicalHealth <= 0) { destroyOnce(); return; }
         reconcileCrew();
-        if(controlLocked()){driveSpeed=0;driveTurnRate=0;setDeltaMovement(Vec3.ZERO);syncVehicleState();return;}
+        if(controlLocked()){pendingSeatSwitch.clear();driveSpeed=0;driveTurnRate=0;setDeltaMovement(Vec3.ZERO);syncVehicleState();return;}
+        tickSeatSwitches();
         Entity driver = occupant(VehicleDefinition.Job.DRIVER);
         com.codex.blacklight.world.FutianDispatch.drive(this,driver);
         if (driver instanceof ServerPlayer player && crewOperational(player)) {
@@ -491,7 +517,7 @@ public final class MilitaryVehicle extends Entity {
         if(!currentDestruction(epoch))return;
         if(level() instanceof net.minecraft.server.level.ServerLevel server)VehicleGarageService.onDestroyed(server,this);
         if(!currentDestruction(epoch))return;
-        if (authority != null) authority.revokeAll(); leases.clear(); previousActions.clear();
+        if (authority != null) authority.revokeAll(); leases.clear(); previousActions.clear(); pendingSeatSwitch.clear(); lastSeatSwitch.clear();
         var passengers=List.copyOf(getPassengers());
         for(int i=passengers.size()-1;i>=0;i--){
             passengers.get(i).stopRiding();
@@ -596,7 +622,7 @@ public final class MilitaryVehicle extends Entity {
         selectedPrimary=tag.getString("VehicleSelectedPrimary");if(!definition.weapons().containsKey(selectedPrimary)||selectedPrimary.equals(secondaryWeapon()))selectedPrimary=defaultPrimary();
         nativeOrigin=tag.getString("VehicleNativeOrigin");nativeDimension=tag.getString("VehicleNativeDimension");currentHome=tag.getString("VehicleCurrentHome");
         if(nativeOrigin.length()>256||nativeDimension.length()>256){nativeOrigin="";nativeDimension="";}if(currentHome.length()>256)currentHome="";
-        seats=new VehicleSeats(definition);authority=null;leases.clear();previousActions.clear();restoredSeatHints.clear();leaseRevision=-1;
+        seats=new VehicleSeats(definition);authority=null;leases.clear();previousActions.clear();pendingSeatSwitch.clear();lastSeatSwitch.clear();restoredSeatHints.clear();leaseRevision=-1;
         var hints=tag.getCompound("VehicleSeatHints");for(var seat:definition.seats())if(hints.hasUUID(seat.id()))restoredSeatHints.put(hints.getUUID(seat.id()),seat.id());
         playerOwner=tag.hasUUID("VehiclePlayerOwner")?tag.getUUID("VehiclePlayerOwner"):null;
         destroyed=valid&&tag.getBoolean("VehicleDestructionCommitted");

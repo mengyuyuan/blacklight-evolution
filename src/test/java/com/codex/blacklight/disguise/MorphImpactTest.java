@@ -10,6 +10,53 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MorphImpactTest {
+    @Test void leapBridgesTheObservedLaunchArcBeforeWristContact() {
+        var clock = new MorphImpact.Timeline(MorphImpact.Move.LEAP, 10);
+        for (int i=1; i<=8; i++) {
+            assertTrue(clock.advance(10+i));
+            assertFalse(clock.lunging());
+        }
+        Vec3 pos = Vec3.ZERO;
+        Vec3 look = new Vec3(0,0,1);
+        double[] z = {1.45,2.242,2.962,3.618,4.214,4.757,5.208,5.592,5.956,6.188,6.356,6.495,6.57,6.611};
+        double[] y = {.28,.476,.59,.623,.577,.453,.254,0,0,0,0,0,0,0};
+        int[] contacted = new int[12];
+        for (int i=0; i<z.length; i++) {
+            assertTrue(clock.advance(19+i));
+            assertTrue(clock.lunging());
+            var next = new Vec3(0,y[i],z[i]);
+            var sweep = MorphImpact.Pounce.between(pos,next,look);
+            assertNotNull(sweep);
+            for(int j=0; j<contacted.length; j++) {
+                double distance=1+.5*j;
+                var target = new AABB(-.45,0,distance-.45,.45,1.4,distance+.45);
+                if(sweep.contact(target)!=null && clock.ownsContact(new UUID(1,j)))contacted[j]++;
+            }
+            pos=next;
+        }
+        assertTrue(clock.advance(33));
+        assertFalse(clock.lunging());
+        assertTrue(clock.wrist());
+        for(int j=0; j<contacted.length; j++) {
+            assertEquals(1,contacted[j]);
+            assertFalse(clock.ownsContact(new UUID(1,j)));
+        }
+    }
+
+    @Test void pounceDoesNotInventTravelOrHitBehindAboveOrToTheSide() {
+        var look = new Vec3(0,0,1);
+        assertNull(MorphImpact.Pounce.between(Vec3.ZERO,Vec3.ZERO,look));
+        assertNull(MorphImpact.Pounce.between(Vec3.ZERO,look.scale(-1),look));
+        assertNull(MorphImpact.Pounce.between(Vec3.ZERO,look.scale(4),look));
+        var sweep=MorphImpact.Pounce.between(Vec3.ZERO,look,look);
+        assertNull(sweep.contact(new AABB(-1,0,-1.4,1,2,-.2)));
+        assertNull(sweep.contact(new AABB(-.4,2,1,.4,3,2)));
+        assertNull(sweep.contact(new AABB(.8,0,1,1.5,2,2)));
+        assertNotNull(sweep.contact(new AABB(-.3,.85,1,.3,2.0,2)));
+        var turned=MorphImpact.Pounce.between(Vec3.ZERO,new Vec3(-1,0,0),new Vec3(-1,0,0));
+        assertNotNull(turned.contact(new AABB(-1.5,0,-.25,-1,1,.25)));
+    }
+
     @Test void leapUsesTheMovingWristAndDoesNotHitBehindTheLaunchPoint() {
         var t = new MorphImpact.Timeline(MorphImpact.Move.LEAP, 700);
         var move = CreatureAttack.LEAP;

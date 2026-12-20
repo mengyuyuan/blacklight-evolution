@@ -27,7 +27,8 @@ final class TissueBoxMesh {
         uv[512]=uv[513]=.016F;
         return uv;
     }
-    private final Matrix4f model=new Matrix4f();
+    private final Matrix3f basis=new Matrix3f();
+    private final Vector3f center=new Vector3f();
     private final Matrix3f axes=new Matrix3f();
     private final Quaternionf rotation=new Quaternionf();
     private final Vector3f normal=new Vector3f();
@@ -54,17 +55,24 @@ final class TissueBoxMesh {
     void draw(PoseStack.Pose parent,VertexConsumer out,int overlay,int light,int alpha,
               float x,float y,float z,float dx,float dy,float dz,float pitch,float yaw,float roll,int rgb){
         if(trimShadow&&tiny(sizeBound(parent.pose()),dx,dy,dz))return;
-        model.set(parent.pose()).translate(x,y,z);
+        parent.pose().transformPosition(x,y,z,center);
+        basis.set(parent.pose());
         boolean rotated=pitch!=0||yaw!=0||roll!=0;
         if(rotated){
             rotation.rotationYXZ(yaw,pitch,roll);
-            model.rotate(rotation);
             axes.rotation(rotation);
+            basis.mul(axes);
         }
+        // The eight positions share one center and three half-edges. Reusing those
+        // products avoids applying the same rigid transform to eight sign variants.
         float rx=.5F*dx,ry=.5F*dy,rz=.5F*dz;
-        for(int i=0;i<8;i++){
-            model.transformPosition((i&1)!=0?rx:-rx,(i&2)!=0?ry:-ry,(i&4)!=0?rz:-rz,corners[i]);
-        }
+        float xx=basis.m00()*rx,xy=basis.m01()*rx,xz=basis.m02()*rx;
+        float yx=basis.m10()*ry,yy=basis.m11()*ry,yz=basis.m12()*ry;
+        float zx=basis.m20()*rz,zy=basis.m21()*rz,zz=basis.m22()*rz;
+        edge(0,center.x-zx-yx,center.y-zy-yy,center.z-zz-yz,xx,xy,xz);
+        edge(2,center.x-zx+yx,center.y-zy+yy,center.z-zz+yz,xx,xy,xz);
+        edge(4,center.x+zx-yx,center.y+zy-yy,center.z+zz-yz,xx,xy,xz);
+        edge(6,center.x+zx+yx,center.y+zy+yy,center.z+zz+yz,xx,xy,xz);
         int rgba=alpha<<24|rgb;
         boolean eye=rgb==0xff3528||rgb==0x75fff3;
         int lit=eye?LightTexture.FULL_BRIGHT:light;
@@ -95,14 +103,25 @@ final class TissueBoxMesh {
             int vi=eye?512:row+(h-1)*16+((offset+face*3)&7)*2;
             int ux=face<2?4:1,vyMask=face==2||face==3?4:2;
             float uMin=UV[ui],uMax=UV[ui+1],vMin=UV[vi],vMax=UV[vi+1];
-            int packed=stream!=null?CrowdStream.packNormal(normal.x,normal.y,normal.z):0;
+            if(stream!=null){
+                int[] indices=FACES[face];
+                // Model Y/Z grows toward vMin. Preserve the original winding and atlas orientation.
+                boolean uFirst=(indices[1]&ux)!=0;
+                stream.quad(corners[indices[0]],corners[indices[1]],corners[indices[2]],corners[indices[3]],
+                        tint,overlay,lit,CrowdStream.packNormal(normal.x,normal.y,normal.z),
+                        uMin,vMax,uFirst?uMax:uMin,uFirst?vMax:vMin,uMax,vMin,uFirst?uMin:uMax,uFirst?vMin:vMax);
+                continue;
+            }
             for(int i:FACES[face]){
                 var p=corners[i];
                 float u=(i&ux)!=0?uMax:uMin,v=(i&vyMask)!=0?vMin:vMax;
-                if(stream!=null)stream.packed(p.x,p.y,p.z,tint,u,v,overlay,lit,packed);
-                else out.addVertex(p.x,p.y,p.z,rgba,u,v,overlay,lit,normal.x,normal.y,normal.z);
+                out.addVertex(p.x,p.y,p.z,rgba,u,v,overlay,lit,normal.x,normal.y,normal.z);
             }
         }
+    }
+    private void edge(int i,float x,float y,float z,float dx,float dy,float dz){
+        corners[i].set(x-dx,y-dy,z-dz);
+        corners[i+1].set(x+dx,y+dy,z+dz);
     }
     private static int texels(float n){return Math.min(16,Math.max(1,(int)(n*2.42F+.5F)));}
 }

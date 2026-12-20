@@ -154,6 +154,8 @@ public final class P1MilitaryGameTest {
     @GameTest(template="blackwatch_arena",batch="p1Saw",timeoutTicks=120)
     public static void actualMachineGunUsesItsOwnCadenceInsteadOfThreeFixedShots(GameTestHelper h){
         arena(h);var actor=soldier(h,WeaponCatalog.MACHINE_GUN);var target=victim(h,12.5);actor.setTarget(target);
+        // The uninterrupted SAW lease is independent of the 77-tick radio action.
+        actor.getPersistentData().putLong("RadioReady",h.getLevel().getGameTime()+150);
         List<Long> shots=new ArrayList<>();int[] previous={60};
         h.onEachTick(()->{
             int ammo=actor.magazineAmmo();if(ammo<previous[0])shots.add(h.getLevel().getGameTime());previous[0]=ammo;

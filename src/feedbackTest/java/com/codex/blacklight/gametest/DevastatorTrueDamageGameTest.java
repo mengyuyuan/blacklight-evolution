@@ -59,7 +59,12 @@ public final class DevastatorTrueDamageGameTest {
     public static void fullTendrilInputAnimationAndContactUseTrueDamage(GameTestHelper h){actualSkill(h,1);}
     @GameTest(template="wall_test",timeoutTicks=340,batch="true_dev_pain")
     public static void fullCriticalPainInputAnimationAndContactUseTrueDamage(GameTestHelper h){actualSkill(h,2);}
-    private static void actualSkill(GameTestHelper h,int kind){
+    @GameTest(template="wall_test",timeoutTicks=340,batch="true_dev_pain_no_lock")
+    public static void criticalPainWithoutALockDoesNotSpendReserveOrHitBystanders(GameTestHelper h){
+        actualSkill(h,2,false);
+    }
+    private static void actualSkill(GameTestHelper h,int kind){actualSkill(h,kind,true);}
+    private static void actualSkill(GameTestHelper h,int kind,boolean valid){
         var p=caster(h);
         var tickets=new java.util.HashSet<ChunkPos>();
         var min=h.absolutePos(new BlockPos(0,119,0));var max=h.absolutePos(new BlockPos(39,119,7));
@@ -78,17 +83,36 @@ public final class DevastatorTrueDamageGameTest {
         var target=EntityType.COW.create(h.getLevel());target.setNoAi(true);target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(10000);target.setHealth(10000);target.getPersistentData().putLong(com.codex.blacklight.infection.InfectionRules.NEXT_CONTACT_EXPOSURE,Long.MAX_VALUE);
         target.setPos(start.add(kind==0?28:22,0,0));h.getLevel().addFreshEntity(target);target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,1000,4));
         h.assertTrue(CombatTargeting.visible(p,target),"the real contact lane starts unobstructed");
-        if(kind==2)CombatTargeting.requestLock(p,target.getId());
+        // A freshly forced lane may not yet have a tracked target. Issue one lock
+        // once the target can actually be selected, never renew a lost selection.
+        boolean trackedAtSpawn=h.getLevel().getEntity(target.getId())==target;
+        boolean[] issued={false},acquired={false};
+        int[] lockedTicks={0};
         // This server fixture has no real client packet listener calling doTick.
         // Advance its actor clock and dispatch the same formal skill tick against real world time and victims.
         for(int t=2;t<290;t++)h.runAfterDelay(t,()->{
-            p.tickCount++;DevastatorSystem.acceptInput(p,kind!=1,kind!=2,kind!=0,false);
+            p.tickCount++;
+            if(kind==2&&valid){
+                if(!issued[0]&&h.getLevel().getEntity(target.getId())==target){
+                    issued[0]=true;
+                    CombatTargeting.requestLock(p,target.getId());
+                    acquired[0]=CombatTargeting.lockedEntity(p)==target;
+                }
+                if(CombatTargeting.selectionFor(p,target)!=null)lockedTicks[0]++;
+            }
+            DevastatorSystem.acceptInput(p,kind!=1,kind!=2,kind!=0,false);
             DevastatorSystem.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(p));
         });
         h.runAfterDelay(300,()->{try{
             float loss=10000-target.getHealth(),expected=DevastatorDamage.primary(kind);
-            h.assertTrue(loss>=expected-.1F&&loss<=expected+81,"full skill pipeline uses high true damage once, kind="+kind+" loss="+loss+" snapshot="+DevastatorSystem.snapshot(p)+" actor="+p.position()+" target="+target.position()+" sight="+CombatTargeting.visible(p,target));
-            h.assertTrue(p.getData(ModAttachments.CRITICAL_MASS).reserve()==0,"actual release consumes its real critical reserve");
+            if(valid){
+                h.assertTrue(loss>=expected-.1F&&loss<=expected+81,"full skill pipeline uses high true damage once, kind="+kind+" loss="+loss+" snapshot="+DevastatorSystem.snapshot(p)+" actor="+p.position()+" target="+target.position()+" sight="+CombatTargeting.visible(p,target)
+                        +" trackedAtSpawn="+trackedAtSpawn+" issued="+issued[0]+" acquired="+acquired[0]+" lockedTicks="+lockedTicks[0]);
+                h.assertTrue(p.getData(ModAttachments.CRITICAL_MASS).reserve()==0,"actual release consumes its real critical reserve");
+            }else{
+                h.assertTrue(loss==0,"no lock must not damage the bystander");
+                h.assertTrue(p.getData(ModAttachments.CRITICAL_MASS).reserve()==1,"an invalid cast preserves the critical reserve");
+            }
             h.succeed();
         }finally{DevastatorSystem.cancel(p);CombatTargeting.requestLock(p,-1);target.discard();h.getLevel().removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);
             for(int x=0;x<40;x++)for(int z=0;z<8;z++)h.getLevel().setBlock(h.absolutePos(new BlockPos(x,119,z)),Blocks.AIR.defaultBlockState(),2);

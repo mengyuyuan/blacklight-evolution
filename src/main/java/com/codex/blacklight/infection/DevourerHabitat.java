@@ -47,6 +47,17 @@ public final class DevourerHabitat {
         return sample(host).mask();
     }
 
+    /** The active port is gameplay-critical even while the rest of the supply
+     * network is cached. Never load terrain to validate a live feeding claim. */
+    static boolean activePortPresent(BlacklightInfectedHost host,int index) {
+        if (!(host.level() instanceof ServerLevel level) || index<0 || index>=ColossalHiveLayout.NUTRIENT_NODES.length) return false;
+        BlockPos port=HiveFeedingMotion.node(DevourerFeedingSystem.home(host),index);
+        var chunk=level.getChunkSource().getChunkNow(port.getX()>>4,port.getZ()>>4);
+        if(chunk!=null&&chunk.getBlockState(port).is(ModBlocks.NUTRIENT_NODE.get()))return true;
+        clear(host);
+        return false;
+    }
+
     private static int computeNodeMask(BlacklightInfectedHost host) {
         if (!(host.level() instanceof ServerLevel level) || !suppliesLoaded(host)) return 0;
         int mask = 0;

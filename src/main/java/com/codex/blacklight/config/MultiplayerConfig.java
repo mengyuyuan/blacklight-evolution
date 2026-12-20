@@ -14,6 +14,7 @@ public final class MultiplayerConfig {
     public static final ModConfigSpec.IntValue PVP_CONSUME_EP_MIN;
     public static final ModConfigSpec.IntValue PVP_CONSUME_EP_MAX;
     public static final ModConfigSpec.BooleanValue PVP_CONSUME_VICTIM_LOSES_EP;
+    public static final ModConfigSpec.BooleanValue PVP_CONSUME_EP_DURING_COOLDOWN;
     public static final ModConfigSpec.IntValue PVP_CONSUME_SAME_TARGET_COOLDOWN_TICKS;
     public static final ModConfigSpec.IntValue PVP_CONSUME_SURGE_DURATION_TICKS;
     public static final ModConfigSpec.BooleanValue PVP_PLAYER_DISGUISE_ENABLED;
@@ -42,7 +43,9 @@ public final class MultiplayerConfig {
                 .defineInRange("pvpConsumeEpMax", 5000, 0, 1000000);
         PVP_CONSUME_VICTIM_LOSES_EP = b.comment("是否从被吞噬的玩家身上扣除被窃取的 EP。")
                 .define("pvpConsumeVictimLosesEp", true);
-        PVP_CONSUME_SAME_TARGET_COOLDOWN_TICKS = b.comment("重复吞噬同一名玩家的奖励防刷冷却刻数（默认 6000 = 5 分钟）。")
+        PVP_CONSUME_EP_DURING_COOLDOWN = b.comment("冷却期间仍按比例转移 EP。默认关闭，开启可恢复旧版规则。冷却期间始终无保底、生物质、治疗或过载奖励。")
+                .define("pvpConsumeEpDuringCooldown", false);
+        PVP_CONSUME_SAME_TARGET_COOLDOWN_TICKS = b.comment("同一玩家对的吞噬奖励冷却。默认 6000 刻，设为 0 关闭。服务端重启会清空。")
                 .defineInRange("pvpConsumeSameTargetCooldownTicks", 6000, 0, 72000);
         PVP_CONSUME_SURGE_DURATION_TICKS = b.comment("吞噬玩家后获得的时效性基因过载增强时长（默认 2400 = 120 秒）。")
                 .defineInRange("pvpConsumeSurgeDurationTicks", 2400, 200, 24000);
@@ -69,6 +72,7 @@ public final class MultiplayerConfig {
     public static int pvpConsumeEpMin() { return SPEC.isLoaded() ? PVP_CONSUME_EP_MIN.get() : 50; }
     public static int pvpConsumeEpMax() { return SPEC.isLoaded() ? PVP_CONSUME_EP_MAX.get() : 5000; }
     public static boolean pvpConsumeVictimLosesEp() { return !SPEC.isLoaded() || PVP_CONSUME_VICTIM_LOSES_EP.get(); }
+    public static boolean pvpConsumeEpDuringCooldown() { return SPEC.isLoaded() && PVP_CONSUME_EP_DURING_COOLDOWN.get(); }
     public static int pvpConsumeSameTargetCooldownTicks() { return SPEC.isLoaded() ? PVP_CONSUME_SAME_TARGET_COOLDOWN_TICKS.get() : 6000; }
     public static int pvpConsumeSurgeDurationTicks() { return SPEC.isLoaded() ? PVP_CONSUME_SURGE_DURATION_TICKS.get() : 2400; }
     public static boolean pvpPlayerDisguiseEnabled() { return !SPEC.isLoaded() || PVP_PLAYER_DISGUISE_ENABLED.get(); }

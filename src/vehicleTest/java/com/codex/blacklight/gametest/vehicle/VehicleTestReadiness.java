@@ -21,6 +21,9 @@ final class VehicleTestReadiness {
             if(!fixture.level.isPositionEntityTicking(new BlockPos(x*16+8,81,z*16+8))){pending=x+","+z+" forced="+fixture.level.getForcedChunks().contains(net.minecraft.world.level.ChunkPos.asLong(x,z))+" loaded="+(fixture.level.getChunkSource().getChunkNow(x,z)!=null)+" naturalTicking="+fixture.level.isNaturalSpawningAllowed(new BlockPos(x*16+8,81,z*16+8))+" spawnTicking="+fixture.level.isPositionEntityTicking(new BlockPos(fixture.x,81,0));break;}
         }
         if(pending==null){test.run();return;}
+        // The headless runner may drain hundreds of ticks in under one IO
+        // scheduling interval. Yield only during setup, never during a drive.
+        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
         if(remaining<=0){
             try(fixture){helper.assertTrue(false,"fixture entity sections did not become ticking within "+MAX_ATTEMPTS+" bounded checks; first pending chunk="+pending+" fixtureX="+fixture.x);}
             return;

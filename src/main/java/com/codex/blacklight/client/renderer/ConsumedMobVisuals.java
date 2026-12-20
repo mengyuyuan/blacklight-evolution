@@ -18,6 +18,9 @@ import net.neoforged.neoforge.client.event.RenderLivingEvent;
 /** Victims retain their species model until it contracts into biomass. No replacement mob or item drop. */
 @EventBusSubscriber(modid = BlacklightNeoMod.MOD_ID, value = Dist.CLIENT)
 public final class ConsumedMobVisuals {
+    // Both transforms copy into primitive arguments before any downstream vertex callback.
+    private static final ThreadLocal<org.joml.Vector3f> VERTEX =
+            ThreadLocal.withInitial(org.joml.Vector3f::new);
     public static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("blacklight", "textures/entity/claw_white.png");
     private static final java.util.Set<LivingEntity> RENDERING = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private ConsumedMobVisuals() {}
@@ -116,13 +119,15 @@ public final class ConsumedMobVisuals {
         var stream=ShaderQuads.sink(out);
         if(stream!=null||out instanceof BufferBuilder&&(BattleFrames.levelPass()||BattleFrames.shaderView())){
             var pose=stack.last();
-            var q=pose.pose().transformPosition(px,py,pz,new org.joml.Vector3f());
-            var normal=pose.transformNormal(nx,ny,nz,new org.joml.Vector3f());
+            var scratch=VERTEX.get();
+            pose.pose().transformPosition(px,py,pz,scratch);
+            float x=scratch.x,y=scratch.y,z=scratch.z;
+            var normal=pose.transformNormal(nx,ny,nz,scratch);
             if(stream instanceof ShaderQuads page){
-                page.vertex(q.x,q.y,q.z,color,u,v,OverlayTexture.NO_OVERLAY,light,normal.x,normal.y,normal.z);
+                page.vertex(x,y,z,color,u,v,OverlayTexture.NO_OVERLAY,light,normal.x,normal.y,normal.z);
                 return;
             }
-            out.addVertex(q.x,q.y,q.z,color,
+            out.addVertex(x,y,z,color,
                     u,v,OverlayTexture.NO_OVERLAY,light,normal.x,normal.y,normal.z);
             return;
         }

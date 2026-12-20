@@ -62,6 +62,9 @@ public final class BackspineQuill extends ThrowableItemProjectile {
     public void setAimTarget(java.util.UUID target){aimTarget=target;}
     private boolean canWedge, canPierceWedge, piercingWedge;
     private LivingEntity wedgedTarget;
+    private LivingEntity harvestTarget;
+    /** Only the actual contact callback can settle the pre-damage harvest snapshot. */
+    public boolean ownsHarvestContact(LivingEntity target) { return target != null && harvestTarget == target; }
     public void setWedgeSkills(boolean wedge, boolean pierce) {
         canWedge = wedge;
         canPierceWedge = wedge && pierce;
@@ -110,10 +113,12 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         if (ownVolley) living.invulnerableTime = 0;
         boolean accepted = false;
         wedgedTarget = wedge ? living : null;
+        harvestTarget = harvest == null ? null : living;
         try {
             accepted = receiver.hurt(source, com.codex.blacklight.power.CombatScale.weaponContact(living,damage));
         } finally {
             wedgedTarget = null;
+            harvestTarget = null;
             if (ownVolley && !accepted) living.invulnerableTime = immunity;
         }
         if (accepted && living != null && owner instanceof net.minecraft.server.level.ServerPlayer player && player.level() == level()) {

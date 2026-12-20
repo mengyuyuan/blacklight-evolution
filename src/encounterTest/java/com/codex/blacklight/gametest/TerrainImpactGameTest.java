@@ -36,7 +36,10 @@ public final class TerrainImpactGameTest {
         var proxy=h.spawn(EntityType.ARMOR_STAND,new Vec3(7,2,8));
         h.assertTrue(TerrainImpactEffects.emit(proxy,contact,3.2F,true),"legacy heavy punch terrain route");
         var debris=h.getLevel().getEntitiesOfClass(Display.BlockDisplay.class,actor.getBoundingBox().inflate(6));
-        h.assertTrue(debris.size()>=4&&debris.size()<=8,"bounded real 3D fragments: "+debris.size());
+        // Full floor, three rings of 16. The server takes every third sample;
+        // the heavy middle ring emits physical fragments at indexes 2, 8 and 14.
+        h.assertTrue(samples.size()==48&&debris.size()==3,"complete surface sampling and bounded physical debris: "
+                +samples.size()+"/"+debris.size());
         h.assertTrue(debris.stream().anyMatch(d->material(d).equals("minecraft:dirt"))&&debris.stream().anyMatch(d->material(d).equals("minecraft:stone")),"fragments retain sampled materials");
         for(int x=0;x<16;x++)for(int z=0;z<16;z++)h.assertTrue(h.getLevel().getBlockState(h.absolutePos(new net.minecraft.core.BlockPos(x,1,z))).is(x<8?Blocks.DIRT:Blocks.STONE),"world blocks remain intact");
         debris.forEach(Entity::discard);proxy.discard();actor.discard();h.succeed();

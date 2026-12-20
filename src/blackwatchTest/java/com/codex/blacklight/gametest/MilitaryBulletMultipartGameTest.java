@@ -22,10 +22,16 @@ import net.neoforged.neoforge.gametest.*;
 public final class MilitaryBulletMultipartGameTest {
     @GameTest(template="blackwatch_arena", timeoutTicks=40, batch="ordinary_bullet_pvp")
     public static void ordinaryBulletHonorsServerPvpWithoutRemovingPlayerCollision(GameTestHelper h) {
-        var shooter=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"BulletPvpShooter"));
-        var target=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"BulletPvpTarget"));
+        var sp=new GameProfile(UUID.randomUUID(),"BulletPvpShooter");
+        var shooter=new ServerPlayer(h.getLevel().getServer(),h.getLevel(),sp,net.minecraft.server.level.ClientInformation.createDefault());
+        shooter.connection=FakePlayerFactory.get(h.getLevel(),sp).connection;
+        var profile=new GameProfile(UUID.randomUUID(),"BulletPvpTarget");
+        var target=new ServerPlayer(h.getLevel().getServer(),h.getLevel(),profile,net.minecraft.server.level.ClientInformation.createDefault());
+        target.connection=FakePlayerFactory.get(h.getLevel(),profile).connection;
+        // Use normal player damage and a test connection. Let the spawn shield expire.
+        for(int i=0;i<61;i++)target.tick();
         shooter.setGameMode(GameType.SURVIVAL);target.setGameMode(GameType.SURVIVAL);
-        shooter.setPos(h.absoluteVec(new Vec3(5,4,3)));target.setPos(h.absoluteVec(new Vec3(5,4,8)));
+        shooter.setPos(h.absoluteVec(new Vec3(5,42,3)));target.setPos(h.absoluteVec(new Vec3(5,42,8)));
         shooter.setNoGravity(true);target.setNoGravity(true);
         h.getLevel().addNewPlayer(shooter);h.getLevel().addNewPlayer(target);
         var server=h.getLevel().getServer();boolean pvp=server.isPvpAllowed();
@@ -65,7 +71,7 @@ public final class MilitaryBulletMultipartGameTest {
     }
     private static BlacklightHydra hydra(GameTestHelper h) {
         var hydra = ModEntities.BLACKLIGHT_HYDRA.get().create(h.getLevel());
-        hydra.setNoAi(true); hydra.setNoGravity(true); hydra.setPos(h.absoluteVec(new Vec3(8,4,8)));
+        hydra.setNoAi(true); hydra.setNoGravity(true); hydra.setBodySize(2); hydra.setPos(h.absoluteVec(new Vec3(8,42,8)));
         hydra.updateParts(); h.getLevel().addFreshEntity(hydra); return hydra;
     }
     private static void assertPartPicked(GameTestHelper h, LivingEntity shooter, LivingEntity parent, Ray ray) {
@@ -78,12 +84,12 @@ public final class MilitaryBulletMultipartGameTest {
     }
     @GameTest(template="blackwatch_arena", timeoutTicks=40, batch="military_hydra_bullet")
     public static void soldierBulletReachesHydrasActualAnimatedSurface(GameTestHelper h) {
-        var target = hydra(h); var ray = ray(target,""); var shooter = soldier(h,ray);
+        var target = hydra(h); var ray = ray(target,"head"); var shooter = soldier(h,ray);
         try {
             assertPartPicked(h,shooter,target,ray);
             float before = target.getHealth(); int effects = target.incomingEffects();
             FirearmsCombat.fire(shooter,WeaponCatalog.RIFLE,ray.direction,1);
-            h.assertTrue(target.getHealth()<before && target.incomingEffects()>effects, "Actual soldier bullet hurts Hydra and confirms a receiving contact");
+            h.assertTrue(target.getHealth()<before && target.incomingEffects()>effects, "Actual soldier bullet hurts Hydra and confirms a receiving contact, ray="+ray+" health "+before+" -> "+target.getHealth()+" shots="+target.incomingEffects()+" same="+FirearmsCombat.protectedTarget(shooter,target));
             h.assertTrue(target.incomingPoint().distanceTo(ray.contact.point())<.002, "Damage keeps the actual hitscan point");
         } finally { shooter.discard(); target.discard(); }
         h.succeed();

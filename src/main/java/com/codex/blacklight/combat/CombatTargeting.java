@@ -6,6 +6,9 @@ import net.minecraft.world.phys.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.entity.player.Player;
 import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.network.TargetLockPayload;
+import com.codex.blacklight.network.TargetLockAckPayload;
+import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.List;
@@ -21,7 +24,8 @@ import net.neoforged.neoforge.entity.PartEntity;
 @net.neoforged.fml.common.EventBusSubscriber(modid="blacklight")
 public final class CombatTargeting {
     private static final Map<ServerPlayer, TargetSelection> LOCKS = new WeakHashMap<>();
-    private static final Map<ServerPlayer, Long> LOCK_REQUEST_AT = new WeakHashMap<>();
+    private record LockIntent(TargetLockPayload request, java.util.UUID identity) {}
+    private static final Map<ServerPlayer, LockRequestBuffer<LockIntent>> LOCK_REQUESTS = new WeakHashMap<>();
     private static final Map<net.minecraft.world.level.Level, java.util.Set<LivingEntity>> MULTIPARTS = new WeakHashMap<>();
     private static final class LoadedBlockGetter implements net.minecraft.world.level.BlockGetter {
         private net.minecraft.server.level.ServerLevel level;
@@ -57,24 +61,24 @@ public final class CombatTargeting {
     }
     @net.neoforged.bus.api.SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event){
         if(event.getLevel().isClientSide())return;
-        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUEST_AT.remove(p);}
+        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUESTS.remove(p);}
         else LOCKS.values().removeIf(sel->sel.target()==event.getEntity());
         if(event.getEntity() instanceof LivingEntity living){
             var set=MULTIPARTS.get(event.getLevel());if(set!=null)set.remove(living);
         }
     }
     @net.neoforged.bus.api.SubscribeEvent public static void logout(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event){
-        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUEST_AT.remove(p);}
+        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUESTS.remove(p);}
     }
     @net.neoforged.bus.api.SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){
         if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level){
             MULTIPARTS.remove(level);
-            LOCK_REQUEST_AT.keySet().removeIf(p->p.level()==level);
+            LOCK_REQUESTS.keySet().removeIf(p->p.level()==level);
             LOCKS.entrySet().removeIf(entry->entry.getKey().level()==level||entry.getValue().target().level()==level);
         }
     }
     @net.neoforged.bus.api.SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent event){
-        LOCKS.clear();LOCK_REQUEST_AT.clear();MULTIPARTS.clear();
+        LOCKS.clear();LOCK_REQUESTS.clear();MULTIPARTS.clear();
     }
     /** Search loaded, visible actors. This does not enlarge a weapon's contact volume. */
     public static double viewRange(ServerPlayer player) {
@@ -98,15 +102,48 @@ public final class CombatTargeting {
         }
         return selection;
     }
+    /** Capture identity before deferral so entity-ID reuse cannot redirect a pending lock. */
+    public static void requestClientLock(ServerPlayer player, TargetLockPayload request) {
+        if (!ModAttachments.available(player)) return;
+        var buffer = LOCK_REQUESTS.computeIfAbsent(player, p -> new LockRequestBuffer<>());
+        if (request.entityId() < 0) requestLock(player, -1); // Never delay release.
+        Entity entity = request.entityId() < 0 ? null : player.serverLevel().getEntity(request.entityId());
+        var intent = new LockIntent(request, entity == null ? null : entity.getUUID());
+        settleRequest(player, buffer.submit(player.level().getGameTime(), intent));
+    }
+
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void flushLocks(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var buffer = LOCK_REQUESTS.get(player);
+        if (buffer != null && ModAttachments.available(player)) {
+            settleRequest(player, buffer.poll(player.level().getGameTime()));
+        }
+    }
+
+    private static void settleRequest(ServerPlayer player, LockIntent intent) {
+        if (intent == null) return;
+        var request = intent.request();
+        if (request.entityId() >= 0) {
+            var target = player.serverLevel().getEntity(request.entityId());
+            applySelection(player, target != null && target.getUUID().equals(intent.identity())
+                    ? ExplicitTarget.resolve(target) : null, request.region());
+        }
+        var selected = LOCKS.get(player);
+        PacketDistributor.sendToPlayer(player, new TargetLockAckPayload(request.requestId(),
+                selected == null ? -1 : selected.target().getId(), selected == null ? -1 : selected.region()));
+    }
+
     public static void requestLock(ServerPlayer player,int entityId){requestLock(player,entityId,-1);}
-    /** Stable parent ID plus a validated region; never trust transient part IDs. */
+    /** Direct server actions (including death and mode exit) supersede any queued input. */
     public static void requestLock(ServerPlayer player,int entityId,int region) {
+        var buffer = LOCK_REQUESTS.get(player);
+        if (buffer != null) buffer.cancel();
         if(entityId<0){ConsumeSystem.releaseUncommitted(player,true);LOCKS.remove(player);syncLock(player,-1,-1);return;}
-        long now=player.level().getGameTime();
-        Long last=LOCK_REQUEST_AT.get(player);
-        if(last!=null&&now>=last&&now-last<2)return;
-        LOCK_REQUEST_AT.put(player,now);
-        var entity=ExplicitTarget.resolve(player.serverLevel().getEntity(entityId));
+        applySelection(player, ExplicitTarget.resolve(player.serverLevel().getEntity(entityId)), region);
+    }
+    /** Stable parent ID plus a validated region. Recheck visibility and allegiance at execution. */
+    private static void applySelection(ServerPlayer player, Entity entity, int region) {
         var selection=new TargetSelection(entity,region);
         if(ExplicitTarget.enabled(player)&&selection.selectable(player)
                 &&(selection.visibleWithinRange(player,viewRange(player))

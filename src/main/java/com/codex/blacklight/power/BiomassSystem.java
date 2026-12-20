@@ -32,6 +32,7 @@ public final class BiomassSystem {
     private record RejectedPrey(java.util.UUID target,long until){}
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerPlayer,Long> TOGGLE_AT=new java.util.WeakHashMap<>();
+    private static final java.util.Map<ServerPlayer,Long> RECALL_AT=new java.util.WeakHashMap<>();
     private static final java.util.Set<ServerPlayer> STARTING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     // The claim owns the original donor snapshot only until this absorption ends.
     private static final java.util.Map<ServerPlayer,AssimilationSystem.Snapshot> SERVER_ABSORBING=new java.util.IdentityHashMap<>();
@@ -106,7 +107,10 @@ public final class BiomassSystem {
         p.stopRiding();p.stopUsingItem();p.getAbilities().flying=false;p.onUpdateAbilities();p.setSprinting(false);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         if(fatal){p.setHealth(Math.max(1,p.getMaxHealth()*.05F));p.clearFire();p.invulnerableTime=40;}
         p.getPersistentData().remove("blacklightSlimeTrail");
-        if(!fatal)TOGGLE_AT.put(p,p.level().getGameTime());
+        if(!fatal){
+            TOGGLE_AT.put(p,p.level().getGameTime());
+            RECALL_AT.remove(p); // Every new voluntary shell permits one immediate recall.
+        }
         publish(p,new BiomassState(fatal?BiomassState.SHATTERING:BiomassState.CRAWLING,p.level().getGameTime(),fatal,shell,oldPower,-1));
         return true;
     }
@@ -119,8 +123,9 @@ public final class BiomassSystem {
             return false;
         }
         long now=p.level().getGameTime();
-        Long last=TOGGLE_AT.get(p);
+        Long last=RECALL_AT.get(p);
         if(last!=null&&now>=last&&now-last<4)return false;
+        RECALL_AT.put(p,now);
         BiomassHusk husk=null;
         try{var found=p.serverLevel().getEntity(java.util.UUID.fromString(s.shell()));if(found instanceof BiomassHusk h)husk=h;}catch(IllegalArgumentException ignored){}
         if(husk==null||!husk.isAlive()||husk.erupted()||!p.getUUID().equals(husk.owner())){
@@ -153,10 +158,24 @@ public final class BiomassSystem {
         return !(victim instanceof BiomassHusk) && (!(victim instanceof GreeneHost host) || host.stage()==GreeneHost.SPENT)
                 && ConsumeSystem.eligibleBiomass(victim)
                 && healthReady(p,victim)
-                &&(claimant(victim)==null||claimant(victim)==p)&&CombatTargeting.damageable(p,victim)
-                &&inContact(p,victim)
+                &&CombatTargeting.damageable(p,victim)
+                &&inContact(p,victim)&&!claimedByOther(p,victim)
                 &&(CombatTargeting.multipart(victim)?CombatTargeting.visibleContact(p,victim,p.getBoundingBox().inflate(1.15,.65,1.15))
                     :CombatTargeting.visible(p,p.getEyePosition(),victim.getBoundingBox()));
+    }
+    // Restored players can already hold an ABSORBING attachment before their
+    // transient reward snapshot exists. Check these only for nearby edible prey,
+    // never on the per-hit or per-frame fast path used by claimant().
+    private static boolean claimedByOther(ServerPlayer player, Mob victim) {
+        var live=claimant(victim);
+        if(live!=null)return live!=player;
+        for(var other:player.serverLevel().players()){
+            if(other==player||other.isRemoved()||!other.isAlive()||!ModAttachments.available(other))continue;
+            var claim=state(other);
+            if(claim.phase()==BiomassState.ABSORBING&&claim.victim()==victim.getId()
+                    &&BiomassAttachment.claimInReach(other,victim))return true;
+        }
+        return false;
     }
     public static boolean healthReady(Player player, Mob victim) {
         if(ConsumeSystem.isGreeneShell(victim))return false;
@@ -246,9 +265,7 @@ public final class BiomassSystem {
             prey.sort(java.util.Comparator.comparingDouble(p::distanceToSqr));
             if(!prey.isEmpty()){
                 Mob target=prey.get(0);
-                boolean claimed=p.server.getPlayerList().getPlayers().stream().anyMatch(other->other!=p&&other.level()==p.level()
-                    &&state(other).phase()==BiomassState.ABSORBING&&state(other).victim()==target.getId());
-                if(!claimed&&now-s.changedAt()>=12){publish(p,s.absorb(target.getId(),now));
+                if(now-s.changedAt()>=12){publish(p,s.absorb(target.getId(),now));
                     FieldNotes.record(p, Component.translatable("message.blacklight.biomass_contact",target.getDisplayName()));}
             }
         }else if(s.phase()==BiomassState.ABSORBING){
@@ -329,9 +346,9 @@ public final class BiomassSystem {
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){
-        if(e.getEntity() instanceof ServerPlayer p){SERVER_ABSORBING.remove(p);BiomassAttachment.clear(p);BiomassReformation.clear(p);REJECTED.remove(p);TOGGLE_AT.remove(p);}
+        if(e.getEntity() instanceof ServerPlayer p){SERVER_ABSORBING.remove(p);BiomassAttachment.clear(p);BiomassReformation.clear(p);REJECTED.remove(p);TOGGLE_AT.remove(p);RECALL_AT.remove(p);}
     }
     @SubscribeEvent public static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent e){
-        SERVER_ABSORBING.clear();CLIENT_CLAIMS.clear();clientClaimTick=Long.MIN_VALUE;REJECTED.clear();TOGGLE_AT.clear();STARTING.clear();BiomassAttachment.clearAll();
+        SERVER_ABSORBING.clear();CLIENT_CLAIMS.clear();clientClaimTick=Long.MIN_VALUE;REJECTED.clear();TOGGLE_AT.clear();RECALL_AT.clear();STARTING.clear();BiomassAttachment.clearAll();
     }
 }

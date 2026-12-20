@@ -178,7 +178,7 @@ public final class DevourerFeedingSystem {
         var host=session.host;var prey=session.prey;long now=level.getGameTime();
         CompoundTag claim=prey.getPersistentData().getCompound(CLAIM);
         if(!eligible(host,prey,now)||!claim.hasUUID("Owner")||!claim.getUUID("Owner").equals(host.getUUID())
-                ||(DevourerHabitat.nodeMask(host)&(1<<session.node))==0
+                ||!DevourerHabitat.activePortPresent(host,session.node)
                 ||!clearLine(host,session.mouth,prey)||session.mouth.distanceToSqr(prey.position())>26*26) {
             abort(session,"捕食口被破坏、猎物失效或拖拽路径被遮挡");return;
         }

@@ -65,7 +65,11 @@ public final class MilitaryIdentityLibraryGameTest {
     }
 
     private static ServerPlayer player(GameTestHelper h) {
-        var player = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "identity-m5"));
+        // DisguiseSystem deliberately ignores non-player automation. Use a server
+        // player with a test connection, including normal identity synchronization.
+        var profile = new GameProfile(UUID.randomUUID(), "identity-m5");
+        var player = new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, net.minecraft.server.level.ClientInformation.createDefault());
+        player.connection = FakePlayerFactory.get(h.getLevel(), profile).connection;
         player.setGameMode(GameType.SURVIVAL); player.setPos(h.absoluteVec(new Vec3(10.5, 2, 10.5)));
         h.getLevel().addNewPlayer(player);
         var state = player.getData(ModAttachments.PLAYER_STATE); state.infect(); state.setPrototypeMode(true);
@@ -76,6 +80,7 @@ public final class MilitaryIdentityLibraryGameTest {
 
     @GameTest(template = "blackwatch_arena", timeoutTicks = 80)
     public static void modeExitRestoresPlayerDuringAndAfterDisguise(GameTestHelper h) {
+        arena(h);
         var player = player(h);
         var state = player.getData(ModAttachments.PLAYER_STATE);
         var soldier = member(h, false, MilitaryRole.TROOPER, 4);
@@ -85,7 +90,13 @@ public final class MilitaryIdentityLibraryGameTest {
         h.assertTrue(DisguiseSystem.morphing(player), "identity transition started");
         PrototypeModeSystem.handle(player, false);
         h.assertTrue(player.getData(ModAttachments.DISGUISE_MORPH).equals(DisguiseMorph.EMPTY), "mode exit cancels pending contact in the same tick");
+        // Mode changes have a ten-tick debounce even if a request is in flight.
         PrototypeModeSystem.handle(player, true);
+        h.assertTrue(!state.isPrototypeMode(), "back-to-back re-entry is throttled");
+        h.runAfterDelay(11, () -> {
+            PrototypeModeSystem.handle(player, true);
+            h.assertTrue(state.isPrototypeMode(), "player can re-enter after the debounce");
+        });
         h.onEachTick(() -> { player.tickCount++; DisguiseSystem.tick(new PlayerTickEvent.Post(player)); });
         h.runAfterDelay(20, () -> {
             h.assertTrue(!DisguiseSystem.active(player), "old contact cannot reapply the uniform after re-entry");
@@ -95,6 +106,7 @@ public final class MilitaryIdentityLibraryGameTest {
                 PrototypeModeSystem.handle(player, false);
                 h.assertTrue(!state.isPrototypeMode() && !DisguiseSystem.active(player), "ordinary mode restores the player");
                 h.assertTrue(library.equals(player.getData(ModAttachments.DISGUISE_LIBRARY)) && player.getData(ModAttachments.DISGUISE_IDENTITY).valid(), "collected and selected identity remain available");
+                player.discard(); soldier.discard();
                 h.succeed();
             });
         });
@@ -196,7 +208,7 @@ public final class MilitaryIdentityLibraryGameTest {
         h.assertTrue(officerIndex == 1, "military identity can be selected by its actual revision and index");
         DisguiseSystem.select(player, selections.revision(), 0);
         h.assertTrue(DisguiseSystem.morphing(player), "selecting the other stored identity enters the actual morph path");
-        // FakePlayer has no network connection tick. Drive the production tick subscriber with real server time.
+        // The test connection does not tick independently. Drive the subscriber with real server time.
         h.onEachTick(() -> { player.tickCount++; DisguiseSystem.tick(new PlayerTickEvent.Post(player)); });
 
         h.runAtTickTime(DisguiseMorph.TICKS + 4, () -> {
@@ -211,7 +223,23 @@ public final class MilitaryIdentityLibraryGameTest {
                     "military re-selection completed on the actual server clock");
             appearance(h, player.getData(ModAttachments.DISGUISE_IDENTITY), source, role, rank, equipped);
             h.assertTrue(DisguiseSystem.fooled(source, player) && DisguiseSystem.fooled(otherFaction, player),
-                    "both currently allied military factions accept this legitimate unwitnessed disguise");
+                    "both currently allied military factions accept this legitimate unwitnessed disguise; family="
+                            + player.getData(ModAttachments.DISGUISE_IDENTITY).family()
+                            + " exposed=" + DisguiseSystem.exposedIdentity(player) + " pos=" + player.position());
+            var proxy=com.codex.blacklight.disguise.MorphBodyManager.activeBodyAnySide(player);
+            h.assertTrue(proxy instanceof MilitarySoldier && proxy.distanceToSqr(player)<1,
+                    "a real military proxy occupies the player's location");
+            h.assertTrue(!com.codex.blacklight.world.LevelEntityCensus.get(h.getLevel()).soldiers.contains(proxy),
+                    "morph body does not take a garrison slot");
+            DisguiseSystem.speciesAttack(player);
+            h.assertTrue(!DisguiseSystem.exposedIdentity(player),"a proxy cannot report its own attack");
+            // Positive control. The same action in view of an independent guard must still expose us.
+            otherFaction.setPos(player.position().add(1,0,0));
+            otherFaction.setNoAi(false);
+            h.assertTrue(otherFaction.hasLineOfSight(player),"nearby guard really sees the player");
+            DisguiseSystem.speciesAttack(player);
+            h.assertTrue(DisguiseSystem.exposedIdentity(player)&&!DisguiseSystem.fooled(otherFaction,player),
+                    "the same act witnessed by a real guard exposes the identity");
             boolean clean;
             try {
                 unchanged(h, player, source, sourceId, unit, role, rank, equipped, magazine, reserve, weaponBefore);

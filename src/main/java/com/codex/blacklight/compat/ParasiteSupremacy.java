@@ -203,7 +203,19 @@ public final class ParasiteSupremacy {
         }
     }
 
-    private static int classifyFrame(String cls, String method, boolean allowActuallyHurt) {
+    // Some modded mobs override remove/setHealth for local cleanup. Only walk past
+    // that exact receiver hierarchy, then still check who actually requested the write.
+    static boolean isEntityForwarder(Class<? extends Entity> target, String owner, String method, boolean healthWrite) {
+        if (healthWrite ? !(method.equals("setHealth") || method.equals("m_21153_"))
+                : !(method.equals("remove") || method.equals("m_142687_")
+                        || method.equals("discard") || method.equals("m_146870_"))) return false;
+        for (Class<?> type = target; type != null && type != Entity.class; type = type.getSuperclass()) {
+            if (type.getName().equals(owner)) return true;
+        }
+        return false;
+    }
+
+    private static int classifyFrame(String cls, String method, boolean allowActuallyHurt, Class<? extends Entity> target) {
         if (cls.equals(ParasiteSupremacy.class.getName())
                 || cls.startsWith("com.codex.blacklight.mixin.")
                 || method.startsWith("handler$") || method.startsWith("redirect$") || method.startsWith("modify$")) {
@@ -256,7 +268,8 @@ public final class ParasiteSupremacy {
                 || cls.startsWith("org.spongepowered.") || cls.startsWith("com.llamalad7.")
                 || cls.startsWith("net.neoforged.") || cls.startsWith("net.minecraftforge.")
                 || cls.startsWith("software.bernie.geckolib.");
-        return knownSystem ? 0 : 1; // 1 = true (external tamper)
+        if (knownSystem || isEntityForwarder(target, cls, method, allowActuallyHurt)) return 0;
+        return 1; // external tamper
     }
 
     public static boolean isExternalConversionCaller(List<String> frames, boolean allowActuallyHurt) {
@@ -265,18 +278,18 @@ public final class ParasiteSupremacy {
             int sep = frame.indexOf('#');
             String cls = sep >= 0 ? frame.substring(0, sep) : frame;
             String method = sep >= 0 ? frame.substring(sep + 1) : "";
-            int verdict = classifyFrame(cls, method, allowActuallyHurt);
+            int verdict = classifyFrame(cls, method, allowActuallyHurt, null);
             if (verdict != 0) return verdict > 0;
         }
         return false;
     }
 
-    private static boolean isExternalConversionCallerLive(boolean allowActuallyHurt) {
+    private static boolean isExternalConversionCallerLive(LivingEntity target, boolean allowActuallyHurt) {
         return WALKER.walk(stream -> {
             var it = stream.limit(28).iterator();
             while (it.hasNext()) {
                 var f = it.next();
-                int verdict = classifyFrame(f.getClassName(), f.getMethodName(), allowActuallyHurt);
+                int verdict = classifyFrame(f.getClassName(), f.getMethodName(), allowActuallyHurt, target.getClass());
                 if (verdict != 0) return verdict > 0;
             }
             return false;
@@ -287,7 +300,7 @@ public final class ParasiteSupremacy {
         if (reason != Entity.RemovalReason.DISCARDED || !(entity instanceof LivingEntity living)) return false;
         if (living.level() == null || living.level().isClientSide || !living.isAlive() || living.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(living)) return false;
-        if (isExternalConversionCallerLive(false)) {
+        if (isExternalConversionCallerLive(living, false)) {
             com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(living);
             return true;
         }
@@ -298,7 +311,7 @@ public final class ParasiteSupremacy {
         if (nextHealth > 0F || HEALTH_WRITE_TARGET.get() == entity) return false;
         if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
-        if (isExternalConversionCallerLive(true)) {
+        if (isExternalConversionCallerLive(entity, true)) {
             com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(entity);
             return true;
         }
