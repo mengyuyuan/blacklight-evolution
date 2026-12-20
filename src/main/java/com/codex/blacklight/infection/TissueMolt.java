@@ -115,6 +115,7 @@ public final class TissueMolt {
      * Estimate the thorax from the animated central volumes before rendering the
      * appendages. A soft weighting avoids switching sockets on alternating steps. */
     public final class Body implements Rig {
+        @Override public TissueFootfall.Axis strideAxis(){return rig.strideAxis();}
         private final Rig rig;
         private final float height;
         private float sum,cx,cy,cz,width,depth;

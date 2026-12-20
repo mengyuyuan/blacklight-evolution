@@ -13,7 +13,7 @@ public final class NativeConsumePose {
     private static final java.util.Map<LivingEntity,CarryBlend> CARRY_BLEND=new java.util.WeakHashMap<>();
     private static final class CarryBlend {String key="";long changed;BlacklightPose from,last;}
     private static BlacklightPose blendCarry(LivingEntity entity,ConsumeVisual visual,String key,BlacklightPose pose,float partial){
-        if(!ConsumeVisual.holding(visual.stage())){CARRY_BLEND.remove(entity);return pose;}
+        if(!ConsumeVisual.holding(visual.stage()) && visual.stage()!=ConsumeVisual.THROW){CARRY_BLEND.remove(entity);return pose;}
         var blend=CARRY_BLEND.computeIfAbsent(entity,ignored->new CarryBlend());
         String identity=visual.consumerId()+":"+visual.started()+":"+key;
         if(!blend.key.equals(identity)){blend.key=identity;blend.changed=entity.level().getGameTime();blend.from=blend.last;}
@@ -21,7 +21,8 @@ public final class NativeConsumePose {
         blend.last=pose.copy();return pose;
     }
     public static BlacklightPose sample(LivingEntity entity,ConsumeVisual visual,String role,float partial) {
-        if(!visual.consuming()&&!GrappleMotion.active(visual))return null;
+        boolean paired = role.equals("victim") ? GrappleMotion.pairedReceiver(visual) : GrappleMotion.active(visual);
+        if(!visual.consuming()&&!paired)return null;
         var form=PowerForm.values()[net.minecraft.util.Mth.clamp(visual.form(),0,PowerForm.values().length-1)];
         boolean mounted=ConsumeSequence.mountedStage(visual.stage());
         String type=GrappleMotion.sceneKey(entity,visual);

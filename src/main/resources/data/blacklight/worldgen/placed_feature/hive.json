@@ -2,11 +2,7 @@
   "feature": "blacklight:hive",
   "placement": [
     {
-      "type": "minecraft:rarity_filter",
-      "chance": 64
-    },
-    {
-      "type": "minecraft:in_square"
+      "type": "blacklight:surface_hive"
     },
     {
       "type": "minecraft:heightmap",

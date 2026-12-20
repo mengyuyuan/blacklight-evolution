@@ -40,20 +40,49 @@ public final class GrabInteractionGameTest {
         p.setYRot((float)Math.toDegrees(Math.atan2(-v.x,v.z)));
         p.setXRot((float)-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance())));
     }
-    @GameTest(template="wall_test",batch="cave_throw",timeoutTicks=150)
+    private static final net.minecraft.server.level.TicketType<UUID> CAVE_TICKET=
+            net.minecraft.server.level.TicketType.create("blacklight_cave_throw_qa",UUID::compareTo,1260);
+    @GameTest(template="wall_test",batch="cave_throw",timeoutTicks=1200)
     public static void feedsFromNaturalCaveFloor(GameTestHelper h){
         var l=h.getLevel().getServer().getLevel(com.codex.blacklight.city.CityTravel.WORLD);
         var den=GreeneHiveCave.site(l.getSeed(),0);
+        // The far throw crosses the structure boundary and a fake player loads no chunks.
+        var chunk=new net.minecraft.world.level.ChunkPos(den);var lease=UUID.randomUUID();
+        l.getChunkSource().addRegionTicket(CAVE_TICKET,chunk,5,lease);
+        // The mouth is south of the site. A 29-block throw can start three chunks from the origin.
+        // Pin the farthest chunk itself. With the den near a chunk edge, z+35 can
+        // fall in a third chunk. Off-thread entity storage must finish before the shot.
+        var lane=new net.minecraft.world.level.ChunkPos(den.south(35));
+        l.getChunkSource().addRegionTicket(CAVE_TICKET,lane,4,lease);
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)l.getChunk((den.getX()>>4)+dx,(den.getZ()>>4)+dz);
+        // Synchronous block access alone is insufficient for entity queries across chunk boundaries.
+        h.startSequence().thenWaitUntil(()->{
+            for(int dx : new int[]{-2,0,5})for(int dz : new int[]{0,8,20,32,35}){
+                var pos=den.offset(dx,0,dz);
+                h.assertTrue(l.isPositionEntityTicking(pos),"cave throw lane is not ticking yet at "+pos);
+            }
+        }).thenExecute(()->runCave(h,l,den,chunk,lease));
+    }
+    private static void runCave(GameTestHelper h,net.minecraft.server.level.ServerLevel l,net.minecraft.core.BlockPos den,
+            net.minecraft.world.level.ChunkPos chunk,UUID lease){
         var b=EncounterEntities.CREATURES.get(EncounterKind.ELIZABETH_GREENE).get().create(l);
         int ground=GreeneHiveCave.column(den,den.getX(),den.getZ()).floor();
         b.moveTo(den.getX()+.5,ground,den.getZ()+.5,0,0);b.setNoGravity(true);b.startGreeneOutbreak();l.addFreshEntity(b);
         var p=FakePlayerFactory.get(l,new GameProfile(UUID.randomUUID(),"cave-throw"));p.tickCount=100;
         var powers=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);powers.infect();powers.setPrototypeMode(true);powers.activate(PowerForm.CLAWS);
         var bodies=new java.util.ArrayList<net.minecraft.world.entity.Mob>();
-        try{
-            b.setHealth(b.getMaxHealth()*.50F);float hp=b.getHealth();
-            for(int shot=0;shot<3;shot++){
+        // Manual player ticks don't advance the level clock used by grab and lock input.
+        // Allow four ticks for a new grab, retaining the mouth lock until the rim swap.
+        b.setHealth(b.getMaxHealth()*.50F);float hp=b.getHealth();
+        Runnable cleanup=()->{
+            ConsumeSystem.cancel(p);for(var m:bodies)m.discard();b.discard();
+            l.getChunkSource().removeRegionTicket(CAVE_TICKET,chunk,5,lease);
+            l.getChunkSource().removeRegionTicket(CAVE_TICKET,new net.minecraft.world.level.ChunkPos(den.south(35)),4,lease);
+        };
+        java.util.function.IntConsumer attempt=shot->{
+            try{
+                // Advance the encounter only during the scripted attempts, not the input gaps.
+                b.setNoAi(false);
                 boolean blocked=shot==0, jump=shot==2;
                 var state=b.spiderData().copy();state.putLong("NextMeal",0);state.putLong("NextMove",l.getGameTime()+500);
                 b.spiderData(state);b.tickCount=100;
@@ -71,7 +100,7 @@ public final class GrabInteractionGameTest {
                 b.spider.tick();
                 h.assertTrue(b.spider.feeding() && b.spiderData().getUUID("Prey").equals(food.getUUID()),"meal selects ordinary food while the evolved is wounded");
                 var feeding=b.spiderData().copy();feeding.putBoolean("PreyLeft",shot!=1);b.spiderData(feeding);
-                CombatTargeting.requestLock(p,b.getId(),SpiderAnatomy.MOUTH);
+                if(shot!=1)CombatTargeting.requestLock(p,b.getId(),SpiderAnatomy.MOUTH);
                 h.assertTrue(CombatTargeting.locked(p)==b,"can prelock the mouth from the cave floor");
                 ClawCombatSystem.handle(p,Action.GRAB);tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS));
                 h.assertTrue(ConsumeSystem.holding(p) && CombatTargeting.locked(p)==b,"prelocked mouth does not block grabbing wounded host");
@@ -99,7 +128,11 @@ public final class GrabInteractionGameTest {
                     System.out.println("CAVE_OFFER distance="+p.getEyePosition().distanceTo(mouth)+" jump="+jump+" flightTicks="+flight+" oral="+shot);
                 }
                 cargo.discard();food.discard();
-            }
+                b.setNoAi(true);
+            }catch(RuntimeException|Error ex){cleanup.run();throw ex;}
+        };
+        Runnable legCheck=()->{
+            b.setNoAi(false);
             h.assertTrue(b.spider.sealed(),"two physical mouth hits permanently seal healing");
             // After sealing the mouth, throw an ordinary body at a visible leg from the same cave floor.
             var at=p.position();int floorY=GreeneHiveCave.column(den,(int)Math.floor(at.x),(int)Math.floor(at.z)).floor();
@@ -119,8 +152,12 @@ public final class GrabInteractionGameTest {
             h.assertTrue(b.getHealth()<before && b.spiderData().getFloat("Wear"+limb)>0,
                     "quick throw hits preselected leg "+limb+" start="+p.position()+" impact="+ordinary.position()+" target="+aim);
             System.out.println("CAVE_JOINT_THROW leg="+limb+" distance="+p.getEyePosition().distanceTo(aim)+" flightTicks="+flight);
-        }finally{ConsumeSystem.cancel(p);for(var m:bodies)m.discard();b.discard();}
-        h.succeed();
+        };
+        h.startSequence().thenExecute(()->attempt.accept(0)).thenIdle(5)
+                .thenExecute(()->attempt.accept(1)).thenIdle(5)
+                .thenExecute(()->attempt.accept(2)).thenIdle(5)
+                .thenExecute(()->{try{legCheck.run();}finally{cleanup.run();}})
+                .thenSucceed();
     }
     @GameTest(template="wall_test",batch="crowd_grab",timeoutTicks=30)
     public static void nearbyAvailableBodyWinsInACrowd(GameTestHelper h){
@@ -219,6 +256,8 @@ public final class GrabInteractionGameTest {
         state.unlock(PowerForm.BLADE);state.activate(PowerForm.BLADE);
         var cow=h.spawn(EntityType.COW,3,2,5);cow.setNoAi(true);
         ConsumeSystem.request(p);tick(p,ConsumeVisual.captureDuration(PowerForm.BLADE));ConsumeSystem.throwTarget(p);tick(p,5);
+        h.assertTrue(Math.abs(net.minecraft.util.Mth.wrapDegrees(cow.getYRot()-p.getYRot()))<.01F,
+                "blade grip keeps the receiver facing until the sixth tick");
         h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.THROW,"retain body before release");
         tick(p,1);h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.FLIGHT&&p.getHealth()==10&&state.getEvolutionPoints()==0,"blade throw releases without reward");
         cow.discard();h.succeed();
@@ -248,13 +287,43 @@ public final class GrabInteractionGameTest {
         var p=player(h);var cow=h.spawn(EntityType.COW,3,2,5);cow.setNoAi(true);
         ClawCombatSystem.handle(p,Action.CONSUME);
         h.assertTrue(!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING),"secondary intent without held target does not auto-grab");
+        com.codex.blacklight.power.GrowthSystem.updateHealth(p);
+        p.setHealth(10);
+        float maximum=p.getMaxHealth(), units=com.codex.blacklight.power.CombatScale.units(p);
+        var quoted=com.codex.blacklight.power.AssimilationSystem.quote(p,cow);
         ClawCombatSystem.handle(p,Action.GRAB);ClawCombatSystem.handle(p,Action.CONSUME);
+        ClawCombatSystem.handle(p,Action.CONSUME);
         tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS));
         h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.CONSUME&&cow.isAlive()&&p.getHealth()==10,"RC49 queued right click starts consume only after capture");
         tick(p,ConsumeSequence.completionTick(PowerForm.CLAWS,false,ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).variant())-1);
         h.assertTrue(cow.isAlive()&&p.getHealth()==10,"queue cannot shorten the consume sequence");
         tick(p,2);ClawCombatSystem.handle(p,Action.CONSUME);tick(p,20);
-        h.assertTrue(cow.isRemoved()&&p.getHealth()==12&&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getEvolutionPoints()==3,"queued consume and repeated input pay exactly once");h.succeed();
+        double expectedMax=maximum+quoted.gain().totalHealth()*units;
+        double expectedHealth=Math.min(expectedMax,10.0/maximum*expectedMax+quoted.healing()*units);
+        h.assertTrue(cow.isRemoved()&&Math.abs(p.getHealth()-expectedHealth)<.001
+                &&Math.abs(p.getMaxHealth()-expectedMax)<.001&&ModAttachments.getData(p, ModAttachments.GROWTH).absorbed()==1
+                &&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getEvolutionPoints()==3,"queued consume and repeated input pay exactly once");
+        h.succeed();
+    }
+    @GameTest(template="wall_test",timeoutTicks=30)
+    public static void consumeConfirmsDuringFirstFourServerTicks(GameTestHelper h) {
+        confirmAfterDelay(h,1);
+    }
+    private static void confirmAfterDelay(GameTestHelper h,int delay) {
+        var p=player(h);var cow=h.spawn(EntityType.COW,3,2,5);cow.setNoAi(true);
+        ClawCombatSystem.handle(p,Action.GRAB);
+        // The FakePlayer helper advances player ticks only. Input debounce reads level time.
+        h.runAfterDelay(delay,()->{
+            tick(p,delay);
+            ClawCombatSystem.handle(p,Action.CONSUME);
+            tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS)-delay-1);
+            h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.CAPTURE,"capture shortened at delay "+delay);
+            tick(p,1);
+            h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.CONSUME,"missed confirmation at delay "+delay);
+            ConsumeSystem.cancel(p);cow.discard();
+            if(delay==4)h.succeed();
+            else confirmAfterDelay(h,delay+1);
+        });
     }
     @GameTest(template="wall_test",timeoutTicks=30)
     public static void grabKeyKeepsBodyAndPrimaryReleaseThrowsOnce(GameTestHelper h) {
@@ -276,7 +345,11 @@ public final class GrabInteractionGameTest {
                 tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS));
             }
             p.setXRot(75);
-            tick(p,5);
+            for(int age=1;age<GrabThrowMotion.RELEASE_TICK;age++){
+                tick(p,1);
+                h.assertTrue(Math.abs(net.minecraft.util.Mth.wrapDegrees(cow.getYRot()-p.getYRot()))<.01F,
+                        "ground throw keeps the held facing before release at tick "+age);
+            }
             h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.THROW,"throw waits for hand release");
             tick(p,1);ClawCombatSystem.handle(p,Action.THROW);ClawCombatSystem.handle(p,Action.CONSUME);
             h.assertTrue(cow.isAlive()&&com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.FLIGHT&&!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING),"throw releases hold and begins free flight");

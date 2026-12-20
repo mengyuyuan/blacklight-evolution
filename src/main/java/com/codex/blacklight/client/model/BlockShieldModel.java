@@ -186,13 +186,29 @@ public final class BlockShieldModel {
         }
         return handBias((float)Math.atan2(lateral,-rear),rightHand);
     }
+    // Deployment is shorter than the 10-tick toggle interval. Sample the server
+    // stamp directly so changing perspective or re-entering view cannot replay it.
+    static float shellStrength(UtilityState utility,boolean active,boolean paired,boolean rightHand,double now) {
+        if(utility.broken())return 0;
+        double age=Math.max(0,now-utility.changedAt());
+        if(!active) {
+            if((utility.previousDefense()&PowerForm.SHIELD.bit())==0)return 0;
+            return Math.max(0,1-(float)age*(paired?.125F:.208F));
+        }
+        if(utility.hitAt()>=utility.changedAt()&&utility.hitAt()<=now&&utility.hitAt()>0)return 1;
+        double lag=paired&&rightHand?4.0/3.0:0;
+        return Math.min(1,(float)Math.max(0,age-lag)*(paired?(rightHand?.178F:.19F):.273F));
+    }
+    // Only the shared parry response can drive the spines. The most recent
+    // durability change may be a soft hit during the same stroke.
+    static ParryPulse wristPulse(UtilityState utility,ParryPulse pulse,float trailing,float yaw) {
+        if(!pulse.active()||trailing<=0)return pulse;
+        return utility.guard().pulse().sample(wristAge(pulse,trailing),yaw);
+    }
     private static final class State {
-        long stamp = Long.MIN_VALUE, hit, routedAt=Long.MIN_VALUE;
-        float bias;
-        boolean enabled, broken;
-        float from, strength, hp;
+        long hit, routedAt=Long.MIN_VALUE;
+        float bias, hp;
         int stage;
-        double start;
         State(UtilityState data) { hit = data.hitAt(); hp = data.shield(); stage = data.damageStage(); }
     }
     private final List<Part> parts = new ArrayList<>();
@@ -276,25 +292,11 @@ public final class BlockShieldModel {
         State state=states.get(player);
         if(state==null&&!active&&(utility.previousDefense()&PowerForm.SHIELD.bit())==0)return;
         double now=(double)player.level().getGameTime()+partial;
-        if(state==null) {
-            state=new State(utility);states.put(player,state);
-            state.strength=!active?1:0;state.start=utility.changedAt();
-        }
-        if(state.stamp!=utility.changedAt()||state.enabled!=enabled||state.broken!=utility.broken()) {
-            state.from=state.strength;
-            state.start=state.stamp==Long.MIN_VALUE?utility.changedAt():now;
-            state.stamp=utility.changedAt();state.enabled=enabled;state.broken=utility.broken();
-        }
-        // Separate left and right growth clocks. Only the presentation is staggered.
-        double lag=paired&&enabled&&rightHand&&state.from<.02F?4.0/3.0:0;
-        float step=(float)Math.max(0,now-state.start-lag)*(paired?(enabled?(rightHand?.178F:.19F):.125F):(enabled?.273F:.208F));
-        state.strength=enabled?Math.min(1,state.from+step):Math.max(0,state.from-step);
-        if(enabled && utility.hitAt()>=state.stamp && utility.hitAt()<=now && utility.hitAt()>0) {
-            state.strength=1;
-        }
+        if(state==null){state=new State(utility);states.put(player,state);}
+        float shell=shellStrength(utility,active,paired,rightHand,now);
         int stage=utility.damageStage();
         boolean effects=!VisionPowerRenderer.drawingSilhouettes()&&!com.codex.blacklight.client.ShaderPackCompat.shadowPass();
-        if(state.strength<=.001F && !(active&&utility.broken()))return;
+        if(shell<=.001F && !(active&&utility.broken()))return;
         stack.pushPose();
         com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,com.codex.blacklight.client.animation.DefenseImpactPose.shield(player,partial));
         var hit=ModAttachments.getData(player, ModAttachments.DEFENSE_IMPACT);
@@ -343,18 +345,14 @@ public final class BlockShieldModel {
         var pose=stack.last();
         float xSign=mirror?-1F:1F;
         var response=ParryPulse.sample(player,partial);
-        boolean counter=paired&&enabled&&response.active()&&owned;
+        boolean counter=paired&&enabled&&response.active();
         float turn=counter?initialTurn(utility.guard().pulse()):0F;
         float side=handBias(turn,rightHand);
         float trailing=Math.max(0,-side);
-        if(counter&&trailing>0) {
-            float delayed=wristAge(response,trailing);
-            response=utility.guard().pulse().sample(delayed,net.minecraft.util.Mth.rotLerp(partial,player.yRotO,player.getYRot()));
-        }
+        response=wristPulse(utility,response,trailing,net.minecraft.util.Mth.rotLerp(partial,player.yRotO,player.getYRot()));
         boolean parry=counter&&response.active();
         float emphasis=1F-.62F*trailing;
-        // The successful counter owns its light clock. An older impact cannot relight
-        // the other hand, and a fresh ordinary hit supersedes a lingering counter.
+        // Give a fresh ordinary hit its own flash without cutting the stroke short.
         float elapsed=(float)(now-utility.hitAt());
         float flare=owned?(parry?flash(response.age())*emphasis:0F):catchLight(elapsed,bias);
         double beat=now*.265+player.getId();
@@ -383,7 +381,7 @@ public final class BlockShieldModel {
             for(int partIndex=0;partIndex<batch.size();partIndex++) {
                 Part p=batch.get(partIndex);
                 if(p.maxStage<stage)continue;
-                float strength=p.attachment&&active&&utility.broken()?1:state.strength;
+                float strength=p.attachment&&active&&utility.broken()?1:shell;
                 if(strength<=.001F)continue;
                 int packed=emission?LightTexture.FULL_BRIGHT:light;
                 boolean thorn=animate&&partIndex>=firstHorn;

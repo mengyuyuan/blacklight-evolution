@@ -20,7 +20,9 @@ import java.util.*;
 /** Separate weapon actions; server owns each contact and never trusts a client target. */
 public final class WeaponCombatSystem {
     private static final int COMBO_GRACE_TICKS=10;
-    private record Chain(int tick,WeaponMove move,com.codex.blacklight.power.PowerForm form,LivingEntity target,int beat,long confirmedAt){}
+    private record Chain(int expiresAt,WeaponMove move,com.codex.blacklight.power.PowerForm form,LivingEntity target,int beat,long confirmedAt){
+        boolean open(int now){return expiresAt-now>0;}
+    }
     private static final Map<ServerPlayer,Session> ACTIVE=new HashMap<>();
     private static final Map<ServerPlayer,Chain> CHAINS=new WeakHashMap<>();
     private record Buttons(WeaponButtons keys,int updated){boolean held(WeaponMove.Input input){return keys.held(input);}}
@@ -208,7 +210,7 @@ public final class WeaponCombatSystem {
         if(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).action()!=ClawCombatState.Action.IDLE)return;
         var last=CHAINS.get(p);
         WeaponMove move=null;
-        if(last!=null&&last.form==state.getActivePower()&&p.tickCount-last.tick<COMBO_GRACE_TICKS)
+        if(last!=null&&last.form==state.getActivePower()&&last.open(p.tickCount))
             move=last.move.followUp(input,state.getActivePower(),!p.onGround(),p.isSprinting());
         if(move==null)move=WeaponMove.choose(state.getActivePower(),input,!p.onGround(),p.isSprinting(),false);
         beginInput(p,move,input,held);
@@ -259,7 +261,7 @@ public final class WeaponCombatSystem {
         var previous=ACTIVE.put(p,s);var chain=CHAINS.remove(p);
         if(previous!=null&&previous.form==s.form&&(previous.confirmed||previous.charging)){
             s.beat=previous.beat;s.confirmedAt=previous.confirmedAt;
-        }else if(chain!=null&&chain.form==s.form&&p.tickCount-chain.tick<COMBO_GRACE_TICKS){
+        }else if(chain!=null&&chain.form==s.form&&chain.open(p.tickCount)){
             s.beat=chain.beat;s.confirmedAt=chain.confirmedAt;
         }
         com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).cancelLandingRecovery();
@@ -359,7 +361,12 @@ public final class WeaponCombatSystem {
         if(com.codex.blacklight.disguise.DisguiseSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p)){cancel(p);cancelHeldInput(p);return;}
         BackspineCombat.tick(p);
         if(p.onGround())AIR_HITS.remove(p);
-        var s=ACTIVE.get(p);if(s==null)return;
+        var s=ACTIVE.get(p);
+        if(s==null){
+            var last=CHAINS.get(p);
+            if(last!=null&&(!last.open(p.tickCount)||!p.isAlive()))clearCombo(p);
+            return;
+        }
         var state=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
         if(!p.isAlive()||p.isSpectator()||!state.isPrototypeMode()||state.getActivePower()!=s.form||com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING)
                 ||!WeaponMove.controls(s.form,p.getMainHandItem().isEmpty()&&p.getOffhandItem().isEmpty())){cancel(p);return;}
@@ -636,20 +643,38 @@ public final class WeaponCombatSystem {
         var travelInput=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).wallInput();
         if(recovery&&s.queued==null&&s.early==null&&(!s.move.aerial()||s.move.airCombo())
                 &&(travelInput.forward()!=0||travelInput.sideways()!=0)){
-            cancel(p);return;
+            if(s.move.aerial()||!s.move.basicCombo()){cancel(p);return;}
+            // Walking releases the animation, not the link. Keep the input buffer
+            // until a fresh press on the next tick cannot skip the link gate.
+            if((s.move.nextAttack()!=null||s.move.nextSpecial()!=null)&&t+1<linkTick(p,s))return;
+            finishMove(p,s,t,finishTick(p,s));return;
         }
-        if(s.queued!=null&&t>=com.codex.blacklight.power.PlayerInheritance.response(
-                p,s.move.end,Math.max(s.move.end,s.move.comboLinkTick()))&&canRequest(p)){
+        if(s.queued!=null&&t>=linkTick(p,s)&&canRequest(p)){
             // Replace the session directly and blend from the current follow-through pose.
             // No idle animation or empty visual packet may interrupt this transition.
             var next=s.move.followUp(s.queued,s.form,!p.onGround(),p.isSprinting());
             var queued=s.queued;s.queued=null;var keys=BUTTONS.get(p);
             if(next!=null)beginInput(p,next,queued,s.queuedHeld&&keys!=null&&keys.held(queued));
-        }else if(t>=((s.move.basicCombo()&&!s.move.aerial())
-                ?com.codex.blacklight.power.PlayerInheritance.response(p,s.move.end+2,s.move.duration):s.move.duration)){
-            if(s.move.basicCombo())CHAINS.put(p,new Chain(p.tickCount,s.move,s.form,s.target,s.confirmed?s.beat:0,s.confirmedAt));
-            finish(p);
+        }else{
+            int end=finishTick(p,s);
+            if(t>=end)finishMove(p,s,t,end);
         }
+    }
+    private static int linkTick(ServerPlayer p,Session s){
+        return com.codex.blacklight.power.PlayerInheritance.response(p,s.move.end,Math.max(s.move.end,s.move.comboLinkTick()));
+    }
+    private static int finishTick(ServerPlayer p,Session s){
+        return s.move.basicCombo()&&!s.move.aerial()
+                ?com.codex.blacklight.power.PlayerInheritance.response(p,s.move.end+2,s.move.duration):s.move.duration;
+    }
+    private static void finishMove(ServerPlayer p,Session s,int age,int end){
+        if(s.move.basicCombo()){
+            // Age uses the hitstop-adjusted action clock. Count grace from the
+            // same natural finish even if movement reclaimed the player early.
+            int expiresAt=p.tickCount+Math.max(0,end-age)+COMBO_GRACE_TICKS;
+            CHAINS.put(p,new Chain(expiresAt,s.move,s.form,s.target,s.confirmed?s.beat:0,s.confirmedAt));
+        }
+        finish(p);
     }
     private static boolean finishingDashStep(Session s,int tick){
         if(!s.sprintBlade && s.move!=WeaponMove.MUSCLE_RUSH)return false;
@@ -1324,10 +1349,11 @@ public final class WeaponCombatSystem {
         }
         return false;
     }
+    public static void clearCombo(ServerPlayer p){CHAINS.remove(p);}
     public static void cancel(ServerPlayer p){
         BackspineCombat.cancel(p);
         DevastatorSystem.cancel(p);
-        CHAINS.remove(p);
+        clearCombo(p);
         finish(p);
     }
     private static void finish(ServerPlayer p){

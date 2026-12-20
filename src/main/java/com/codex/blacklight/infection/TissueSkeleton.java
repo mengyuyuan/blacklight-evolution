@@ -7,6 +7,7 @@ import static com.codex.blacklight.infection.TissueLineage.ramp;
  * transform; the ground is not a child of the breathing or turning thorax. */
 public final class TissueSkeleton {
     public interface Rig extends TissueStride.Cell {
+        default float wingSpread(){return 0;}
         void head(float x,float y,float z,float pitch,float yaw,float roll,float size,float open);
     }
     public static final int DARK=0x221922,HIDE=0x392f3f,PLATE=0x5f505e,RED=0xd63747,BONE=0xe9cba9;
@@ -121,6 +122,7 @@ public final class TissueSkeleton {
         // Folded flight plates survive as the outer surfaces of the new forelimbs.
         float spread=bird?1.92F+.65F*g-.85F*b:.39F+.36F*f.shell();
         float fan=bird?.32F*speed*sin(p)+.08F*breath:0;
+        float open=bird?out.wingSpread():0;
         for(int j=0;j<3;j++){
             float len=(bird?5.7F:3.37F)+spread+offset-.71F*j;
             float x=sx+mass*(.56F+j*.34F);
@@ -139,13 +141,20 @@ public final class TissueSkeleton {
                 cell(ox+side*.54F,oy+2.99F*fx,z-1.85F,.84F*mass,.63F+.54F*fx,2.04F+.46F*fx,.28F,-side*.32F,side*.11F,major?0xc39983:EDGE);
                 cell(ox+side*1.19F*mass,oy+.82F*fx,z-.16F,.37F,.78F+.44F*fx,3.19F,.54F,-side*.29F,side*.09F,RED);
             }
-            cell(side*x,y,z,1.32F*mass,1.26F*mass,len,angle,-side*(.10F+.095F*j),side*.18F,j==1?HIDE:PLATE);
-            if(j==1)cell(side*(x+.79F*mass),y+.12F,z-.33F,.31F,.41F*mass,len*.84F,angle,-side*.195F,side*.18F,RED);
-            if(j==0)cell(side*x,y+.61F*mass,z-.13F,1.18F*mass,.59F*mass,len*.79F,angle,-side*.10F,side*.18F,major&&f.bulk()>.42F?MUSCLE:EDGE);
+            float spreadYaw=(.10F+.095F*j)+open*(1.04F-.13F*j);
+            // Rotate at the leading edge. The attachment remains buried in the shoulder.
+            x+=.43F*len*open*(.86F-.1F*j);
+            z+=len*.25F*open;
+            y+=open*(.72F-.23F*j);
+            angle+=open*(.07F+.11F*j);
+            cell(side*x,y,z,1.32F*mass,1.26F*mass,len,angle,-side*spreadYaw,side*.18F,j==1?HIDE:PLATE);
+            if(j==1)cell(side*(x+.79F*mass),y+.12F,z-.33F,.31F,.41F*mass,len*.84F,angle,-side*spreadYaw,side*.18F,RED);
+            if(j==0)cell(side*x,y+.61F*mass,z-.13F,1.18F*mass,.59F*mass,len*.79F,angle,-side*spreadYaw,side*.18F,major&&f.bulk()>.42F?MUSCLE:EDGE);
         }
         // A dangling arm becomes a weight-bearing foot without duplicating it.
         float planted=human?(major?ramp(.55F+b):ramp((b-.68F)/.32F)):
                 bird?(major?ramp(b/.75F):ramp((b-.52F)/.48F)):b;
+        planted*=1-open;
         float free=1-planted;
         float lift=free*(human?(major?2.2F:4.24F):bird?4.59F:0);
         float footX=sx+.42F+.76F*b+.73F*offset+f.radial()*.79F+(human?1.46F*b:hog?.63F:0);

@@ -107,6 +107,7 @@
     "client.PrototypeCameraProjectionMixin",
     "client.AgeableModelAccessor",
     "client.LivingConsumePoseMixin",
+    "client.OptionalSporeEmptyArmorMixin",
     "client.ConsumeModelPartMixin",
     "client.ConsumeLayerPoseMixin",
     "client.InfectedSlimeCoatMixin",

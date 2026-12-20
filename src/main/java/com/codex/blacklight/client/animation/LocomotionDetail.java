@@ -17,6 +17,9 @@ public final class LocomotionDetail {
     private record Frame(float pitch, float turn, float roll, float spread, float idle, float left, float right) {}
     private static final Frame REST = new Frame(0,0,0,0,0,0,0);
     private Frame previous = REST, current = REST;
+    private final TravelInertia inertia=new TravelInertia();
+    public TravelInertia.Frame inertia(float partial){return inertia.sample(partial);}
+    public void resetInertia(){inertia.reset();speed=0;previous=current=REST;}
     private float speed;
     private long last = Long.MIN_VALUE;
 
@@ -31,6 +34,10 @@ public final class LocomotionDetail {
         speed = next;
         boolean ground = key.startsWith("basic_idle") || key.equals("basic_walk") || key.equals("basic_run")
                 || key.startsWith("basic_sprint") || key.equals("basic_turn") || key.equals("basic_brake");
+        if(!continuous||player.isPassenger()||player.isSwimming()||player.isInWater()||player.getAbilities().flying)
+            inertia.reset();
+        else inertia.commit(travel,ground&&player.onGround(),key.equals("basic_parkour_small")
+                ||key.equals("basic_wall_top")||key.equals("basic_wall_vault"),player.isCrouching(),key.startsWith("basic_wall_"));
         boolean air = key.equals("basic_fall") || key.startsWith("basic_jump_") && !key.equals("basic_jump_charge");
         if ((!ground && !air) || player.isPassenger() || player.isSwimming() || player.isFallFlying()
                 || player.isInWater() || player.getAbilities().flying) {
@@ -97,6 +104,7 @@ public final class LocomotionDetail {
         pose.orElseEmpty("Head").rotation().rotateXYZ(-.43F*pitch-breath,.085F*turn,.065F*bank);
         side(pose,"L",1,spread,breath,grip,turn);
         side(pose,"R",-1,spread,breath,grip,turn);
+        inertia.sample(t).support(pose);
         fitFeet(rig,pose,mix(previous.left,current.left,t),mix(previous.right,current.right,t));
     }
 

@@ -209,7 +209,23 @@ public final class StandalonePlayerRendering {
                 event.getPackedLight(),net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,event.getArm()==HumanoidArm.LEFT);
     }
     @SubscribeEvent public static void arm(RenderArmEvent event) {
-        var current=hands;if(current==null||current.player()!=event.getPlayer())return;
+        var current=hands;
+        if(current==null || current.player()==event.getPlayer() && !current.probeOnly()){
+            var player=event.getPlayer();
+            if(com.codex.blacklight.client.tuning.MercerAppearance.sleeves(player)){
+                boolean sleeveLeft=event.getArm()==HumanoidArm.LEFT;
+                float partial=current==null?0:current.partial();
+                var renderer=rendererFor(player);
+                float growth=WeaponMorphTracker.sample(player,partial).coverage(sleeveLeft);
+                boolean guard=ModAttachments.peekData(player,ModAttachments.GRAB_STAGE,com.codex.blacklight.combat.ConsumeVisual.NONE)==0
+                        && UtilityPowerSystem.visualWeight(player,PowerForm.SHIELD,partial)>.35F
+                        && (sleeveLeft || com.codex.blacklight.power.ShieldGuard.dual(player));
+                if(renderer!=null && growth<.67F
+                        && !com.codex.blacklight.client.model.BlockArmorModel.get().covers(player,sleeveLeft?"left_arm":"right_arm",partial))
+                    renderer.renderCuff(player,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),sleeveLeft,growth,guard);
+            }
+        }
+        if(current==null||current.player()!=event.getPlayer())return;
         boolean left=event.getArm()==HumanoidArm.LEFT;
         var morph=WeaponMorphTracker.sample(event.getPlayer(),current.partial());
         boolean covered=com.codex.blacklight.client.model.BlockArmorModel.get().covers(event.getPlayer(),left?"left_arm":"right_arm",current.partial());
@@ -267,6 +283,7 @@ public final class StandalonePlayerRendering {
             com.codex.blacklight.client.model.MercerPlayerMesh.invalidate();
             com.codex.blacklight.client.model.MercerArmorMesh.invalidate();
             com.codex.blacklight.client.compat.YsmAppearanceBridge.invalidate();
+            com.codex.blacklight.client.tuning.MercerAppearance.invalidate();
             RENDERERS.clear();
             for(var skin:event.getSkins()){
                 net.minecraft.client.renderer.entity.player.PlayerRenderer vanilla=event.getSkin(skin);

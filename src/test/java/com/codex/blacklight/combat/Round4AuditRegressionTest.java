@@ -146,8 +146,17 @@ class Round4AuditRegressionTest {
         String cleanup = Files.readString(
                 Path.of("src/main/java/com/codex/blacklight/client/ClientSessionCleanup.java"), StandardCharsets.UTF_8);
         assertTrue(cleanup.contains("PrototypeChaseCamera.clearClientState()")
-                && cleanup.contains("ShaderPackCompat.clearClientState()")
-                && cleanup.contains("InfectedWoundTextures.reload()"));
+                && cleanup.contains("ShaderPackCompat.clearClientState()"));
+        String logout = cleanup.substring(cleanup.indexOf("public static void logout("),
+                cleanup.indexOf("public static void unload("));
+        assertTrue(logout.contains("clearAll()") && logout.contains("AuthoredInfectionParts.endSession()"));
+        String parts = Files.readString(
+                Path.of("src/main/java/com/codex/blacklight/client/renderer/AuthoredInfectionParts.java"),
+                StandardCharsets.UTF_8);
+        String endSession = parts.substring(parts.indexOf("public static void endSession()"),
+                parts.indexOf("public static void reload()"));
+        assertTrue(endSession.contains("InfectedWoundTextures.reload()")
+                && endSession.contains("AnatomicalTissue.reload()"));
 
         String debris = Files.readString(
                 Path.of("src/main/java/com/codex/blacklight/client/renderer/ContactTerrainDebris.java"), StandardCharsets.UTF_8);

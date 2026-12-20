@@ -6,7 +6,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 public final class GameplayBalanceConfig {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.BooleanValue CONTACT_ENABLED,LINEAGE_GUARANTEES,ECOLOGICAL_ORGANS;
-    public static final ForgeConfigSpec.DoubleValue CONTACT_CHANCE,VIAL_RADIUS,VIAL_CENTER,VIAL_EDGE,VIAL_DIRECT;
+    public static final ForgeConfigSpec.DoubleValue CONTACT_CHANCE,EXTERNAL_HOSTILE_FLOOR,PARASITE_CONTACT_CHANCE,VIAL_RADIUS,VIAL_CENTER,VIAL_EDGE,VIAL_DIRECT;
     public static final ForgeConfigSpec.IntValue CONTACT_COOLDOWN;
     public static final ForgeConfigSpec.DoubleValue GROWTH_SPEED,WORLD_ACCELERATION,WORLD_ACCELERATION_DAYS,INTEGRATION_SPEED,
             UNFED_INTEGRATION,FOOD_COST,FOOD_BASE,FOOD_PER_GENERATION,MEAL_MULTIPLIER,REPAIR_FRACTION,
@@ -52,11 +52,22 @@ public final class GameplayBalanceConfig {
     public static final ForgeConfigSpec.IntValue QUILL_AUTO_INTERVAL;
     public static final ForgeConfigSpec.IntValue QUILL_AUTO_PERCENT;
     public static final ForgeConfigSpec.DoubleValue QUILL_AUTO_DAMAGE;
+    public static final ForgeConfigSpec.DoubleValue BULLETDIVE_SPREAD;
+    public static final ForgeConfigSpec.IntValue BULLETDIVE_DEBRIS_LIMIT;
     static {
         var b=new ForgeConfigSpec.Builder();
+        b.comment("子弹俯冲的地形破坏。独立于角色伤害、盾构机和玩家的破块开关。").push("bulletdive");
+        BULLETDIVE_SPREAD=b.comment("高空俯冲的横向扩散系数。1 沿用旧版窄坑，12 至 80 格落差逐渐达到设定值。实际范围受地形与保护限制。")
+                .defineInRange("craterSpread",3.5D,1D,4D);
+        BULLETDIVE_DEBRIS_LIMIT=b.comment("每次俯冲最多让多少个普通土石方块执行掉落。-1 全部掉落，0 不掉普通土石。",
+                "仅作用于 blacklight:bulletdive_debris 标签。矿物、方块实体、容器内容和其他掉落仍按原规则处理。")
+                .defineInRange("commonBlockDropLimit",64,-1,65536);
+        b.pop();
         b.comment("感染传播。概率使用0～1；20 tick约1秒。仅服务端决定结果；不修改强制感染指令。").push("infection");
         CONTACT_ENABLED=b.comment("允许感染生物的近战攻击传播病毒。").define("contactEnabled",true);
-        CONTACT_CHANCE=b.comment("每个接触冷却窗口的近战感染概率；0关闭，1必定。").defineInRange("contactChance",.08,0,1);
+        CONTACT_CHANCE=b.comment("每个接触冷却窗口的基础近战感染概率。0 关闭全部接触感染，包括跨模组和穿透攻击。").defineInRange("contactChance",.08,0,1);
+        EXTERNAL_HOSTILE_FLOOR=b.comment("其他模组普通敌对生物的接触感染概率下限。设为 0 跟随基础概率。").defineInRange("externalHostileContactFloor",.35,0,1);
+        PARASITE_CONTACT_CHANCE=b.comment("识别为寄生类的生物单独使用此接触感染概率。0 关闭该类接触感染。仍受全局倍率、保护、冷却和生态上限约束。").defineInRange("parasiteContactChance",1.0,0,1);
         CONTACT_COOLDOWN=b.comment("同一受害者两次接触感染尝试的间隔；失败也进入冷却。").defineInRange("contactCooldownTicks",200,1,240000);
         VIAL_RADIUS=b.comment("摔瓶感染半径，单位方块；仍检查墙壁与真实距离。").defineInRange("vialRadius",16D,1,64);
         VIAL_DIRECT=b.comment("直接命中可感染生物时的概率；默认必定。玩家觉醒仍为自愿。").defineInRange("vialDirectHitChance",1D,0,1);

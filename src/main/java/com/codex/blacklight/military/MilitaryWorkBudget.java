@@ -19,6 +19,7 @@ public final class MilitaryWorkBudget {
         final LinkedHashMap<UUID, Long> pending = new LinkedHashMap<>();
         final Map<UUID, Long> granted = new HashMap<>();
         int used;
+        long nextCheck=Long.MIN_VALUE;
     }
     private final EnumMap<Kind, Queue> queues = new EnumMap<>(Kind.class);
     private long clock = Long.MIN_VALUE;
@@ -28,6 +29,7 @@ public final class MilitaryWorkBudget {
         if (now == clock) return;
         for (var queue : queues.values()) {
             queue.used = 0;
+            if(now<clock)queue.nextCheck=Long.MIN_VALUE;
             if (now < clock) { queue.granted.clear(); queue.pending.replaceAll((id, since) -> now); }
             else queue.granted.entrySet().removeIf(entry -> now - entry.getValue() > 200);
         }
@@ -35,17 +37,30 @@ public final class MilitaryWorkBudget {
     }
     public void enqueue(Kind kind, UUID id, long now) {
         if (kind == null || id == null) return;
-        advance(now); queues.get(kind).pending.put(id, now);
+        advance(now);
+        var q=queues.get(kind);
+        if(q.pending.put(id,now)==null){
+            Long last=q.granted.get(id);
+            q.nextCheck=Math.min(q.nextCheck,last==null?now:last+kind.interval);
+        }
     }
     public List<UUID> drain(Kind kind, long now) {
-        advance(now); var queue = queues.get(kind); var result = new ArrayList<UUID>();
+        advance(now);
+        var queue=queues.get(kind);
+        // The queue is drained by many actors in a tick. A new eligible ID can wake it immediately.
+        if(queue.pending.isEmpty()||queue.used>=kind.limit||now<queue.nextCheck)return List.of();
+        queue.nextCheck=Long.MAX_VALUE;
+        var result=new ArrayList<UUID>();
         var iterator = queue.pending.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
             if (now - entry.getValue() > 100) { iterator.remove(); continue; }
-            if (queue.used >= kind.limit) break;
+            if (queue.used >= kind.limit) { queue.nextCheck=now+1; break; }
             var previous = queue.granted.get(entry.getKey());
-            if (previous != null && now - previous < kind.interval) continue;
+            if (previous != null && now - previous < kind.interval) {
+                queue.nextCheck=Math.min(queue.nextCheck,previous+kind.interval);
+                continue;
+            }
             result.add(entry.getKey()); queue.granted.put(entry.getKey(), now); queue.used++; iterator.remove();
         }
         return List.copyOf(result);

@@ -148,7 +148,7 @@ public final class ApexWorldEcology {
                     && !mob.hasCustomName()
                     && mob.getHealth() <= mob.getMaxHealth() * 0.65F
                     && level.random.nextFloat() < (float) com.codex.blacklight.infection.OutbreakData.scaleChance(0.25D, com.codex.blacklight.infection.OutbreakData.infectionChanceMultiplier(level))) {
-                BlacklightInfectionSystem.infect(mob, null);
+                BlacklightInfectionSystem.infectNaturally(mob, null);
             }
         }
     }

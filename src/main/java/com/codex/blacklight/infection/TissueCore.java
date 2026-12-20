@@ -27,8 +27,9 @@ public enum TissueCore {
     public final String id;
     private final String key;
     TissueCore(String id){this.id=id;key="blacklight:"+id;}
+    private static final TissueCore[] BASES={MUSCLE,CARAPACE,JAW,GRASP,CREST};
     /** Frozen aggregate.2 mapping. Never use the expanded enum length here. */
-    public static TissueCore forSeed(long seed){return values()[(int)(TissueGrowth.sample(TissueGrowth.mix(seed),846)*5)];}
+    public static TissueCore forSeed(long seed){return BASES[(int)(TissueGrowth.sample(TissueGrowth.mix(seed),846)*5)];}
     /** New IDs append to the original 35. Serialized IDs and five-way visual seed buckets never move. */
     public boolean specialized(){return ordinal()>=PATAGIAL_WING.ordinal();}
     public int socketRole(){return switch(this){

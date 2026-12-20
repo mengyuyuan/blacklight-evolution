@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.model;
 
 import com.codex.blacklight.animation.P1MilitaryMotion;
+import com.codex.blacklight.client.ShaderPackCompat;
 
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.firearms.FirearmItem;
@@ -17,7 +18,31 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     private final boolean military;
     private final ModelPart[] equipment;
     private final ModelPart[] ranks = new ModelPart[8];
-    private final ModelPart modelRoot,carry,rightForearm,leftForearm,rightShin,leftShin,rightFoot,leftFoot;
+    private final ModelPart[] poseParts;
+    private final BlackwatchParts[] renderParts;
+    private static final Map<BlackwatchParts[],Boolean> UNIFORMS=new WeakHashMap<>();
+
+    /** Match the renderer's two materials at reload. These weak keys never keep a
+     * replaced renderer alive, and the source image is released before entering a world. */
+    public static void checkUniforms(net.minecraft.server.packs.resources.ResourceManager resources){
+        for(var parts:UNIFORMS.keySet())for(var part:parts)part.checkCoverage(null);
+        if(UNIFORMS.isEmpty())return;
+        int count=0;
+        for(int i=0;i<2;i++){
+            var path="textures/entity/"+(i==0?"blackwatch":"military")+"_soldier_layered.png";
+            var image=resources.getResource(new net.minecraft.resources.ResourceLocation("blacklight",path));
+            if(image.isEmpty()||resources.getResource(new net.minecraft.resources.ResourceLocation("blacklight",path+".mcmeta")).isPresent())continue;
+            try(var input=image.get().open();var texture=com.mojang.blaze3d.platform.NativeImage.read(input)){
+                if(texture.getWidth()>1024||texture.getHeight()>1024)continue;
+                for(var entry:UNIFORMS.entrySet())if(entry.getValue()==(i!=0))
+                    for(var part:entry.getKey())count+=part.checkCoverage(texture);
+            }catch(java.io.IOException|RuntimeException unavailable){
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Unverified uniform coverage: {}",path,unavailable);
+            }
+        }
+        com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Verified {} opaque uniform cubes in {} models",count,UNIFORMS.size());
+    }
+    private final ModelPart carry,rightForearm,leftForearm,rightShin,leftShin,rightFoot,leftFoot;
     private final Map<ModelPart,ModelPart> ragdollOwners=new IdentityHashMap<>();
     private final Map<String,ModelPart> weapons = new LinkedHashMap<>();
     private final ModelPart[] forearmEquipment = new ModelPart[2];
@@ -26,11 +51,34 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     private final ModelPart[][] shinCommands = new ModelPart[3][2];
     private static final BlackwatchReferenceProfile REFERENCE=BlackwatchReferenceProfile.load();
     private static final Map<String,java.util.List<BlackwatchReferenceProfile.WeaponPart>> WEAPON_PARTS=REFERENCE.weapons();
+    private final Map<String,ModelPart[]> magazines=new HashMap<>();
+    // State is scoped to one soldier and one model. An identical main pass may consume
+    // the shadow solution once, before interpolation advances. Never keep a pose stack.
+    static final class ShadowSample {
+        private long frame;
+        private float age,swing,amount,yaw,pitch;
+        private BlackwatchRigPose.Pose pose;
+        void store(long frame,float age,float swing,float amount,float yaw,float pitch,BlackwatchRigPose.Pose pose){
+            this.frame=frame;this.age=age;this.swing=swing;this.amount=amount;
+            this.yaw=yaw;this.pitch=pitch;this.pose=pose;
+        }
+        BlackwatchRigPose.Pose take(long frame,float age,float swing,float amount,float yaw,float pitch){
+            var result=pose;
+            pose=null;
+            return result!=null&&frame>0&&frame==this.frame&&this.age==age&&this.swing==swing&&this.amount==amount
+                    &&this.yaw==yaw&&this.pitch==pitch?result:null;
+        }
+    }
     private static final class ActorState {
+        final ShadowSample shadow=new ShadowSample();
         final FirearmViewState view=new FirearmViewState();
         final BlackwatchGait gait=new BlackwatchGait();
+        BlackwatchRigPose.Pose distantPose;
+        long sampledTick;
+        String weapon;
+        int phase;
         double at=Double.NaN,movement,crouch,aimYaw,aimPitch,aimWeight,radioWeight,radioProgress;
-        void reset(){view.reset();gait.reset();at=Double.NaN;movement=crouch=aimYaw=aimPitch=aimWeight=radioWeight=radioProgress=0;}
+        void reset(){shadow.pose=null;distantPose=null;view.reset();gait.reset();at=Double.NaN;movement=crouch=aimYaw=aimPitch=aimWeight=radioWeight=radioProgress=0;}
     }
     // Shared renderer models never share animation clocks or a strong reference to an entity.
     private final Map<MilitarySoldier,ActorState> actors=new WeakHashMap<>();
@@ -49,7 +97,20 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     }
     @Override public void renderToBuffer(com.mojang.blaze3d.vertex.PoseStack pose,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha){
         var actor=drawnActor;drawnActor=null;
-        super.renderToBuffer(pose,out,light,overlay,red,green,blue,alpha);
+        // Capture, disguise, ragdoll and decorated consumers need the original part hooks.
+        if(actor!=null&&!young&&renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder
+                &&!com.codex.blacklight.client.renderer.AdaptiveRagdoll.hasActiveFrame()
+                &&!com.codex.blacklight.client.renderer.InfectedMorphology.hasActiveContext()){
+            boolean distant=alpha==1F&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,pose.last().pose());
+            // Only small equipment and weapon fittings can disappear from a distant shadow.
+            // Light-space faces cannot be culled using the main camera's normals.
+            boolean trimShadow=alpha==1F&&com.codex.blacklight.client.renderer.BattleFrames.trimShadow(actor);
+            try(var page=alpha==1F?com.codex.blacklight.client.renderer.ShaderQuads.begin(out):null){
+                boolean sun=page!=null&&trimShadow&&com.codex.blacklight.client.renderer.CrowdDetail.sunlight(
+                        pose.last().pose(),com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
+                for(var part:renderParts)part.draw(pose,out,light,overlay,red,green,blue,alpha,distant,trimShadow,sun);
+            }
+        }else super.renderToBuffer(pose,out,light,overlay,red,green,blue,alpha);
         if(actor==null||!carry.visible||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!(actor.getMainHandItem().getItem() instanceof FirearmItem gun))return;
         var point=muzzlePosition(pose,gun.definition().id());if(point==null)return;
         com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix().transform(point);
@@ -60,7 +121,11 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     public BlackwatchModel(ModelPart root, boolean military) {
         super(root);
         this.military=military;
-        modelRoot=root;carry=body.getChild("carry");
+        poseParts=root.getAllParts().toArray(ModelPart[]::new);
+        renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
+                ?BlackwatchParts.collect(headParts(),bodyParts()):null;
+        if(renderParts!=null)UNIFORMS.put(renderParts,military);
+        carry=body.getChild("carry");
         rightForearm=rightArm.getChild("forearm");leftForearm=leftArm.getChild("forearm");
         rightShin=rightLeg.getChild("shin");leftShin=leftLeg.getChild("shin");
         rightFoot=rightShin.getChild("foot");leftFoot=leftShin.getChild("foot");
@@ -71,7 +136,13 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             rightArm.getChild("equipment"), leftArm.getChild("equipment"),
             rightLeg.getChild("equipment"), leftLeg.getChild("equipment")};
         for (int i=0; i<8; i++) ranks[i] = body.getChild("rank_"+i);
-        for(String kind:WEAPON_PARTS.keySet())weapons.put(kind,carry.getChild("weapon_mount").getChild(kind));
+        for(String kind:WEAPON_PARTS.keySet()){
+            var mount=carry.getChild("weapon_mount").getChild(kind);
+            weapons.put(kind,mount);
+            magazines.put(kind,WEAPON_PARTS.get(kind).stream()
+                    .filter(p->com.codex.blacklight.firearms.FirearmReloadMotion.magazinePart(p.name()))
+                    .map(p->mount.getChild(p.name())).toArray(ModelPart[]::new));
+        }
         String[] parents={"head","body","right_arm","left_arm","right_leg","left_leg"};
         String[] roles={"team_leader","officer","commander"};
         for(int i=0;i<roles.length;i++) for(int j=0;j<parents.length;j++)
@@ -459,6 +530,14 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             rightArm.zRot=s*.35F;leftArm.zRot=s*.35F;
         }
     }
+    public static void prepareMotion(){
+        BlackwatchLegPose.class.getNestMembers();
+        var pose=BlackwatchRigPose.solve(0,0,false,0,1);
+        var library=P1MilitaryMotion.local();
+        if(library!=null)pose=BlackwatchRigPose.original(pose,library.sample("aim",0),1,0,0,0);
+        BlackwatchLegPose.support(pose);
+    }
+
     private static double blend(double current,double target,double delta){return current+(target-current)*(1-Math.exp(-Math.max(0,delta)*.3));}
     static P1MilitaryMotion.Frame kneelingFrame(P1MilitaryMotion motion,double crouch,double reload,double shotAge){
         double frame=Math.max(0,Math.min(1,crouch))*Math.min(11,motion.frames("crouch"));
@@ -469,32 +548,44 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         if(crouch>=1&&motion.hasClip("fire_kneel"))return motion.sample("fire_kneel",Double.isFinite(shotAge)?Math.min(motion.frames("fire_kneel"),shotAge*30):0);
         return motion.sample("crouch",frame);
     }
-    @Override public void setupAnim(MilitarySoldier entity,float swing,float amount,float age,float yaw,float pitch){
+    private boolean resetEquipment(MilitarySoldier entity,float swing,float amount,float age,float yaw,float pitch){
         drawnActor=entity;
         // These objects are shared across NPCs and disguise/grab views: restore the entire added hierarchy first.
-        modelRoot.getAllParts().forEach(ModelPart::resetPose);
+        for(var part:poseParts)part.resetPose();
         super.setupAnim(entity,swing,amount,age,yaw,pitch);hat.visible=false;carry.visible=false;
         rightForearm.visible=true;leftForearm.visible=true;
         rightArm.x=-6;rightArm.y=0;leftArm.x=6;leftArm.y=0;
-        for(var part:equipment)part.visible=entity.equipped();for(var part:forearmEquipment)part.visible=entity.equipped();for(var part:shinEquipment)part.visible=entity.equipped();
+        // SynchedEntityData crosses a lock. Snapshot the uniform once for this pose.
+        boolean equipped=entity.equipped();
+        for(var part:equipment)part.visible=equipped;
+        for(var part:forearmEquipment)part.visible=equipped;
+        for(var part:shinEquipment)part.visible=equipped;
         int role=switch(entity.commandRole()){case TEAM_LEADER->0;case OFFICER->1;case COMMANDER->2;default->-1;};
-        for(int i=0;i<3;i++){for(var part:commandParts[i])part.visible=entity.equipped()&&i==role;for(var part:forearmCommands[i])part.visible=entity.equipped()&&i==role;for(var part:shinCommands[i])part.visible=entity.equipped()&&i==role;}
+        for(int i=0;i<3;i++){
+            boolean visible=equipped&&i==role;
+            for(var part:commandParts[i])part.visible=visible;
+            for(var part:forearmCommands[i])part.visible=visible;
+            for(var part:shinCommands[i])part.visible=visible;
+        }
         boolean commandHead=role>=1;if(military&&commandHead)equipment[0].visible=false;
         for(var part:hoodShell)part.visible=!commandHead;for(var part:patrolPacks)if(part!=null)part.visible=!commandHead;
-        for(int i=0;i<ranks.length;i++)ranks[i].visible=entity.equipped()&&i==entity.rank().ordinal();
-        var stack=entity.getMainHandItem();var gun=stack.getItem() instanceof FirearmItem item?item:null;
-        var state=actors.computeIfAbsent(entity,ignored->new ActorState());
+        int rank=equipped?entity.rank().ordinal():-1;
+        for(int i=0;i<ranks.length;i++)ranks[i].visible=i==rank;
+        return equipped;
+    }
+
+    private boolean riding(MilitarySoldier entity,ActorState state,float age){
         if(com.codex.blacklight.military.aircraft.HelicopterRappel.clientActive(entity)){
             // Authored grip/leg pose; source zipline clip samples are not yet retargeted to this rig.
             state.reset();body.xRot=.08F;head.xRot=.12F;
             rightArm.setRotation(-2.35F,-.16F,.1F);leftArm.setRotation(-1.15F,.18F,-.12F);
             rightForearm.xRot=-.6F;leftForearm.xRot=-.85F;
             rightLeg.xRot=-.35F;leftLeg.xRot=-.6F;rightShin.xRot=.6F;leftShin.xRot=.9F;
-            return;
+            return true;
         }
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter aircraft){
             state.reset();applyVehicleSeatPose(aircraft.pilot().slot(entity.getUUID())<2);
-            com.codex.blacklight.client.vehicle.HelicopterPose.apply(this,aircraft,entity,age-entity.tickCount);return;
+            com.codex.blacklight.client.vehicle.HelicopterPose.apply(this,aircraft,entity,age-entity.tickCount);return true;
         }
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle){
             state.reset();
@@ -503,31 +594,15 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             applyVehicleSeatPose(driver,com.codex.blacklight.client.vehicle.VehicleSeatPose.drop(vehicle.definition()));
             var drive=com.codex.blacklight.military.vehicle.VehicleDrivingAnimation.current(vehicle);
             applyVehicleDrivingMotion(driver,(float)drive.steerRad(),(float)drive.pitchDeg(),(float)drive.rollDeg());
-            return;
+            return true;
         }
-        if(!entity.equipped()||gun==null||com.codex.blacklight.combat.ConsumeControl.protectedEntity(entity)){
-            state.reset();return;
-        }
-        var ammo=FirearmItem.state(stack,0);var definition=gun.definition();long tick=entity.level().getGameTime();
-        state.view.observe(definition.id(),0,ammo.magazine(),ammo.readyAt(),definition.cooldownTicks(),definition.reloadTicks(),tick,true,com.codex.blacklight.firearms.FirearmReloadSystem.started(stack));
-        double clock=tick+(age-Math.floor(age)),delta=Double.isFinite(state.at)?Math.min(3,Math.max(0,clock-state.at)):1;
-        var original=P1MilitaryMotion.local();double partial=Math.max(0,Math.min(1,age-entity.tickCount));
-        state.gait.update(entity.xo+(entity.getX()-entity.xo)*partial,entity.zo+(entity.getZ()-entity.zo)*partial,clock,entity.onGround(),original);
-        state.at=clock;state.movement=blend(state.movement,amount,delta);
-        state.crouch=entity.isCrouching()?Math.min(1,state.crouch+delta/8):Math.max(0,state.crouch-delta/8);
-        float gunYaw=entity.gunAimYaw((float)partial);
-        // The server's bounded bearing drives both rigid grips. Do not multiply
-        // it by .65 or smooth it again: that would disagree with its firing gate.
-        state.aimYaw=Float.isFinite(gunYaw)?Math.toRadians(net.minecraft.util.Mth.wrapDegrees(gunYaw-net.minecraft.util.Mth.rotLerp((float)partial,entity.yBodyRotO,entity.yBodyRot)))
-                :blend(state.aimYaw,Math.toRadians(yaw)*.65,delta);
-        state.aimPitch=blend(state.aimPitch,Math.toRadians(pitch)*.75,delta);
-        state.aimWeight=blend(state.aimWeight,Float.isFinite(gunYaw)||entity.phase()==1||entity.phase()==2?1:0,delta);
-        double meleeAge=entity.meleeStarted()<0?Double.POSITIVE_INFINITY:(clock-entity.meleeStarted())/20;
-        double reloadProgress=state.view.reloadProgress(clock);
-        state.radioWeight=blend(state.radioWeight,entity.radioStarted()>=0?1:0,delta);
-        if(entity.radioStarted()>=0)state.radioProgress=Math.max(0,Math.min(1,(clock-entity.radioStarted())/com.codex.blacklight.military.MilitaryTactics.RADIO_TICKS));
+        return false;
+    }
+
+    private static BlackwatchRigPose.Pose resolvePose(MilitarySoldier entity,ActorState state,float age,double clock,
+                                                       double meleeAge,double reloadProgress,P1MilitaryMotion original){
         var rigPose=BlackwatchRigPose.animated(state.aimYaw,state.aimPitch,entity.getMainArm()==net.minecraft.world.entity.HumanoidArm.LEFT,
-                state.view.reloadProgress(clock),1,age/20d,state.gait.weight()*.5,state.crouch,state.view.shotAgeSeconds(clock),
+                reloadProgress,1,age/20d,state.gait.weight()*.5,state.crouch,state.view.shotAgeSeconds(clock),
                 meleeAge,state.aimWeight,state.gait.phase(),state.gait.running());
         P1MilitaryMotion.Frame stride=null;
         if(original!=null&&state.gait.weight()>.001&&state.crouch<.01&&!(meleeAge>=0&&meleeAge<1)){
@@ -550,17 +625,83 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
                     ?BlackwatchRigPose.radioOriginal(rigPose,original,state.radioProgress,state.radioWeight,state.aimYaw,state.aimPitch)
                     :BlackwatchRigPose.radio(rigPose,state.radioWeight);
         }
-        double hitTicks=entity.hitStarted()<0?Double.POSITIVE_INFINITY:clock-entity.hitStarted();
+        long impact=entity.hitStarted();
+        double hitTicks=impact<0?Double.POSITIVE_INFINITY:clock-impact;
         if(!(meleeAge>=0&&meleeAge<1))rigPose=BlackwatchRigPose.standingHit(rigPose,hitTicks,state.aimWeight);
         if(stride!=null)rigPose=BlackwatchLegPose.locomotion(rigPose,stride,state.gait.weight());
         rigPose=BlackwatchLegPose.support(rigPose);
-        applyReferencePose(rigPose);
-        var reload=com.codex.blacklight.firearms.FirearmReloadMotion.sample(state.view.reloadProgress(clock));
+        return rigPose;
+    }
+    private void equip(String weapon,double progress){
+        var reload=com.codex.blacklight.firearms.FirearmReloadMotion.sample(progress);
         for(var entry:weapons.entrySet()){
-            entry.getValue().visible=entry.getKey().equals(definition.id());
-            for(var p:WEAPON_PARTS.get(entry.getKey()))if(com.codex.blacklight.firearms.FirearmReloadMotion.magazinePart(p.name())){
-                var part=entry.getValue().getChild(p.name());part.y=(float)(reload.magazineDrop()*16);part.visible=reload.magazineVisible();
+            entry.getValue().visible=entry.getKey().equals(weapon);
+            if(!entry.getValue().visible)continue;
+            for(var part:magazines.get(entry.getKey())){
+                part.y=(float)(reload.magazineDrop()*16);part.visible=reload.magazineVisible();
             }
         }
+    }
+    @Override public void setupAnim(MilitarySoldier entity,float swing,float amount,float age,float yaw,float pitch){
+        boolean equipped=resetEquipment(entity,swing,amount,age,yaw,pitch);
+        var stack=entity.getMainHandItem();var gun=stack.getItem() instanceof FirearmItem item?item:null;
+        var state=actors.get(entity);
+        if(state==null){
+            state=new ActorState();
+            actors.put(entity,state);
+        }
+        if(riding(entity,state,age))return;
+        if(!equipped||gun==null||com.codex.blacklight.combat.ConsumeControl.protectedEntity(entity)){
+            state.reset();return;
+        }
+        var definition=gun.definition();long tick=entity.level().getGameTime();
+        boolean shadow=ShaderPackCompat.shadowPass();
+        int phase=entity.phase();
+        boolean same=state.sampledTick==tick&&state.phase==phase&&definition.id().equals(state.weapon);
+        var shared=state.shadow.take(ShaderPackCompat.renderFrame(),age,swing,amount,yaw,pitch);
+        // The first pass already sampled the same actor and the same interpolated
+        // frame. Restore the shared pose directly after resetting the shared model.
+        if(same&&!shadow&&shared!=null&&com.codex.blacklight.client.renderer.BattleFrames.shaderView()){
+            applyReferencePose(shared);
+            equip(definition.id(),state.view.reloadProgress(state.at));
+            return;
+        }
+        var ammo=FirearmItem.state(stack,0);
+        state.view.observe(definition.id(),0,ammo.magazine(),ammo.readyAt(),definition.cooldownTicks(),definition.reloadTicks(),tick,true,com.codex.blacklight.firearms.FirearmReloadSystem.started(stack));
+        double clock=tick+(age-Math.floor(age)),delta=Double.isFinite(state.at)?Math.min(3,Math.max(0,clock-state.at)):1;
+        var original=P1MilitaryMotion.local();double partial=Math.max(0,Math.min(1,age-entity.tickCount));
+        state.gait.update(entity.xo+(entity.getX()-entity.xo)*partial,entity.zo+(entity.getZ()-entity.zo)*partial,clock,entity.onGround(),original);
+        state.at=clock;state.movement=blend(state.movement,amount,delta);
+        state.crouch=entity.isCrouching()?Math.min(1,state.crouch+delta/8):Math.max(0,state.crouch-delta/8);
+        float gunYaw=entity.gunAimYaw((float)partial);
+        // The server's bounded bearing drives both rigid grips. Do not multiply
+        // it by .65 or smooth it again: that would disagree with its firing gate.
+        state.aimYaw=Float.isFinite(gunYaw)?Math.toRadians(net.minecraft.util.Mth.wrapDegrees(gunYaw-net.minecraft.util.Mth.rotLerp((float)partial,entity.yBodyRotO,entity.yBodyRot)))
+                :blend(state.aimYaw,Math.toRadians(yaw)*.65,delta);
+        state.aimPitch=blend(state.aimPitch,Math.toRadians(pitch)*.75,delta);
+        state.aimWeight=blend(state.aimWeight,Float.isFinite(gunYaw)||phase==1||phase==2?1:0,delta);
+        long melee=entity.meleeStarted(),radio=entity.radioStarted(),hit=entity.hitStarted();
+        double meleeAge=melee<0?Double.POSITIVE_INFINITY:(clock-melee)/20;
+        double reloadProgress=state.view.reloadProgress(clock);
+        state.radioWeight=blend(state.radioWeight,radio>=0?1:0,delta);
+        if(radio>=0)state.radioProgress=Math.max(0,Math.min(1,(clock-radio)/com.codex.blacklight.military.MilitaryTactics.RADIO_TICKS));
+        // Sample ordinary distant strides at 20 Hz. Keep root interpolation, shot tracking,
+        // attack/reload timing, the shot and muzzle effects on the original render clock.
+        boolean paced=com.codex.blacklight.client.renderer.BattleFrames.pace(entity)
+                &&!com.codex.blacklight.client.renderer.AdaptiveRagdoll.hasActiveFrame()
+                &&!com.codex.blacklight.client.renderer.InfectedMorphology.hasActiveContext()
+                &&!(meleeAge>=0&&meleeAge<1)&&!(reloadProgress>0&&reloadProgress<1)
+                &&state.radioWeight<=.001&&state.view.shotAgeSeconds(clock)>.35
+                &&(hit<0||clock-hit>9);
+        if(paced&&state.distantPose!=null&&same){
+            applyReferencePose(state.distantPose);
+        }else{
+            var rigPose=resolvePose(entity,state,age,clock,meleeAge,reloadProgress,original);
+            applyReferencePose(rigPose);
+            if(shadow)state.shadow.store(ShaderPackCompat.renderFrame(),age,swing,amount,yaw,pitch,rigPose);
+            state.distantPose=paced?rigPose:null;
+            state.sampledTick=tick;state.phase=phase;state.weapon=definition.id();
+        }
+        equip(definition.id(),reloadProgress);
     }
 }

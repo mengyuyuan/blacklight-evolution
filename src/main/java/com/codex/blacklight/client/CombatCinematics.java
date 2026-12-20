@@ -97,7 +97,7 @@ public final class CombatCinematics {
         if(!event.usedConfiguredFov()||event.getCamera()!=mc.gameRenderer.getMainCamera()||blocked(mc))return;
         if(!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
         double now=seconds();
-        double p=accent.value(now)*accent.weight(now)*PresentationSettings.shake()*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.fovEffectScale().get();
+        double p=accent.value(now)*accent.weight(now)*PresentationSettings.fov()*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.fovEffectScale().get();
         if(p<.002)return;
         // Chase mode already moves the camera and narrows the lens on contact.
         double punch=com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()?.018:.035;

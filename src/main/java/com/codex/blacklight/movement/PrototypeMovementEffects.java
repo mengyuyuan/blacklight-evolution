@@ -118,8 +118,8 @@ public final class PrototypeMovementEffects {
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, wallState),
                 contact.x, contact.y, contact.z, 18,
                 0.30D, 0.48D, 0.30D, 0.14D);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
-                contact.x, contact.y, contact.z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+        spawnDirected(level,ModParticles.CONTACT_DUST.get(),contact.x,contact.y,contact.z,
+                -wallDirection.x*.08,.025,-wallDirection.z*.08);
         level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),
                 contact.x, contact.y, contact.z, 2,
                 0.10D, 0.22D, 0.10D, 0.025D);
@@ -132,11 +132,9 @@ public final class PrototypeMovementEffects {
         ServerLevel level = player.serverLevel();
         Vec3 edge = player.position().add(wallDirection.scale(0.34D)).add(0.0D, 0.22D, 0.0D);
         level.sendParticles(ParticleTypes.CLOUD, edge.x, edge.y, edge.z,
-                12, 0.32D, 0.16D, 0.32D, 0.08D);
+                3, .19, .04, .19, .025);
         level.sendParticles(BIOMASS_RED, edge.x, edge.y, edge.z,
-                10, 0.24D, 0.20D, 0.24D, 0.06D);
-        level.sendParticles(ParticleTypes.CLOUD, edge.x, edge.y, edge.z,
-                3, 0.24D, 0.16D, 0.24D, 0.0D);
+                6, .22, .12, .22, .045);
         ModWeaponSounds.play(player, PowerForm.NONE, "swing", edge, 0.45F, 1.10F);
         BlockPos edgePos = BlockPos.containing(edge);
         BlockState edgeState = level.getBlockState(edgePos);
@@ -171,11 +169,12 @@ public final class PrototypeMovementEffects {
         Vec3 burst = player.position().subtract(forward.scale(0.30D));
         level.sendParticles(terrainParticle(player), burst.x, player.getY() + 0.08D, burst.z,
                 16, 0.42D, 0.10D, 0.42D, 0.13D);
-        level.sendParticles(ParticleTypes.CLOUD, burst.x, player.getY() + 0.16D, burst.z,
-                10, 0.38D, 0.12D, 0.38D, 0.10D);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
-                burst.x, player.getY() + 0.35D, burst.z,
-                1, 0.0D, 0.0D, 0.0D, 0.0D);
+        // Two low outward streaks keep the path between the runner and the camera clear.
+        for(int sign=-1;sign<=1;sign+=2){
+            double x=sign*forward.z,z=-sign*forward.x;
+            spawnDirected(level,ParticleTypes.CLOUD,burst.x+x*.28,player.getY()+.07,burst.z+z*.28,
+                    x*.14-forward.x*.08,.012,z*.14-forward.z*.08);
+        }
         level.sendParticles(BIOMASS_RED, burst.x, player.getY() + 0.30D, burst.z,
                 8, 0.30D, 0.28D, 0.30D, 0.055D);
         level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),
@@ -265,9 +264,8 @@ public final class PrototypeMovementEffects {
                 contact.x, contact.y, contact.z,
                 12 + Math.round(intensity * 18.0F), 0.34D, 0.55D, 0.34D,
                 0.10D + intensity * 0.08D);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
-                contact.x, contact.y, contact.z, 1,
-                0.0D, 0.0D, 0.0D, 0.0D);
+        level.sendParticles(ModParticles.CONTACT_DUST.get(),
+                contact.x,contact.y-.42,contact.z,2,.16,.04,.16,.025);
         level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),
                 contact.x, contact.y, contact.z, 2,
                 0.16D, 0.28D, 0.16D, 0.035D);
@@ -299,8 +297,11 @@ public final class PrototypeMovementEffects {
 
     public static LandingImpact.Profile onLanding(ServerPlayer player,
                                                   LandingImpact.Observation observation) {
-        LandingImpact.Profile impact = LandingImpact.profile(
-                observation.fallDistance(), observation.downwardSpeed());
+        return onLanding(player,LandingImpact.profile(observation.fallDistance(),observation.downwardSpeed()),Vec3.ZERO);
+    }
+
+    static LandingImpact.Profile onLanding(ServerPlayer player,LandingImpact.Profile impact,Vec3 rollDirection) {
+        boolean rolling=rollDirection.horizontalDistanceSqr()>.01;
         LandingImpact.Strength strength = impact.strength();
         if (strength == LandingImpact.Strength.NONE) return impact;
 
@@ -317,11 +318,7 @@ public final class PrototypeMovementEffects {
         double phase = Math.toRadians(player.getYRot())
                 + (player.level().getGameTime() & 7L) * 0.17D;
         int debrisTotal = 0;
-        int chunkBudget = Math.min(4, switch (strength) {
-            case HEAVY -> 5;
-            case DEVASTATING -> 9;
-            default -> 0;
-        });
+        int chunkBudget = strength == LandingImpact.Strength.LIGHT ? 0 : 4;
         for (int ring = 1; ring <= rings; ring++) {
             double ringRadius = radius * ring / rings;
             int points = Math.min(12, 5 + ring * 2
@@ -345,21 +342,28 @@ public final class PrototypeMovementEffects {
                         0.20D + impact.intensity() * 0.22D + (point % 3) * 0.035D,
                         dirZ * (0.16D + impact.intensity() * 0.16D));
                 if (chunkBudget > 0 && (point & 1) == 0) {
-                    // Real 3D ground chunks tossed on short ballistic arcs; the
-                    // tracker discards them mid-air before they can ever land.
-                    LandingDebrisSystem.toss(level, x, surface.getY() + 1.03D, z, state,
-                            dirX * (0.10D + impact.intensity() * 0.10D),
-                            0.30D + impact.intensity() * 0.10D + (point % 3) * 0.03D,
-                            dirZ * (0.10D + impact.intensity() * 0.10D),
-                            9 + (point * 7) % 4);
-                    chunkBudget--;
+                    if(rolling){
+                        // Small side fragments cannot cross a chase camera during the tuck.
+                        if(Math.abs(rollDirection.x*dirX+rollDirection.z*dirZ)<.55){
+                            LandingDebrisSystem.fragment(level,new Vec3(x,surface.getY()+1.04,z),state,
+                                    new Vec3(dirX*.18,.14+(point%3)*.025,dirZ*.18),.19F+.04F*(point%3),8);
+                            chunkBudget--;
+                        }
+                    }else{
+                        LandingDebrisSystem.toss(level, x, surface.getY() + 1.03D, z, state,
+                                dirX * (0.10D + impact.intensity() * 0.10D),
+                                0.30D + impact.intensity() * 0.10D + (point % 3) * 0.03D,
+                                dirZ * (0.10D + impact.intensity() * 0.10D),
+                                9 + (point * 7) % 4);
+                        chunkBudget--;
+                    }
                 }
                 debrisTotal++;
             }
         }
         level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.12D, player.getZ(),
-                Math.max(5, debrisTotal / 2), radius * 0.46D, 0.12D,
-                radius * 0.46D, 0.055D + impact.intensity() * 0.025D);
+                rolling?3:Math.max(5, debrisTotal / 2), radius * 0.46D, 0.075D,
+                radius * 0.46D, rolling?.018D:.055D+impact.intensity()*.025D);
         level.sendParticles(com.codex.blacklight.registry.ModParticles.CONTACT_DUST.get(),
                 player.getX(), player.getY() + 0.09D, player.getZ(),
                 1 + rings, radius * 0.24D, 0.06D, radius * 0.24D, 0.025D);
@@ -371,13 +375,10 @@ public final class PrototypeMovementEffects {
                     player.getX(), player.getY() + 0.12D, player.getZ(),
                     strength == LandingImpact.Strength.DEVASTATING ? 5 : 3,
                     radius * 0.26D, 0.12D, radius * 0.26D, 0.065D);
-            level.sendParticles(ModParticles.IMPACT_SMOKE.get(),
+            if(!rolling)level.sendParticles(ModParticles.IMPACT_SMOKE.get(),
                     player.getX(), player.getY() + 0.16D, player.getZ(),
                     strength == LandingImpact.Strength.DEVASTATING ? 3 : 2,
                     radius * 0.18D, 0.08D, radius * 0.18D, 0.018D);
-            level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
-                    player.getX(), player.getY() + 0.18D, player.getZ(),
-                    1, 0.0D, 0.0D, 0.0D, 0.0D);
         }
 
         applyLandingPhysics(player, impact);

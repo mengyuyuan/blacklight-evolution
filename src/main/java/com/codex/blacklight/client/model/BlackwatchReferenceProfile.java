@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.model;
 
 import com.google.gson.*;
+import com.codex.blacklight.client.model.BlackwatchRigPose.Vec;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -10,8 +11,7 @@ public final class BlackwatchReferenceProfile {
     public static final String SOURCE_SHA="4d1b2213f160aa7a5ece31131c77102d654474277b46a6f93c8624cba71b4696";
     private final JsonObject root;
     private final Map<String,JsonObject> bones;
-    private record Curve(double[] times,double[][] values){}
-    private record Animation(double length,boolean looping,Map<String,Map<String,Curve>> bones){}
+    private record Animation(double length,boolean looping,Map<String,Map<String,Track>> bones){}
     private final Map<String,Animation> animations;
     private BlackwatchReferenceProfile(){
         try(var input=BlackwatchReferenceProfile.class.getResourceAsStream("/assets/blacklight/military/reference-rig.json")){
@@ -21,15 +21,18 @@ public final class BlackwatchReferenceProfile {
             var map=new LinkedHashMap<String,JsonObject>();for(var value:root.getAsJsonArray("bones")){var b=value.getAsJsonObject();map.put(b.get("name").getAsString(),b);}bones=Collections.unmodifiableMap(map);
             var compiled=new HashMap<String,Animation>();
             for(var animation:root.getAsJsonObject("animations").entrySet()){
-                var a=animation.getValue().getAsJsonObject();var boneMap=new HashMap<String,Map<String,Curve>>();
+                var a=animation.getValue().getAsJsonObject();var boneMap=new HashMap<String,Map<String,Track>>();
+                double length=a.get("length").getAsDouble();
+                boolean looping="loop".equals(a.get("loop").getAsString());
+                boolean repeat=looping&&length>0&&!animation.getKey().startsWith("shoot_");
                 for(var bone:a.getAsJsonObject("bones").entrySet()){
-                    var channels=new HashMap<String,Curve>();
+                    var channels=new HashMap<String,Track>();
                     for(var channel:bone.getValue().getAsJsonObject().entrySet()){
-                        var keys=channel.getValue().getAsJsonArray();var times=new double[keys.size()];var values=new double[keys.size()][];
-                        for(int i=0;i<keys.size();i++){var k=keys.get(i).getAsJsonObject();times[i]=k.get("time").getAsDouble();values[i]=vector(k.getAsJsonArray("value"));}
-                        channels.put(channel.getKey(),new Curve(times,values));
+                        var keys=channel.getValue().getAsJsonArray();var times=new double[keys.size()];var values=new Vec[keys.size()];
+                        for(int i=0;i<keys.size();i++){var k=keys.get(i).getAsJsonObject();times[i]=k.get("time").getAsDouble();var v=vector(k.getAsJsonArray("value"));values[i]=new Vec(v[0],v[1],v[2]);}
+                        channels.put(channel.getKey(),new Track(times,values,length,repeat));
                     }boneMap.put(bone.getKey(),Collections.unmodifiableMap(channels));
-                }compiled.put(animation.getKey(),new Animation(a.get("length").getAsDouble(),"loop".equals(a.get("loop").getAsString()),Collections.unmodifiableMap(boneMap)));
+                }compiled.put(animation.getKey(),new Animation(length,looping,Collections.unmodifiableMap(boneMap)));
             }animations=Collections.unmodifiableMap(compiled);
         }catch(IOException failure){throw new IllegalStateException("Cannot load Blackwatch reference profile",failure);}
     }
@@ -58,16 +61,39 @@ public final class BlackwatchReferenceProfile {
         }return Collections.unmodifiableMap(result);
     }
     private static double[] vector(JsonArray value){return new double[]{value.get(0).getAsDouble(),value.get(1).getAsDouble(),value.get(2).getAsDouble()};}
-    /** Authored locomotion loops; a shot is one bounded event and must never replay itself. */
+    /** A fixed joint channel can be bound once and sampled without creating arrays. */
+    static final class Track {
+        private static final Vec ZERO=new Vec(0,0,0);
+        private final double[] times;
+        private final Vec[] keys;
+        private final double length;
+        private final boolean loop;
+
+        private static final Track EMPTY=new Track(new double[0],new Vec[0],0,false);
+        private Track(double[] times,Vec[] keys,double length,boolean loop){
+            this.times=times;this.keys=keys;this.length=length;this.loop=loop;
+        }
+        Vec at(double seconds){
+            if(keys.length==0)return ZERO;
+            double t=Double.isFinite(seconds)?Math.max(0,seconds):0;
+            t=loop?t%length:Math.min(t,length);
+            if(t<=times[0])return keys[0];
+            int at=Arrays.binarySearch(times,t);
+            if(at>=0)return keys[at];
+            int next=-at-1;
+            if(next>=times.length)return keys[keys.length-1];
+            double start=times[next-1],end=times[next],alpha=end>start?(t-start)/(end-start):1;
+            var a=keys[next-1];var b=keys[next];
+            return new Vec(a.x()+(b.x()-a.x())*alpha,a.y()+(b.y()-a.y())*alpha,a.z()+(b.z()-a.z())*alpha);
+        }
+    }
+    Track bind(String animation,String bone,String channel){
+        var a=animations.get(animation);
+        var b=a==null?null:a.bones.get(bone);
+        return b==null?Track.EMPTY:b.getOrDefault(channel,Track.EMPTY);
+    }
     public double[] sample(String animation,String bone,String channel,double seconds){
-        var a=animations.get(animation);if(a==null)return new double[3];
-        var b=a.bones.get(bone);if(b==null)return new double[3];var curve=b.get(channel);if(curve==null||curve.times.length==0)return new double[3];
-        double t=Double.isFinite(seconds)?Math.max(0,seconds):0;
-        if(!animation.startsWith("shoot_")&&a.looping&&a.length>0)t%=a.length;else t=Math.min(t,a.length);
-        if(t<=curve.times[0])return curve.values[0].clone();
-        int at=Arrays.binarySearch(curve.times,t);if(at>=0)return curve.values[at].clone();
-        int next=-at-1;if(next>=curve.times.length)return curve.values[curve.values.length-1].clone();
-        double start=curve.times[next-1],end=curve.times[next],alpha=end>start?(t-start)/(end-start):1;
-        var from=curve.values[next-1].clone();var to=curve.values[next];for(int axis=0;axis<3;axis++)from[axis]+=(to[axis]-from[axis])*alpha;return from;
+        var v=bind(animation,bone,channel).at(seconds);
+        return new double[]{v.x(),v.y(),v.z()};
     }
 }

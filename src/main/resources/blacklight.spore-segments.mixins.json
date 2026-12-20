@@ -4,5 +4,6 @@
   "package": "com.codex.blacklight.mixin.spore",
   "plugin": "com.codex.blacklight.compat.SporeSegmentMixinPlugin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["HohlfresserSegmentMixin"]
+  "mixins": ["HohlfresserSegmentMixin"],
+  "client": ["SporeIllusionRendererMixin"]
 }

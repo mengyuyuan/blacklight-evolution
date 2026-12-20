@@ -19,7 +19,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "forge-1.20.1-60-evolution-ledger";
+    private static final String PROTOCOL = "forge-1.20.1-61-jacket";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(BlacklightNeoMod.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static boolean registered;
@@ -53,6 +53,14 @@ public final class ModNetwork {
                 .playToClient(TerrainGrabPreviewPayload.class,TerrainGrabPreviewPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.ClientTerrainGrab.accept(payload)))
                 .playToServer(BlockThrowAimPayload.class,BlockThrowAimPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer p){var held=com.codex.blacklight.combat.BlockThrowSystem.held(p);if(held!=null)held.acceptAim(p,new net.minecraft.world.phys.Vec3(payload.x(),payload.y(),payload.z()),payload.assist());}
+                }))
+                .playToServer(JacketPayload.class,JacketPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
+                    if(!(context.player() instanceof ServerPlayer player) || !JacketPayload.valid(payload.choice()))return;
+                    var key=com.codex.blacklight.registry.ModAttachments.PUBLIC_JACKET;
+                    if(com.codex.blacklight.registry.ModAttachments.peekData(player,key,0)==payload.choice())return;
+                    // Withdrawing a public choice must work even after a burst of settings changes.
+                    if(payload.choice()==0 || allowSettingsPacket(player))
+                        com.codex.blacklight.registry.ModAttachments.setData(player,key,payload.choice());
                 }))
                 .playToServer(WingSpeedPayload.class,WingSpeedPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())&&allowSettingsPacket(player)){

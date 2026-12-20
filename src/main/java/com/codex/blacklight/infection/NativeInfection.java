@@ -19,25 +19,9 @@ public final class NativeInfection {
     private static final ResourceLocation HEALTH=new ResourceLocation("blacklight","native_infection_health"),ATTACK=new ResourceLocation("blacklight","native_infection_attack"),ARMOR=new ResourceLocation("blacklight","native_infection_armor"),STEP=new ResourceLocation("blacklight","native_colossus_step_height");
     private static final Map<Mob,Integer> TICKED=new WeakHashMap<>();
     private static final Map<Mob,Float> APPLIED_SCALE=new WeakHashMap<>();
-    private record PreserveCache(boolean external,List<? extends String> rules,java.util.Map<EntityType<?>,Boolean> results){}
-    private static volatile PreserveCache PRESERVE_CACHE=new PreserveCache(true,List.of(),new java.util.concurrent.ConcurrentHashMap<>());
     private NativeInfection(){}
     public static boolean preserve(LivingEntity mob){
-        if(!(mob instanceof Mob))return false;
-        EntityType<?> type=mob.getType();
-        boolean external=InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE_EXTERNAL);
-        List<? extends String> rules=InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE);
-        PreserveCache cache=PRESERVE_CACHE;
-        if(cache.external()!=external||(cache.rules()!=rules&&!Objects.equals(cache.rules(),rules))){
-            cache=new PreserveCache(external,List.copyOf(rules),new java.util.concurrent.ConcurrentHashMap<>());
-            PRESERVE_CACHE=cache;
-        }
-        Boolean cached=cache.results().get(type);
-        if(cached!=null)return cached;
-        String ns=BuiltInRegistries.ENTITY_TYPE.getKey(type).getNamespace();
-        boolean result=!ns.equals("blacklight")&&(external&&!ns.equals("minecraft")||InfectionEcologyConfig.matches(mob,cache.rules()));
-        cache.results().putIfAbsent(type,result);
-        return result;
+        return mob instanceof Mob && InfectionEcologyConfig.preserveNative(mob.getType());
     }
     public static boolean active(LivingEntity mob){
         // Non-player effect state and server-only preserve policy are not a
@@ -60,7 +44,12 @@ public final class NativeInfection {
         float scale=tag.getFloat("BodyScale");
         return Float.isFinite(scale)&&scale>1F?scale:1F;
     }
-    public static long seed(Mob mob){var id=mob.getUUID();return id.getMostSignificantBits()^id.getLeastSignificantBits();}
+    public static long seed(Mob mob){
+        var snapshot=NativeTissue.snapshot(mob);
+        if(snapshot.contains("MorphSeed",4))return snapshot.getLong("MorphSeed");
+        var id=mob.getUUID();
+        return id.getMostSignificantBits()^id.getLeastSignificantBits();
+    }
     public static TissueCore core(Mob mob){var known=NativeTissue.knownCore(mob);return known!=null?known:TissueCore.forNewHost(seed(mob),0,mob instanceof net.minecraft.world.entity.animal.WaterAnimal);}
     private static double baseline(AttributeInstance attribute,ResourceLocation id){
         return com.codex.blacklight.compat.NativeAttributeBaseline.without(attribute,id);

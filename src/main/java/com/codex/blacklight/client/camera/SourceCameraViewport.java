@@ -32,6 +32,9 @@ public final class SourceCameraViewport {
         var p=mc.player;
         if(p==null||mc.level==null){reset();return;}
         if(previousPlayer!=p||previousLevel!=mc.level){reset();previousPlayer=p;previousLevel=mc.level;vertical=event.getFOV();}
+        double scale=com.codex.blacklight.client.PresentationSettings.fov();
+        if(scale==0){reset();return;}
+        double base=event.getFOV();
         boolean owned=PrototypeChaseCamera.ownsView();
         if(owned!=previousOwned){handoff();previousOwned=owned;}
         double now=(double)p.level().getGameTime()+event.getPartialTick();
@@ -59,5 +62,6 @@ public final class SourceCameraViewport {
         }
         lastTime=now;
         vertical=event.getFOV();
+        event.setFOV(com.codex.blacklight.config.CameraPreset.lens(base,vertical,scale));
     }
 }

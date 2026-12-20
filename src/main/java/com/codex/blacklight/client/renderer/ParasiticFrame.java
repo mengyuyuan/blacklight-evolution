@@ -18,10 +18,12 @@ final class ParasiticFrame {
     private final PoseStack.Pose pose;
     private final int alpha,light,overlay,side;
     private final float growth,cx,cy,cz,unit,w,h,l;
-    private final boolean pitched;
+    private final boolean pitched,distant;
+    private final org.joml.Vector3f normal=new org.joml.Vector3f(),point=new org.joml.Vector3f();
     private ParasiticFrame(VertexConsumer out,PoseStack.Pose pose,ModelPart.Cube cube,
                             boolean pitched,int side,float growth,int color,int light,int overlay){
         this.out=out;this.pose=pose;this.pitched=pitched;this.side=side;this.growth=growth;
+        distant=(color>>>24)==255&&CrowdDetail.distant(out,pose.pose());
         this.alpha=color&0xff000000;this.light=light;this.overlay=overlay;
         cx=(cube.maxX+cube.minX)*.5F;cy=(cube.maxY+cube.minY)*.5F;cz=(cube.maxZ+cube.minZ)*.5F;
         float bw=cube.maxX-cube.minX,bh=cube.maxY-cube.minY,bd=cube.maxZ-cube.minZ;
@@ -33,7 +35,7 @@ final class ParasiticFrame {
         if(cube==null||host.isBaby()||host.hasMultipartBody()||host.isEvolved()||host.isInvisible())return;
         float g=TissueAnatomy.smooth((host.tissueAge()-TissueGrowth.MATURITY_TICKS)/12000F);
         if(g<=.02F||cube.maxX-cube.minX<2||cube.maxY-cube.minY<2||cube.maxZ-cube.minZ<2)return;
-        int side=TissueOrganLayout.bladeSide(TissueOrgans.seed(host.getUUID()));
+        int side=TissueOrganLayout.bladeSide(host.tissueSeed());
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
         try(var binding=AdaptiveRagdoll.attachment(part)){
             if(out instanceof ConsumeAnatomy.Consumer a)a.anatomy(part);
@@ -131,7 +133,7 @@ final class ParasiticFrame {
                     pair(host,partial,TissueCore.VASCULAR,TissueCore.HEART),
                     pair(host,partial,TissueCore.GILL_LAMELLA,TissueCore.GILL_RAKER),
                     pair(host,partial,TissueCore.GIZZARD,TissueCore.FERMENT));
-            dominant=TissueOrganLayout.bladeSide(TissueOrgans.seed(host.getUUID()));
+            dominant=TissueOrganLayout.bladeSide(host.tissueSeed());
         }
         private static final java.util.Set<String> UPRIGHT_HOSTS=java.util.Set.of(
                 "minecraft:husk","minecraft:zombie","minecraft:skeleton","minecraft:wither_skeleton");
@@ -496,6 +498,18 @@ final class ParasiticFrame {
         float X=(cx+x*unit)/16F,Y=(cy-(pitched?z:y)*unit)/16F,Z=(cz+(pitched?y:-z)*unit)/16F;
         float rx=dx*u,ry=(pitched?dz:dy)*u,rz=(pitched?dy:dz)*u;
         int rgba=alpha|tint;
+        if(distant){
+            float red=(rgba>>>16&255)/255F,green=(rgba>>>8&255)/255F,blue=(rgba&255)/255F;
+            for(int f=0;f<6;f++){
+                pose.normal().transform(NX[f],NY[f],NZ[f],normal);
+                for(int v:FACES[f]){
+                    pose.pose().transformPosition(X+((v&1)!=0?rx:-rx),Y+((v&2)!=0?ry:-ry),Z+((v&4)!=0?rz:-rz),point);
+                    if(v==FACES[f][0]&&CrowdDetail.backFacing(normal.x,normal.y,normal.z,point.x,point.y,point.z))break;
+                    out.vertex(point.x,point.y,point.z,red,green,blue,1F,.5F,.5F,overlay,light,normal.x,normal.y,normal.z);
+                }
+            }
+            return;
+        }
         for(int f=0;f<6;f++)for(int v:FACES[f]){
             float vx=X+((v&1)!=0?rx:-rx),vy=Y+((v&2)!=0?ry:-ry),vz=Z+((v&4)!=0?rz:-rz);
             out.vertex(pose.pose(),vx,vy,vz).color(rgba).uv(.5F,.5F).overlayCoords(overlay).uv2(light).normal(pose.normal(),NX[f],NY[f],NZ[f]).endVertex();

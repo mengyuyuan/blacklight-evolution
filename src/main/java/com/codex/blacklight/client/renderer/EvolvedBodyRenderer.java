@@ -2,6 +2,7 @@ package com.codex.blacklight.client.renderer;
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.infection.*;
 import com.codex.blacklight.combat.EvolvedMotions;
+import com.codex.blacklight.combat.EvolvedVariantPose;
 import com.codex.blacklight.animation.RigidSkinning;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.*;
@@ -76,7 +77,9 @@ final class EvolvedBodyRenderer {
         if(visual.active()){clip="victim";time=visual.progress(host.level().getGameTime(),partial)*EvolvedMotions.clip(clip).seconds()*20;}
         else if(host.cannibalTargetId()>=0){clip=host.cannibalPrey()?"victim":"consume";time=com.codex.blacklight.forge.WingMath.clamp((host.level().getGameTime()+partial-host.cannibalStarted())/host.cannibalDuration(),0,1)*EvolvedMotions.clip(clip).seconds()*20;}
         else if(host.organActionCore()!=null){clip="consume";time=host.organActionElapsed(partial)/TissueOrganCycle.cycle(host.organActionCore()).end()*EvolvedMotions.clip(clip).seconds()*20;}
-        else if(clip.isEmpty()){
+        float surgeAge=EvolvedVariantPose.SURGE.equals(clip)?Math.max(0,time):-1;
+        if(surgeAge>=0)clip="";
+        if(clip.isEmpty()){
             float speed=host.walkAnimation.speed(partial);clip=host.evolvedEngaged()?"guard":"idle";loop=true;
             if(speed>.025F){
                 double yaw=Math.toRadians(host.yBodyRot),dx=host.getX()-host.xo,dz=host.getZ()-host.zo;
@@ -99,6 +102,7 @@ final class EvolvedBodyRenderer {
         var row=special==null?EvolvedMotions.sample(clip,time,loop):com.codex.blacklight.combat.EvolvedVariantPose.special(special,time);
         row=com.codex.blacklight.combat.EvolvedRestPose.apply(row,clip,host.tickCount+partial,host.getUUID().getLeastSignificantBits());
         row=com.codex.blacklight.combat.EvolvedVariantPose.stance(row,type,type==EvolvedArchetype.ARMORED&&host.evolvedShield()==0&&clip.equals("guard")?"idle":clip);
+        if(surgeAge>=0)row=EvolvedVariantPose.surge(row,surgeAge);
         float hitWeight=hit.weight(host.level().getGameTime(),partial);
         if(hitWeight>0&&!visual.active()&&host.cannibalTargetId()<0){
             String reaction=hit.kind()==com.codex.blacklight.combat.HitReaction.STAGGER?"hit":"heavy_hit";
@@ -123,7 +127,7 @@ final class EvolvedBodyRenderer {
                 try{var m=new Matrix4f(matrices[drivers[role]]);m.m30(m.m30()/16).m31(m.m31()/16).m32(m.m32()/16);com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,m);identity.translateAndRotate(stack);EvolvedDonorCapture.joint(identity,stack.last());}
                 finally{stack.popPose();}
             }
-            boolean blade=type!=EvolvedArchetype.BLADE||EvolvedForm.blade(host.tissueInheritance(),host.nativeTissueCore(),TissueOrgans.seed(host.getUUID()),host.tissueAge()),grasp=EvolvedForm.grasp(host.tissueInheritance(),host.nativeTissueCore(),host.tissueAge());float deploy=host.evolvedDeployment(partial),graspDeploy=0;
+            boolean blade=type!=EvolvedArchetype.BLADE||EvolvedForm.blade(host.tissueInheritance(),host.nativeTissueCore(),host.tissueSeed(),host.tissueAge()),grasp=EvolvedForm.grasp(host.tissueInheritance(),host.nativeTissueCore(),host.tissueAge());float deploy=host.evolvedDeployment(partial),graspDeploy=0;
             if(host.organActionCore()==TissueCore.HYDROSTAT){var c=TissueOrganCycle.cycle(TissueCore.HYDROSTAT);float t=host.organActionElapsed(partial);graspDeploy=EvolvedForm.smooth(t/6)*(1-EvolvedForm.smooth((t-c.retract())/(c.end()-c.retract())));}
             else if(host.cannibalTargetId()>=0&&!host.cannibalPrey())graspDeploy=EvolvedForm.smooth((host.level().getGameTime()+partial-host.cannibalStarted())/6);
             boolean runnerArms=type==EvolvedArchetype.BLADE||type==EvolvedArchetype.SKIRMISHER||type==EvolvedArchetype.ARMORED;

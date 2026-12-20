@@ -1,6 +1,8 @@
 package com.codex.blacklight.movement;
 
 import com.codex.blacklight.power.*;
+import com.codex.blacklight.combat.CombatMotion;
+import com.codex.blacklight.combat.WeaponVisual;
 import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -22,7 +24,18 @@ public final class WingFlightSystem {
     public static boolean eligible(Player p){return equipped(p)&&!com.codex.blacklight.city.HydraTransport.active(p)&&!p.isPassenger()&&!p.isSpectator()&&!p.isInWater()&&!p.isInLava()&&!p.isFallFlying()&&!p.getAbilities().flying;}
     public static boolean flying(Player p){return eligible(p)&&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WING_FLIGHT).flying();}
     public static boolean consumeOwnsMovement(Player p){return ModAttachments.getData(p,ModAttachments.CONSUMING)&&com.codex.blacklight.combat.ConsumeVisual.blocksInput(ModAttachments.getData(p,ModAttachments.GRAB_STAGE));}
-    public static boolean ownsTravel(Player p){return flying(p)&&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).spec()==null&&!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING);}
+    public static boolean ownsTravel(Player p){
+        if(!flying(p)||ModAttachments.getData(p,ModAttachments.CONSUMING))return false;
+        var action=ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL);
+        return action.spec()==null||(!p.onGround()&&holdsAltitude(action));
+    }
+    // An empty swing has no pursuit motor. Keep wing braking instead of falling under
+    // vanilla gravity. Targeted attacks, launches and plunges retain their own motion.
+    static boolean holdsAltitude(WeaponVisual action){
+        var move=action.spec();
+        return move!=null&&action.targetId()<0&&!action.traveling()
+                &&(move.airCombo()||CombatMotion.stationaryWhip(move));
+    }
     public static int tier(Player p){return MovementUpgrade.wingTier(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getMovementUpgradeMask());}
     public static void acceptedMotion(ServerPlayer p){var c=INPUTS.get(p);if(c!=null)c.lastMotion=p.level().getGameTime();}
     public static void input(ServerPlayer p,boolean jump,int forward,int sideways,boolean sprint,boolean down){
@@ -37,7 +50,12 @@ public final class WingFlightSystem {
         // Keep the feet planted while the capture coils, then release into flight.
         if(state.phase()==WingFlightState.TAKEOFF&&p.level().getGameTime()-state.started()<WingFlightState.WINDUP_TICKS&&p.onGround())return new Vec3(0,-.01,0);
         int tier=tier(p);
-        var next=WingFlightPhysics.step(v.x,v.y,v.z,keys.forward(),keys.sideways(),move.jumpHeld(),keys.detach(),keys.sprint(),move.cameraYaw(p.getYRot()),p.getXRot(),state.phase()==WingFlightState.TAKEOFF,tier,ModAttachments.getData(p,ModAttachments.SKILL_SETTINGS).wingSpeedPercent()/100D);
+        double scale=ModAttachments.getData(p,ModAttachments.SKILL_SETTINGS).wingSpeedPercent()/100D;
+        // Input is locked during the swing. Never replay the last boost or dive key.
+        var next=holdsAltitude(ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL))
+                ?WingFlightPhysics.step(v.x,v.y,v.z,0,0,false,false,false,0,0,false,tier,scale)
+                :WingFlightPhysics.step(v.x,v.y,v.z,keys.forward(),keys.sideways(),move.jumpHeld(),keys.detach(),keys.sprint(),
+                        move.cameraYaw(p.getYRot()),p.getXRot(),state.phase()==WingFlightState.TAKEOFF,tier,scale);
         var result=new Vec3(next.x(),next.y(),next.z());double speed=result.length();
         if(speed<1e-6)return result;
         var direction=result.scale(1/speed);var box=p.getBoundingBox().inflate(.25);
@@ -80,6 +98,7 @@ public final class WingFlightSystem {
         long now=p.level().getGameTime();var s=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WING_FLIGHT);
         var c=INPUTS.get(p);var move=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE);
         if(com.codex.blacklight.combat.WeaponCombatSystem.busy(p)||consumeOwnsMovement(p)){
+            if(ownsTravel(p)&&holdsAltitude(ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL)))p.setDeltaMovement(nextVelocity(p));
             if(c!=null){c.launch=false;c.lastPosition=p.position();}return;
         }
         if(c!=null){
@@ -103,12 +122,22 @@ public final class WingFlightSystem {
         }
         if(c!=null)c.launch=false;
         p.resetFallDistance();
-        if(s.phase()==WingFlightState.TAKEOFF&&now-s.started()<WingFlightState.TAKEOFF_TICKS){if(ownsTravel(p))p.setDeltaMovement(nextVelocity(p));return;}
-        if(p.onGround()&&now-s.started()>10){phase(p,WingFlightState.LAND);return;}
         var keys=move.wallInput();
-        phase(p,keys.sprint()&&(keys.forward()!=0||keys.sideways()!=0)?WingFlightState.BOOST:keys.forward()!=0||keys.sideways()!=0||move.jumpHeld()||keys.detach()?WingFlightState.CRUISE:WingFlightState.HOVER);
+        int next=airbornePhase(s,now,p.onGround(),keys.forward()!=0||keys.sideways()!=0,
+                move.jumpHeld()||keys.detach(),keys.sprint());
+        phase(p,next);
+        if(next==WingFlightState.LAND)return;
         // Used by vanilla speed validation; normal movement packets retain collision checks.
         if(ownsTravel(p))p.setDeltaMovement(nextVelocity(p));
+    }
+    static int airbornePhase(WingFlightState state,long now,boolean grounded,boolean horizontal,boolean vertical,boolean sprint){
+        // Only the launch sequence needs ground contact while the feet push off.
+        // Switching cruise, boost and hover restarts the phase clock, not launch protection.
+        if(state.phase()==WingFlightState.TAKEOFF&&now-state.started()<WingFlightState.TAKEOFF_TICKS)
+            return WingFlightState.TAKEOFF;
+        if(grounded)return WingFlightState.LAND;
+        if(horizontal&&sprint)return WingFlightState.BOOST;
+        return horizontal||vertical?WingFlightState.CRUISE:WingFlightState.HOVER;
     }
     private WingFlightSystem(){}
 }

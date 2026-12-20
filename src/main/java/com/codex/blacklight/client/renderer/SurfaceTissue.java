@@ -16,7 +16,7 @@ import java.util.*;
 /** Tissue rooted in actual cube surfaces, then transformed by the host's posed skeleton.
  * A stable UUID/geometry seed replaces frame-random placements and bounding-box pillars. */
 final class SurfaceTissue {
-    private static final net.minecraft.resources.ResourceLocation MATERIAL=new net.minecraft.resources.ResourceLocation("blacklight","textures/entity/tissue_fibres.png");
+    static final net.minecraft.resources.ResourceLocation MATERIAL=new net.minecraft.resources.ResourceLocation("blacklight","textures/entity/tissue_fibres.png");
     private static final Map<BlacklightInfectedHost,TentacleGait> HOST_GAITS=new WeakHashMap<>();
     private record Part(ModelPart part, PoseStack.Pose pose, int light, int overlay, int color) {}
     private final Map<ModelPart, Part> pending = new IdentityHashMap<>();
@@ -72,7 +72,7 @@ final class SurfaceTissue {
             ParasiticFrame.render(host,partial,socket.part,largestCube(socket),socket.pose,buffers,
                     socket.light,socket.overlay,socket.color,bulk);
         }
-        var out = buffers.getBuffer(RenderType.entityCutoutNoCull(MATERIAL));
+        var out = BattleFrames.solid(buffers,RenderType.entityCutoutNoCull(MATERIAL));
         if(anatomical){renderOrgans(out);pending.clear();return;}
         int budget=768;
         Part trunk=largest(ConsumeAnatomy.BODY);
@@ -398,6 +398,13 @@ final class SurfaceTissue {
         else triangle(out,p,a,b,c,rgb);
     }
     private static void emitTriVertex(VertexConsumer out,Part p,Vector3f v,int argb,int u,int w,Vector3f normal) {
+        if(out instanceof CrowdStream){
+            var q=p.pose.pose().transformPosition(v.x/16,v.y/16,v.z/16,new Vector3f());
+            var n=p.pose.normal().transform(normal,new Vector3f());
+            out.vertex(q.x,q.y,q.z,(argb>>>16&255)/255F,(argb>>>8&255)/255F,(argb&255)/255F,(argb>>>24)/255F,
+                    v.get(u)/16,v.get(w)/16,p.overlay,p.light,n.x,n.y,n.z);
+            return;
+        }
         out.vertex(p.pose.pose(),v.x/16,v.y/16,v.z/16).color(argb)
                 .uv(v.get(u)/16,v.get(w)/16).overlayCoords(p.overlay).uv2(p.light)
                 .normal(p.pose.normal(),normal.x,normal.y,normal.z).endVertex();

@@ -2,6 +2,7 @@ package com.codex.blacklight.client.animation;
 
 import com.codex.blacklight.animation.BlacklightPose;
 import com.codex.blacklight.animation.BlacklightSkeleton;
+import com.codex.blacklight.animation.NativeLandingPose;
 import com.codex.blacklight.client.renderer.WeaponMorphTracker;
 import com.codex.blacklight.power.ParryPulse;
 import com.codex.blacklight.power.PowerForm;
@@ -157,7 +158,7 @@ public final class DualShieldPose {
             if(hit>age)prep+=.18F*smooth((age-5F)/1F)*(1-smooth((age-6F)/4F));
         }
         float speed=Math.max(p.walkAnimation.speed(partial),(float)p.getDeltaMovement().horizontalDistance()*3.5F);
-        float plant=1-smooth((speed-.015F)/.38F);
+        float plant=p.onGround()?1-smooth((speed-.015F)/.38F):0;
         float breath=(float)Math.sin((p.tickCount+partial)*.113F+p.getId()*.73);
         if(dual&&active) {
             var pulse=ParryPulse.sample(p,partial);
@@ -269,6 +270,10 @@ public final class DualShieldPose {
                 target.orElseEmpty("Hand_R").rotation().slerp(carry.orElseEmpty("Hand_R").rotation(),armed);
             }
         }
+        if(!player.onGround()){
+            airGuard(pose,target,g.weight,g.pivot());
+            return;
+        }
         pose.getJointTransformData().putAll(BlacklightPose.interpolatePose(pose,target,g.weight).getJointTransformData());
         // Apply the wide turn after local joint blending. Otherwise a rear turn plus
         // pre-existing body yaw can cross the quaternion short arc mid-transition.
@@ -278,6 +283,15 @@ public final class DualShieldPose {
             var step=new Vector3f(hips).rotateY(pivot).sub(hips).mul(g.plant);
             com.codex.blacklight.animation.WallSurfacePose.translate(pose,sk,step.x,0,step.z);
             BlacklightBoneIk.turn(sk,pose,sk.rootJoint,new Quaternionf().rotationY(pivot));
+        }
+    }
+    // Let the spine complete the rear arc in the air. Rotating the pelvis would
+    // spin the legs and erase the asymmetry of the running jump.
+    static void airGuard(BlacklightPose pose,BlacklightPose target,float weight,float pivot) {
+        pose.getJointTransformData().putAll(NativeLandingPose.blendUpper(pose,target,weight).getJointTransformData());
+        if(pivot!=0){
+            var sk=BlacklightSkeleton.get();
+            BlacklightBoneIk.turn(sk,pose,sk.torso,new Quaternionf().rotationY(pivot));
         }
     }
     /** Keep the authored wrist, roll and a little gait swing. Only adjust the upper and

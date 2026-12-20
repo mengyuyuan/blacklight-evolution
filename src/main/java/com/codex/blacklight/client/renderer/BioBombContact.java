@@ -12,7 +12,24 @@ import net.minecraft.world.phys.Vec3;
 /** A transient visual link. The server has already accepted the implant. */
 public final class BioBombContact {
     private BioBombContact() {}
-    record Reach(LivingEntity target, double age, float weight, float yaw, float pitch, boolean left) {}
+    record Reach(LivingEntity target, Vec3 point, double age, float weight, float yaw, float pitch,
+                 boolean left, boolean paired) {}
+
+    // Match the receiver model, including the interpolation correction during a turn or throw.
+    static Vec3 hostCenter(LivingEntity target, float partial) {
+        return hostCenter(target.getPosition(partial),
+                com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(target,partial), target.getBbHeight());
+    }
+
+    static Vec3 hostCenter(Vec3 feet, Vec3 correction, float height) {
+        return feet.add(correction).add(0,height*.57,0);
+    }
+
+    static boolean usesLeft(PowerForm form, long packed) {
+        // GrabHoldPose owns the right arm for both ground and aerial carries.
+        // Keep the same hand through early release until the reach finishes.
+        return form==PowerForm.BLADE || HellerWeaponRules.bioBombFromGrip(packed);
+    }
 
     static float extend(double age) {
         return (float)(BioBombBeat.smooth(age/3.4)*(1-BioBombBeat.smooth((age-6)/6)));
@@ -32,9 +49,11 @@ public final class BioBombContact {
         double age=ticks+(double)partial;
         float weight=extend(age);
         float yaw=form==PowerForm.CLAWS?.28F:form==PowerForm.BLADE?.12F:.19F;
-        float pitch=(float)Math.atan2(target.getY()+target.getBbHeight()*.57-player.getY()-player.getBbHeight()*.79,
-                Math.max(.6,target.position().subtract(player.position()).horizontalDistance()));
-        return new Reach(target,age,weight,yaw,pitch,form==PowerForm.BLADE);
+        Vec3 point=hostCenter(target,partial);
+        Vec3 relative=point.subtract(player.getPosition(partial));
+        float pitch=(float)Math.atan2(relative.y-player.getBbHeight()*.79,Math.max(.6,relative.horizontalDistance()));
+        boolean paired=HellerWeaponRules.bioBombHostFuse(packed)==HellerWeaponRules.BIO_BOMB_HELD_MAX_TICKS;
+        return new Reach(target,point,age,weight,yaw,pitch,usesLeft(form,packed),paired);
     }
 
     public static boolean occupies(Player player,net.minecraft.world.entity.HumanoidArm arm) {
@@ -60,11 +79,13 @@ public final class BioBombContact {
         var base=player.getPosition(partial);
         var forward=Vec3.directionFromRotation(0,com.codex.blacklight.client.animation.BlacklightRenderPose.facing(actor,partial));
         var left=new Vec3(forward.z,0,-forward.x);
-        var target=reach.target.getPosition(partial).add(0,reach.target.getBbHeight()*.57,0).subtract(base);
+        var target=reach.point.subtract(base);
         var desired=new org.joml.Vector3f((float)(-target.dot(left)/.9375),(float)(target.y/.9375),(float)(-target.dot(forward)/.9375));
         float swivel=reach.yaw*reach.weight*(reach.left?-1:1);
-        pose.orElseEmpty("Chest").rotation().rotateY(swivel*.7F).rotateX(-.10F*reach.weight);
-        pose.orElseEmpty("Head").rotation().rotateY(-swivel*.54F);
+        if(!reach.paired){
+            pose.orElseEmpty("Chest").rotation().rotateY(swivel*.7F).rotateX(-.10F*reach.weight);
+            pose.orElseEmpty("Head").rotation().rotateY(-swivel*.54F);
+        }
         com.codex.blacklight.client.animation.BlacklightBoneIk.reachTwoBone(rig,pose,side,start.lerp(desired,reach.weight),pivot);
         var at=rig.getBoundTransformFor(pose,tool).transformPosition(new org.joml.Vector3f(pivot));
         Vec3 point=base.add(left.scale(-at.x*.9375)).add(0,at.y*.9375,0).add(forward.scale(-at.z*.9375));
@@ -72,7 +93,7 @@ public final class BioBombContact {
     }
 
     static void draw(BioBombSkin skin,Player p,Reach r,float partial,Vec3 camera,Vec3 palm) {
-        Vec3 end=r.target.getPosition(partial).add(0,r.target.getBbHeight()*.57,0);
+        Vec3 end=r.point;
         Vec3 shoulder=p.getPosition(partial).add(0,p.getBbHeight()*.78,0);
         Vec3 aim=end.subtract(shoulder).normalize();
         Vec3 side=new Vec3(-aim.z,0,aim.x).normalize().scale(r.left?-1:1);

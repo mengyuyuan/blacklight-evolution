@@ -16,14 +16,15 @@ import org.joml.Quaternionf;
 /** One complete body for late terrestrial hosts, including the shadow pass.
  * The local axes are +Z forward and +Y up, in the host's fitted physical frame. */
 final class LineageRenderer implements TissueSkeleton.Rig {
-    private static final int[][] FACES={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
-    private static final int[] NX={-1,1,0,0,0,0},NY={0,0,-1,1,0,0},NZ={0,0,0,0,-1,1};
-    private static final net.minecraft.resources.ResourceLocation TILES=new net.minecraft.resources.ResourceLocation("blacklight","textures/entity/lineage_tiles.png");
+    private final TissueBoxMesh boxes=new TissueBoxMesh();
+    static final net.minecraft.resources.ResourceLocation TILES=new net.minecraft.resources.ResourceLocation("blacklight","textures/entity/lineage_tiles.png");
     private final PoseStack stack;
-    private final VertexConsumer out;
-    private final int overlay,light,alpha;
+    private VertexConsumer out;
+    private int overlay,light,alpha;
     private final TissueLineage form;
     private TissueRebody.Pattern pattern;
+    private TissueFootfall.Axis strideAxis=TissueFootfall.Axis.FORWARD;
+    @Override public TissueFootfall.Axis strideAxis(){return strideAxis;}
     private int variant;
     private String species;
     private TissueMolt sockets;
@@ -37,9 +38,16 @@ final class LineageRenderer implements TissueSkeleton.Rig {
     private final Quaternionf rotation=new Quaternionf();
     private LineageRenderer(PoseStack stack,VertexConsumer out,int overlay,int light,int alpha,TissueLineage form){
         this.stack=stack;this.out=out;this.overlay=overlay;this.light=light;this.alpha=alpha;this.form=form;
+        boxes.cull=alpha==255&&CrowdDetail.distant(out,stack.last().pose());
     }
-    static TissueStride.Cell surface(PoseStack stack,MultiBufferSource buffers,int overlay,int light,int alpha){
-        return new LineageRenderer(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(TILES)),overlay,light,alpha,null);
+    static LineageRenderer surface(PoseStack stack){
+        return new LineageRenderer(stack,null,0,0,0,null);
+    }
+    ShaderQuads bindSurface(MultiBufferSource buffers,int overlay,int light,int alpha){
+        // Modded buffer sources may flush between attachments. Refresh the writer for each joint.
+        this.out=BattleFrames.solid(buffers,RenderType.entityCutoutNoCull(TILES));
+        this.overlay=overlay;this.light=light;this.alpha=alpha;
+        return ShaderQuads.begin(out);
     }
     static void render(BlacklightInfectedHost h,TissueLineage f,float partial,PoseStack stack,MultiBufferSource buffers,int light){
         render(h,f,null,null,partial,stack,buffers,light);
@@ -86,7 +94,8 @@ final class LineageRenderer implements TissueSkeleton.Rig {
             nod-=18*InfectionBranch.loading(t,move.contact);
         }
         TissueCore action=h.organActionCore();
-        if(action!=null){
+        if(action!=null && (h.morphPosture()==null || (action!=TissueCore.HORN
+                && action!=TissueCore.PATAGIAL_WING && action!=TissueCore.OLFACTORY_TURBINATE))){
             float push=TissueOrganCycle.cycle(action).effort(h.organActionElapsed(partial));
             hit=Math.max(hit,push);if(action==TissueCore.HORN)nod+=22*push;
         }
@@ -95,31 +104,48 @@ final class LineageRenderer implements TissueSkeleton.Rig {
         float time=h.tickCount+partial;
         var skin=TILES;
         RenderType type=ghost?RenderType.entityTranslucent(skin):hidden?RenderType.outline(skin):RenderType.entityCutout(skin);
-        var rig=new LineageRenderer(stack,(fracture==null?buffers:fracture).getBuffer(type),
+        var rig=new LineageRenderer(stack,!ghost&&!hidden&&fracture==null?BattleFrames.solid(buffers,type):(fracture==null?buffers:fracture).getBuffer(type),
                 OverlayTexture.pack(0,h.hurtTime>0||h.deathTime>0),light,ghost?40:255,f);
-        rig.pattern=pattern;
-        rig.species=h.speciesId();
-        var state=h.adaptation();
-        var molt=state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),time,phase,stride,hit,
-                profile(h,h,state)):null;
-        if(molt!=null)stack.scale(1,molt.heightScale(),1);
-        rig.sockets=molt;
-        var shell=molt==null?null:molt.body(rig,height/per);
-        TissueSkeleton.Rig growing=shell==null?rig:shell;
-        float sink=h.isColossusStaggered()?1:molt==null?0:molt.fold();
-        rig.variant=state.active()?state.branch():h.tissueAge()>=TissueGrowth.ANCIENT_TICKS && rig.species.startsWith("minecraft:")
-                ?TissueVariation.select(rig.species,h.getUUID()):0;
-        if(pattern!=null){
-            new TissueRebody(growing,pattern,mode,h.speciesId(),f,time,phase,stride,h.supportStrength(partial),
-                    Mth.clamp(hit,0,1),sink)
-                    .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F),rig.variant);
-        }else if(rig.variant!=0){
-            new TissueVariation(growing,rig.species,rig.variant,f,time,phase,stride,h.supportStrength(partial),
-                    Mth.clamp(hit,0,1),sink)
+        rig.boxes.trimShadow=!ghost&&!hidden&&!consuming&&BattleFrames.trimShadow(h);
+        if(rig.boxes.trimShadow&&fracture==null
+                &&rig.out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
+            rig.boxes.sunlight=CrowdDetail.sunlight(stack.last().pose(),
+                    com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
+        }
+        if(!ghost&&!hidden&&fracture==null&&CrowdDetail.opaqueView(rig.out,stack.last().pose()))
+            rig.boxes.cull=true;
+        try(var page=ShaderQuads.begin(rig.out)){
+            rig.pattern=pattern;
+            rig.strideAxis=h.supportAxis(partial);
+            rig.species=h.speciesId();
+            var state=h.adaptation();
+            var molt=state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),time,phase,stride,hit,
+                    profile(h,h,state)):null;
+            if(molt!=null)stack.scale(1,molt.heightScale(),1);
+            rig.sockets=molt;
+            var shell=molt==null?null:molt.body(rig,height/per);
+            TissueSkeleton.Rig growing=shell==null?rig:shell;
+            growing=WolfStance.wrap(growing,h,visual,partial);
+            if(!consuming && h.morphPosture()!=null && pattern==null
+                    && (f.kind()==TissueCranium.BULL || f.kind()==TissueCranium.BIRD || f.kind()==TissueCranium.HUNTER))
+                growing=new MorphStance(growing,f.kind(),h.morphPosture(),partial,stride);
+            growing=HostGripRig.wrap(growing,h,visual,partial);
+            float sink=h.isColossusStaggered()?1:molt==null?0:molt.fold();
+            rig.variant=state.active()?state.branch():h.tissueAge()>=TissueGrowth.ANCIENT_TICKS && rig.species.startsWith("minecraft:")
+                    ?h.foundingBranch():0;
+            if(pattern!=null){
+                new TissueRebody(growing,pattern,mode,h.speciesId(),f,time,phase,stride,h.supportStrength(partial),
+                        Mth.clamp(hit,0,1),sink)
+                        .moving(!consuming && h.morphPosture()!=null?h.morphPosture().motion(partial):MorphPosture.Motion.REST)
+                        .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F),rig.variant);
+            }else if(rig.variant!=0){
+                new TissueVariation(growing,rig.species,rig.variant,f,time,phase,stride,h.supportStrength(partial),
+                        Mth.clamp(hit,0,1),sink)
+                        .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F));
+            }else new TissueSkeleton(growing,f,time,phase,stride,h.supportStrength(partial),Mth.clamp(hit,0,1),sink)
                     .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F));
-        }else new TissueSkeleton(growing,f,time,phase,stride,h.supportStrength(partial),Mth.clamp(hit,0,1),sink)
-                .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F));
-        if(shell!=null)shell.finish();
+            if(shell!=null)shell.finish();
+        }
         if(pattern!=null)AdaptiveTissueRig.complete(h,mode,pattern,rig.cells);
         if(fracture!=null)fracture.finish();
     }
@@ -161,7 +187,7 @@ final class LineageRenderer implements TissueSkeleton.Rig {
             float phase=h.walkAnimation.position(partial)*.6662F;
             float time=h.tickCount+partial;
             RenderType type=ghost?RenderType.entityTranslucent(TILES):hidden?RenderType.outline(TILES):RenderType.entityCutout(TILES);
-            var rig=new LineageRenderer(stack,(fracture==null?buffers:fracture).getBuffer(type),
+            var rig=new LineageRenderer(stack,!ghost&&!hidden&&fracture==null?BattleFrames.solid(buffers,type):(fracture==null?buffers:fracture).getBuffer(type),
                     OverlayTexture.pack(0,h.hurtTime>0||h.deathTime>0),light,ghost?40:255,null);
             float yaw=Mth.clamp(-look*.017453293F,-.85F,.85F),pitch=Mth.clamp(nod*.017453293F,-.44F,.49F);
             var state=h.adaptation();
@@ -193,33 +219,7 @@ final class LineageRenderer implements TissueSkeleton.Rig {
         }finally{stack.popPose();}
     }
     @Override public void box(float x,float y,float z,float dx,float dy,float dz,float pitch,float yaw,float roll,int rgb){
-        stack.pushPose();
         cells++;
-        stack.translate(x,y,z);
-        if(pitch!=0||yaw!=0||roll!=0)stack.mulPose(rotation.rotationYXZ(yaw,pitch,roll));
-        var pose=stack.last();
-        int rgba=alpha<<24|rgb;
-        int lit=(rgb==0xff3528||rgb==0x75fff3)?LightTexture.FULL_BRIGHT:light;
-        float rx=.5F*dx,ry=.5F*dy,rz=.5F*dz;
-        // Local UVs stay locked to the limb; neither world position nor the
-        // walk phase participates in the pixel pattern.
-        int tile=rgb==TissueSkeleton.BONE?3:rgb==TissueSkeleton.RED||rgb==0x701c31?2:
-                rgb==TissueSkeleton.PLATE||rgb==0x77606a?1:0;
-        boolean eye=(rgb==0xff3528||rgb==0x75fff3);
-        int sx=texels(dx),sy=texels(dy),sz=texels(dz);
-        for(int face=0;face<6;face++){
-            int w=face<2?sz:sx,h=face==2||face==3?sz:sy;
-            float u0=(tile&1)*16+((rgb+face*5)&7)%(17-w);
-            float v0=(tile>>1)*16+((rgb/17+face*3)&7)%(17-h);
-            int ux=face<2?4:1,vyMask=face==2||face==3?4:2;
-            for(int v:FACES[face]){
-            float u=eye?.016F:(u0+((v&ux)!=0?w-.02F:.02F))/32F;
-            float t=eye?.016F:(v0+((v&vyMask)!=0?.02F:h-.02F))/32F;
-            float vx=(v&1)!=0?rx:-rx,vy=(v&2)!=0?ry:-ry,vz=(v&4)!=0?rz:-rz;
-            out.vertex(pose.pose(),vx,vy,vz).color(rgba).uv(u,t).overlayCoords(overlay).uv2(lit).normal(pose.normal(),NX[face],NY[face],NZ[face]).endVertex();
-            }
-        }
-        stack.popPose();
+        boxes.draw(stack.last(),out,overlay,light,alpha,x,y,z,dx,dy,dz,pitch,yaw,roll,rgb);
     }
-    private static int texels(float n){return Math.min(16,Math.max(1,(int)(n*2.42F+.5F)));}
 }

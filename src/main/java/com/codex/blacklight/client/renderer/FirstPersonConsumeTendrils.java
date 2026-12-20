@@ -196,7 +196,8 @@ public final class FirstPersonConsumeTendrils {
             // Keep the moving base on the segment between the two actual posed surface anchors.
             var base=forearm.lerp(wrist,along*(1-.67*growth.pull()));
             points[i]=base.add(across.scale(span*width)).add(outward.scale(height));
-            radii[i]=Math.min(.048,length*.23)*(.36+.64*arch)*localMass;
+            double pulse=ConsumePresentation.bolus(along,growth.pull());
+            radii[i]=Math.min(.048,length*.23)*(.36+.64*arch)*localMass*(1+.31*pulse);
         }
         return new Fold(points,radii);
     }

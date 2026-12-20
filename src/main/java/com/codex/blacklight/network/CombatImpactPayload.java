@@ -7,14 +7,22 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Server-authored impact location. A purely visual decal, never terrain damage. */
 public record CombatImpactPayload(double x,double y,double z,float radius,boolean ground,boolean slash,float dx,float dy,float dz) implements CustomPacketPayload {
+    // Only a server-authored, directed ground pulse can use the wider visual range.
+    // This bound never feeds back into the terrain or combat calculation.
+    public static final float MAX_DIVE_WAVE=64;
+    public static CombatImpactPayload dive(double x,double y,double z,int radius,double fall) {
+        float intensity=(float)(.4+.6*Math.sqrt(Math.min(1,Math.max(0,fall)/320)));
+        return new CombatImpactPayload(x,y,z,Math.max(4.5F,1.12F*radius+1),true,false,intensity,1,0);
+    }
     public CombatImpactPayload(double x,double y,double z,float radius,boolean ground){this(x,y,z,radius,ground,false,0,1,0);}
     public static final Type<CombatImpactPayload> TYPE=new Type<>(new ResourceLocation("blacklight","combat_impact"));
     public static final StreamCodec<FriendlyByteBuf,CombatImpactPayload> STREAM_CODEC=StreamCodec.of(
         (b,p)->{b.writeDouble(p.x);b.writeDouble(p.y);b.writeDouble(p.z);b.writeFloat(p.radius);b.writeBoolean(p.ground);b.writeBoolean(p.slash);b.writeFloat(p.dx);b.writeFloat(p.dy);b.writeFloat(p.dz);},
         b->new CombatImpactPayload(b.readDouble(),b.readDouble(),b.readDouble(),b.readFloat(),b.readBoolean(),b.readBoolean(),b.readFloat(),b.readFloat(),b.readFloat()));
     public CombatImpactPayload {
-        radius=Float.isFinite(radius)?com.codex.blacklight.util.MathCompat.clamp(radius,.1F,12F):.1F;
         if(!Float.isFinite(dx)||!Float.isFinite(dy)||!Float.isFinite(dz)){dx=0;dy=1;dz=0;}
+        float bound=ground&&!slash&&dx>0&&dy==1&&dz==0?MAX_DIVE_WAVE:12F;
+        radius=Float.isFinite(radius)?com.codex.blacklight.util.MathCompat.clamp(radius,.1F,bound):.1F;
     }
     @Override public Type<? extends CustomPacketPayload> type(){return TYPE;}
 }

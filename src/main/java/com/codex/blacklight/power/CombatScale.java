@@ -49,10 +49,11 @@ public final class CombatScale {
     }
     private static boolean putModifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation,double tolerance){
         if(attribute==null||!Double.isFinite(amount))return false;
-        var old=attribute.getModifier(modifierId(id));
+        var key=modifierId(id);
+        var old=attribute.getModifier(key);
         if(old!=null&&old.getOperation()==operation&&(old.getAmount()==amount||(amount!=0&&Math.abs(old.getAmount()-amount)<tolerance)))return false;
-        if(old!=null)attribute.removeModifier(modifierId(id));
-        if(amount!=0)attribute.addPermanentModifier(new AttributeModifier(modifierId(id),id.toString(),amount,operation));
+        if(old!=null)attribute.removeModifier(key);
+        if(amount!=0)attribute.addPermanentModifier(new AttributeModifier(key,id.toString(),amount,operation));
         return old!=null||amount!=0;
     }
     public static void attributes(LivingEntity entity,boolean scaled){
@@ -98,7 +99,14 @@ public final class CombatScale {
                 ||com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(mob))return;
         synchronizeMob(mob);
     }
+    private static final java.util.UUID HEALTH_KEY=derive(HEALTH),SPEED_KEY=derive(SPEED),ATTACK_SPEED_KEY=derive(ATTACK_SPEED);
     public static java.util.UUID modifierId(ResourceLocation id){
+        if(HEALTH.equals(id))return HEALTH_KEY;
+        if(SPEED.equals(id))return SPEED_KEY;
+        if(ATTACK_SPEED.equals(id))return ATTACK_SPEED_KEY;
+        return derive(id);
+    }
+    private static java.util.UUID derive(ResourceLocation id){
         return java.util.UUID.nameUUIDFromBytes(id.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
     public static float damageUnits(LivingEntity entity,float amount){

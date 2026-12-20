@@ -854,7 +854,7 @@ public final class DisguiseLibraryScreen extends Screen {
             infoY += font.lineHeight + 3;
             g.drawString(font, BlacklightUi.fit(font, statsLine2, infoW), infoX, infoY, 0xFFD5B6BC, false);
         } else {
-            var trait = SpeciesTrait.of(identity.type());
+            var trait = SpeciesTrait.of(MorphBodyManager.resolvedSpeciesType(identity));
             if (trait != SpeciesTrait.NONE) {
                 g.drawString(font, BlacklightUi.fit(font,
                         Component.translatable("species.blacklight." + trait.id()).getString(), infoW),
@@ -885,7 +885,7 @@ public final class DisguiseLibraryScreen extends Screen {
 
                 CapturedSkill sk = skills.get(i);
                 int effectiveCd = effectiveCooldownTicks(sk);
-                String line = kindTag(sk.kind()) + " " + sk.displayName() + " · " + String.format(Locale.ROOT, "%.1fs", effectiveCd / 20.0F);
+                String line = (sk.skillId().startsWith("organ:")?"[器官]":kindTag(sk.kind())) + " " + sk.displayName() + " · " + String.format(Locale.ROOT, "%.1fs", effectiveCd / 20.0F);
                 int maxTextW = Math.max(40, modalW - btnW - 30);
                 g.drawString(font, BlacklightUi.fit(font, line, maxTextW), modalLeft + 16, y + 5, 0xFFEDE2E4, false);
             }
@@ -928,18 +928,22 @@ public final class DisguiseLibraryScreen extends Screen {
                     String.format(Locale.ROOT, "%.2f", st.eyeHeight())).getString(), 0xFFCDBEC4));
         }
 
+        for(String trait:MorphOrgans.details(identity)) lines.add(new TipLine(trait,0xFF9FDFCA));
         List<CapturedSkill> skills = identity.profile().skills();
         if (!skills.isEmpty()) {
             lines.add(new TipLine(Component.translatable("screen.blacklight.library_tip.skills_header", skills.size()).getString(), 0xFFFFD166));
             for (CapturedSkill sk : skills) {
                 int cd = effectiveCooldownTicks(sk);
                 String skText = "  [" + MorphKeyRouter.keyLabel(sk.boundKeyCode()) + "] "
-                        + kindTag(sk.kind()) + " " + sk.displayName()
+                        + (sk.skillId().startsWith("organ:")?"[器官]":"[原生]") + " " + sk.displayName()
                         + String.format(Locale.ROOT, " (%.1fs)", cd / 20.0F);
                 lines.add(new TipLine(skText, 0xFFEDE2E4));
+                if (sk.skillId().startsWith("organ:") && !sk.meta().isBlank()) {
+                    lines.add(new TipLine("     " + sk.meta(), 0xFFFFAC98));
+                }
             }
         } else {
-            var trait = SpeciesTrait.of(identity.type());
+            var trait = SpeciesTrait.of(MorphBodyManager.resolvedSpeciesType(identity));
             if (trait != SpeciesTrait.NONE) {
                 lines.add(new TipLine(Component.translatable("screen.blacklight.library_tip.trait",
                         Component.translatable("species.blacklight." + trait.id()).getString()).getString(), 0xFFFFB0AF));
@@ -1025,6 +1029,18 @@ public final class DisguiseLibraryScreen extends Screen {
             return;
         }
         Mob preview = getOrCreatePreview(identity);
+        // Only the detached portrait is animated. No cast, particle or cooldown is sent.
+        if(preview instanceof com.codex.blacklight.entity.BlacklightInfectedHost host) {
+            int tick=(int)(net.minecraft.Util.getMillis()/50L);
+            int beat=Math.floorMod(tick,72);
+            var core=MorphOrgans.preview(identity.profile(),Math.floorDiv(tick,72));
+            boolean show=highlight && beat>=20 && beat<40;
+            boolean air=show && (core==com.codex.blacklight.infection.TissueCore.PATAGIAL_WING
+                    || core==com.codex.blacklight.infection.TissueCore.HYDRAULIC && beat<32
+                    || core==com.codex.blacklight.infection.TissueCore.TENDON && beat>=24 && beat<34);
+            host.tickCount=Math.floorMod(tick,24000);
+            host.sampleMorphPosture(tick,0,air,air&&beat<26?.27F:0,show?.23F:0,show?core:null,beat-20);
+        }
         if (preview != null && renderEntityPreview(g, preview, x1 + 1, y1 + 1, x2 - 1, y2 - 1, yawDeg, pitchDeg, manageLighting)) {
             return;
         }
@@ -1060,7 +1076,7 @@ public final class DisguiseLibraryScreen extends Screen {
             if (created instanceof Mob m) {
                 if (!identity.appearance().isEmpty()) {
                     try {
-                        m.load(identity.appearance().copy());
+                        m.load(identity.bodyTag());
                     } catch (Throwable ignored) {}
                 }
                 m.setNoAi(true);
@@ -1075,6 +1091,7 @@ public final class DisguiseLibraryScreen extends Screen {
                     String coreId = identity.appearance().getString("BlacklightNativeCore");
                     if (coreId.isBlank()) coreId = NativeTissue.coreId(m);
                     tissue.putString("Core", coreId);
+                    identity.restoreNativeGenes(tissue);
                     tissue.putLong("SampledAt", minecraft.level.getGameTime());
                     ModAttachments.setData(m, ModAttachments.NATIVE_TISSUE, tissue);
                 }

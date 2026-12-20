@@ -1,0 +1,414 @@
+package com.codex.blacklight.client.renderer;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.core.Direction;
+import java.lang.reflect.Proxy;
+import software.bernie.geckolib.cache.object.GeoBone;
+import software.bernie.geckolib.cache.object.GeoVertex;
+import software.bernie.geckolib.cache.object.GeoCube;
+import software.bernie.geckolib.cache.object.GeoQuad;
+import net.minecraft.world.phys.Vec3;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CrowdDetailTest {
+    @Test void extraShadowDetailTierLeavesSmallGroupsAlone(){
+        assertFalse(BattleFrames.massed(false,64));
+        assertFalse(BattleFrames.massed(false,95));
+        assertTrue(BattleFrames.massed(false,96));
+        assertTrue(BattleFrames.massed(true,80));
+        assertFalse(BattleFrames.massed(true,79));
+    }
+
+    @Test void onlyAnOrdinaryParallelShadowCanUseLightSpaceNormals(){
+        var pose=new org.joml.Matrix4f().translation(32,56,100);
+        var p=new org.joml.Matrix4f().ortho(-30,30,-30,30,-100,100);
+        assertTrue(CrowdDetail.sunlight(pose,p));
+        assertFalse(CrowdDetail.sunlight(pose,new org.joml.Matrix4f().perspective(1F,1.6F,.05F,100)));
+        assertFalse(CrowdDetail.sunlight(pose,new org.joml.Matrix4f(p).m20(.2F)));
+        assertFalse(CrowdDetail.sunlight(pose,new org.joml.Matrix4f(p).m22(.01F)));
+        assertFalse(CrowdDetail.sunlight(pose.scale(-1,1,1),p));
+    }
+
+    @Test void parallelSunlightDoesNotDependOnCameraPosition(){
+        for(int sign:new int[]{1,-1}){
+            var stack=new PoseStack();
+            stack.translate(sign*40,sign*40,sign*40);
+            var vertices=new ArrayList<Object[]>();
+            var mesh=new TissueBoxMesh();
+            mesh.sunlight=true;
+            mesh.draw(stack.last(),capture(vertices),0,0,255,0,0,0,1,1,1,0,0,0,0xffffff);
+            assertEquals(20,vertices.size());
+            assertTrue(vertices.stream().allMatch(v->(float)v[13]>=0));
+        }
+    }
+
+    @Test void fullSizePacksDoNotFillTheSourcePixelCache(){
+        assertTrue(InfectedWoundTextures.keepSource(128,128));
+        assertTrue(InfectedWoundTextures.keepSource(256,64));
+        assertFalse(InfectedWoundTextures.keepSource(128,129));
+        assertFalse(InfectedWoundTextures.keepSource(0,32));
+        assertFalse(InfectedWoundTextures.keepSource(Integer.MAX_VALUE,2));
+    }
+    @Test void closeCullingRequiresARegularPerspectiveAndAnUnmirroredBody(){
+        var model=new org.joml.Matrix4f().translation(0,0,-6);
+        var perspective=new org.joml.Matrix4f().perspective(1F,1.6F,.05F,600F);
+        assertTrue(CrowdDetail.ordinaryPerspective(model,perspective));
+        assertFalse(CrowdDetail.ordinaryPerspective(model,new org.joml.Matrix4f().ortho(-20,20,-20,20,.05F,500)));
+        assertFalse(CrowdDetail.ordinaryPerspective(new org.joml.Matrix4f(model).scale(-1,1,1),perspective));
+        assertFalse(CrowdDetail.ordinaryPerspective(new org.joml.Matrix4f().translation(0,0,-2),perspective));
+        assertFalse(CrowdDetail.ordinaryPerspective(model,new org.joml.Matrix4f(perspective).m20(.05F)));
+    }
+
+    @Test void tinyShadowFilterKeepsLongClawsAndInvalidGeometry(){
+        assertTrue(TissueBoxMesh.tiny(.003F,1,1,1));
+        assertFalse(TissueBoxMesh.tiny(.003F,1,1,5));
+        assertFalse(TissueBoxMesh.tiny(.003F,5,1,1));
+        assertFalse(TissueBoxMesh.tiny(.003F,1,5,1));
+        assertFalse(TissueBoxMesh.tiny(.003F,1,0,1));
+        assertFalse(TissueBoxMesh.tiny(Float.NaN,1,1,1));
+        assertFalse(TissueBoxMesh.tiny(1,1,1,1));
+    }
+    @Test void sharedRigidCornersAreReposedForEveryPass(){
+        var bone=new GeoBone(null,"test",false,0D,false,false);
+        var points=new GeoVertex[]{new GeoVertex(0,0,0),new GeoVertex(1,0,0),new GeoVertex(1,1,0),new GeoVertex(0,1,0)};
+        var faces=new GeoQuad[6];
+        for(int i=0;i<6;i++)faces[i]=new GeoQuad(points,new org.joml.Vector3f(0,0,1),Direction.SOUTH);
+        bone.getCubes().add(new GeoCube(faces,Vec3.ZERO,Vec3.ZERO,new Vec3(16,16,16),0,false));
+        var mesh=RigidGeoParts.bake(bone,new RigidGeoParts.Mask(1,1,null));
+        var stack=new PoseStack();
+        for(int pass=0;pass<3;pass++){
+            stack.translate(1,0,0);
+            var actual=new ArrayList<Object[]>();
+            assertTrue(mesh.draw(stack.last(),capture(actual),12,1,1,1,1,pass==1,false));
+            assertEquals(24,actual.size());
+            for(int i=0;i<6;i++){
+                assertEquals(pass+1F,(float)actual.get(i*4)[0]);
+                assertEquals(pass+2F,(float)actual.get(i*4+1)[0]);
+                assertEquals(1F,(float)actual.get(i*4+2)[1]);
+                assertEquals(1F,(float)actual.get(i*4+3)[13]);
+            }
+        }
+        var empty=RigidGeoParts.bake(bone,new RigidGeoParts.Mask(2,2,new java.util.BitSet()));
+        var vertices=new ArrayList<Object[]>();
+        assertTrue(empty.draw(stack.last(),capture(vertices),12,1,1,1,1,true,false));
+        assertTrue(vertices.isEmpty());
+    }
+
+    @Test void firstCrowdFrameDoesNotNeedToMissTheBudgetFirst(){
+        var density=new BattleFrames.Density();
+        for(int i=1;i<48;i++)density.observe(i);
+        assertFalse(density.dense());
+        density.observe(48);
+        assertTrue(density.dense());
+        density.update(67);
+        for(int i=0;i<50;i++)density.update(35);
+        assertTrue(density.dense());
+        for(int i=1;i<12;i++)density.update(0);
+        assertTrue(density.dense());
+        density.update(0);
+        assertFalse(density.dense());
+        density.update(120);
+        density.reset();
+        assertFalse(density.dense());
+    }
+
+    @Test void woundAtlasOnlyForSmallDistantActorsAtNormalZoom(){
+        assertTrue(CrowdSkin.small(24,2,1.2F,1080));
+        assertFalse(CrowdSkin.small(12,.7F,1.2F,1080));
+        assertFalse(CrowdSkin.small(24,2.5F,1.2F,2160));
+        assertFalse(CrowdSkin.small(52,2,2,1080));
+        assertFalse(CrowdSkin.small(52,5,1.1F,1080));
+        assertFalse(CrowdSkin.small(30,2,Float.NaN,1080));
+        assertFalse(CrowdSkin.small(Float.POSITIVE_INFINITY,2,1,1080));
+    }
+
+    @Test void emissivePassKeepsLampEdgesAndUnknownUvs(){
+        var pixels=new java.util.BitSet(256);
+        pixels.set(12+16*4);
+        var mask=new RigidGeoParts.Mask(16,16,pixels);
+        assertFalse(mask.overlaps(new float[]{.1F,.1F,.3F,.2F}));
+        assertTrue(mask.overlaps(new float[]{.7F,.25F,.69F,.19F}));
+        assertTrue(mask.overlaps(new float[]{.5F,.125F,.85F,.33F}));
+        assertTrue(mask.overlaps(new float[]{Float.NaN,.1F}));
+        assertTrue(mask.overlaps(new float[]{-.1F,.1F}));
+        assertTrue(new RigidGeoParts.Mask(0,0,null).overlaps(new float[]{0,0}));
+    }
+
+    @Test void rigidPackingPreservesAlphaAndSignedNormals(){
+        assertEquals(0x3380ff00,CrowdStream.rgba(0,1,128/255F,.2F));
+        assertEquals(0x007f0081,CrowdStream.packNormal(-1,0,1));
+    }
+
+    @Test void keepsNearbyLargeAndZoomedInSubjects(){
+        assertFalse(CrowdDetail.small(12,1,1,720));
+        assertTrue(CrowdDetail.small(24,1,1,720));
+        assertFalse(CrowdDetail.small(24,4,1,720));
+        assertFalse(CrowdDetail.small(24,1,2,720));
+        assertFalse(CrowdDetail.small(24,1,1,2160));
+    }
+    @Test void closedSkinsAcceptMirroredCubesButRejectOpenGeometry() throws Exception {
+        var cover=Class.forName(AuthoredInfectionParts.class.getName()+"$Cover");
+        var bake=cover.getDeclaredMethod("bake",net.minecraft.client.model.geom.ModelPart.Cube.class);
+        bake.setAccessible(true);
+        for(boolean mirror:new boolean[]{false,true}){
+            var sides=java.util.EnumSet.allOf(net.minecraft.core.Direction.class);
+            var complete=new net.minecraft.client.model.geom.ModelPart.Cube(1,4,2,0,-1,4,7,3,0,0,0,mirror,64,64,sides);
+            assertNotNull(bake.invoke(null,complete));
+            sides.remove(net.minecraft.core.Direction.DOWN);
+            var open=new net.minecraft.client.model.geom.ModelPart.Cube(1,4,2,0,-1,4,7,3,0,0,0,mirror,64,64,sides);
+            assertNull(bake.invoke(null,open));
+            assertNull(CrowdDetail.Box.bake(open));
+        }
+    }
+    private static VertexConsumer capture(List<Object[]> vertices){
+        return (VertexConsumer)Proxy.newProxyInstance(VertexConsumer.class.getClassLoader(),
+                new Class<?>[]{VertexConsumer.class},(proxy,method,args)->{
+                    if(!method.getName().equals("vertex")||args.length!=14)
+                        throw new AssertionError(method);
+                    vertices.add(args);
+                    return null;
+                });
+    }
+
+    @Test void rigidEquipmentKeepsEveryVisibleVertexAndAttribute(){
+        var pose=new PoseStack();
+        pose.translate(0,0,-30);
+        pose.mulPose(Axis.XP.rotationDegrees(-20));
+        pose.mulPose(Axis.YP.rotationDegrees(35));
+        for(boolean mirror:new boolean[]{false,true}){
+            var cube=new ModelPart.Cube(1,4,-2,-2,-2,4,4,4,0,0,0,mirror,64,64,EnumSet.allOf(Direction.class));
+            var box=CrowdDetail.Box.bake(cube);
+            assertNotNull(box);
+            List<Object[]> expected=new ArrayList<>(),actual=new ArrayList<>();
+            cube.compile(pose.last(),capture(expected),123,456,1F,.5F,.7F,1F);
+            box.draw(pose.last(),capture(actual),123,456,1F,.5F,.7F,1F);
+            assertEquals(24,expected.size());
+            expected.removeIf(v->(float)v[11]*(float)v[0]+(float)v[12]*(float)v[1]+(float)v[13]*(float)v[2]>0);
+            assertEquals(12,expected.size());
+            assertEquals(expected.size(),actual.size());
+            for(int i=0;i<expected.size();i++)assertArrayEquals(expected.get(i),actual.get(i));
+        }
+    }
+
+    @Test void shaderOwnsItsBuffersEvenDuringCrowds(){
+        assertTrue(BattleFrames.privateBatches(true,false,false));
+        assertFalse(BattleFrames.privateBatches(true,true,false));
+        assertFalse(BattleFrames.privateBatches(false,false,false));
+        assertFalse(BattleFrames.privateBatches(true,false,true));
+        var custom=capture(new ArrayList<>());
+        assertNull(ShaderQuads.begin(custom));
+        assertNull(ShaderQuads.sink(custom));
+        assertFalse(ShaderQuads.writing(custom));
+        ShaderQuads.beforeVanilla(custom);
+    }
+
+    @Test void shadowPassIncludesRearFacesWithOriginalUvsAndNormals(){
+        var pose=new PoseStack();
+        pose.translate(-3,2,-20);
+        pose.mulPose(Axis.YP.rotationDegrees(42));
+        for(boolean mirror:new boolean[]{false,true}){
+            var cube=new ModelPart.Cube(3,1,-2,-4,-3,4,8,6,0,0,0,mirror,64,64,EnumSet.allOf(Direction.class));
+            var box=CrowdDetail.Box.bake(cube);
+            assertNotNull(box);
+            List<Object[]> expected=new ArrayList<>(),actual=new ArrayList<>();
+            cube.compile(pose.last(),capture(expected),754,321,.5F,1F,.7F,.8F);
+            box.draw(pose.last(),capture(actual),754,321,.5F,1F,.7F,.8F,false);
+            assertEquals(24,actual.size());
+            for(int i=0;i<24;i++)assertArrayEquals(expected.get(i),actual.get(i));
+        }
+    }
+
+    private static final class Pages {
+        final List<int[]> received=new ArrayList<>();
+        void accept(Object writer,org.lwjgl.system.MemoryStack stack,long address,int count){
+            int[] words=new int[count*9];
+            org.lwjgl.system.MemoryUtil.memIntBuffer(address,words.length).get(words);
+            received.add(words);
+        }
+        ShaderQuads batch() throws ReflectiveOperationException {
+            var type=java.lang.invoke.MethodType.methodType(void.class,Object.class,org.lwjgl.system.MemoryStack.class,long.class,int.class);
+            var sink=java.lang.invoke.MethodHandles.lookup().findVirtual(Pages.class,"accept",type).bindTo(this);
+            var ctor=ShaderQuads.class.getDeclaredConstructor(java.lang.invoke.MethodHandle.class,java.lang.invoke.MethodHandle.class);
+            ctor.setAccessible(true);
+            return ctor.newInstance(null,sink);
+        }
+    }
+
+    @Test void serializerReceivesCompleteQuadsWithNativeModelLayout() throws Exception {
+        var pages=new Pages();
+        try(var batch=pages.batch()){
+            for(int i=0;i<1028;i++)
+                batch.vertex(i,2,-1,0x804080fe,.25F,.75F,0x10002,0xf000e0,-1,0,1);
+        }
+        assertEquals(2,pages.received.size());
+        int index=0;
+        for(var words:pages.received){
+            assertEquals(index==0?1024*9:4*9,words.length);
+            for(int j=0;j<words.length;j+=9){
+                assertArrayEquals(new int[]{Float.floatToRawIntBits(index++),0x40000000,0xbf800000,0x80fe8040,
+                        0x3e800000,0x3f400000,0x10002,0xf000e0,0x7f0081},java.util.Arrays.copyOfRange(words,j,j+9));
+            }
+        }
+        assertEquals(1028,index);
+    }
+
+    @Test void partialPageCannotContaminateNextSubmission() throws Exception {
+        var pages=new Pages();
+        var batch=pages.batch();
+        batch.packed(0,0,0,0,0,0,0,0,0);
+        assertThrows(IllegalStateException.class,batch::close);
+        assertTrue(pages.received.isEmpty());
+        for(int i=0;i<4;i++)batch.packed(1,0,0,0,0,0,0,0,0);
+        batch.close();
+        assertEquals(36,pages.received.get(0).length);
+    }
+
+    @Test void repeatedDrawReusesLocalCornersButNeverTheLastPose(){
+        var stack=new PoseStack();
+        var cube=new ModelPart.Cube(3,7,-3,-4,-1,6,8,2,.15F,.18F,.09F,true,64,32,EnumSet.allOf(Direction.class));
+        var box=CrowdDetail.Box.bake(cube);
+        assertNotNull(box);
+        for(int step=0;step<7;step++){
+            stack.pushPose();
+            stack.translate(step*.71,step*-.025,-15-step);
+            stack.mulPose(Axis.ZP.rotationDegrees(13*step));
+            stack.scale(1+step*.05F,-1,.75F);
+            List<Object[]> vanilla=new ArrayList<>(),batch=new ArrayList<>();
+            cube.compile(stack.last(),capture(vanilla),420,8,1F,.4F,.5F,1F);
+            box.draw(stack.last(),capture(batch),420,8,1F,.4F,.5F,1F,false);
+            assertEquals(24,batch.size());
+            assertEquals(vanilla.size(),batch.size());
+            for(int i=0;i<24;i++){
+                var expected=vanilla.get(i);
+                var actual=batch.get(i);
+                for(int field=0;field<11;field++)assertEquals(expected[field],actual[field]);
+                // Capturing a mirrored face through an identity matrix can change
+                // the sign of zero. Compare normals numerically without a tolerance.
+                for(int field=11;field<14;field++){
+                    float value=(float)actual[field];
+                    assertTrue(Float.isFinite(value));
+                    assertEquals((float)expected[field],value,0F);
+                }
+            }
+            stack.popPose();
+        }
+    }
+
+    @Test void flatEquipmentNeverDropsItsRearFace(){
+        var sheet=new ModelPart.Cube(0,0,-2,-2,0,4,4,0,0,0,0,false,64,64,EnumSet.allOf(Direction.class));
+        assertNull(CrowdDetail.Box.bake(sheet));
+    }
+
+    @Test void pressureHasHysteresisAndClearsBetweenWorlds(){
+        var load=new BattleFrames.Pressure();
+        for(int i=0;i<20;i++)assertEquals(0,load.update(4,28_000_000));
+        for(int i=0;i<3;i++)assertEquals(0,load.update(60,23_000_000));
+        assertEquals(1,load.update(60,23_000_000));
+        for(int i=0;i<10;i++)load.update(60,21_000_000);
+        assertEquals(2,load.update(60,10_000_000));
+        for(int i=0;i<60;i++)load.update(60,9_000_000);
+        assertEquals(0,load.update(60,15_000_000));
+        load.reset();
+        assertEquals(0,load.update(60,1_000_000_000L));
+    }
+
+    @Test void projectionCoversAllCornersOnBothSidesOfTheWall(){
+        for(int sign:new int[]{1,-1}){
+            assertTrue(CrowdOcclusion.between(8*sign,sign>0?12:-20,sign>0?20:-12));
+            assertFalse(CrowdOcclusion.between(16*sign,sign>0?12:-20,sign>0?20:-12));
+            assertFalse(CrowdOcclusion.between(-8*sign,sign>0?12:-20,sign>0?20:-12));
+        }
+        assertEquals(-4,CrowdOcclusion.low(1,-5,.4,2D/3));
+        assertEquals(5,CrowdOcclusion.high(1,7,2D/3,.4));
+        assertEquals(-1,CrowdOcclusion.low(0,0,.4,.6));
+    }
+
+    @Test void privateStreamIsByteIdenticalAcrossPagesAndPartialVertices(){
+        var vanilla=new com.mojang.blaze3d.vertex.BufferBuilder(64);
+        var stream=new CrowdStream();
+        for(var writer:java.util.List.of(vanilla,stream)){
+            writer.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS,com.mojang.blaze3d.vertex.DefaultVertexFormat.NEW_ENTITY);
+            for(int i=0;i<4120;i++){
+                if(i>=2500&&i<2504){
+                    writer.vertex(2.5,-1,.25).color(10,14,255,45).uv(.3F,.7F).overlayCoords(4,5)
+                            .uv2(15,16).normal(.1F,-.1F,1F).endVertex();
+                }else writer.vertex(i*.1F,-i*.7F,.32F,(i&255)/255F,.28F,.903F,1,.1F,.8F,0xABCD0000|i,
+                        0x00f000e0,-.8F,.46F,1.26F);
+            }
+        }
+        stream.submit();
+        var a=vanilla.end();var b=stream.end();
+        try{
+            var original=a.vertexBuffer();var packed=b.vertexBuffer();
+            assertEquals(4120*36,original.remaining());
+            assertEquals(original.remaining(),packed.remaining());
+            for(int i=0;i<original.remaining();i++)if(i%36!=35&&original.get(i)!=packed.get(i))
+                fail("vertex byte "+i);
+        }finally{a.release();b.release();}
+    }
+    @Test void invalidProjectionsStayDetailed(){
+        assertFalse(CrowdDetail.small(-50,1,1,720));
+        assertFalse(CrowdDetail.small(25,Float.NaN,1,720));
+        assertFalse(CrowdDetail.small(25,1,0,720));
+        assertFalse(CrowdDetail.small(25,1,1,0));
+    }
+    @Test void keepsFrontAndEdgeFacesOnRotatedCubes(){
+        assertFalse(CrowdDetail.backFacing(0,0,1,0,0,-10));
+        assertTrue(CrowdDetail.backFacing(0,0,-1,0,0,-10));
+        assertFalse(CrowdDetail.backFacing(1,0,0,.01F,1,-10));
+        assertTrue(CrowdDetail.backFacing(1,0,0,3,1,-10));
+        assertFalse(CrowdDetail.backFacing(-1,0,0,3,1,-10));
+    }
+
+    @Test void onlyVerifiedOpaqueUniformsMayDiscardRearShadowFaces(){
+        var stack=new PoseStack();
+        stack.mulPose(Axis.YP.rotationDegrees(27));
+        stack.mulPose(Axis.XP.rotationDegrees(14));
+        try(var texture=new com.mojang.blaze3d.platform.NativeImage(64,64,false)){
+            for(boolean mirror:new boolean[]{false,true}){
+                for(int y=0;y<64;y++)for(int x=0;x<64;x++)texture.setPixelRGBA(x,y,0xffffffff);
+                var cube=new ModelPart.Cube(3,1,-2,-4,-3,4,8,6,0,0,0,mirror,64,64,EnumSet.allOf(Direction.class));
+                var box=CrowdDetail.Box.bake(cube);
+                assertNotNull(box);
+                List<Object[]> full=new ArrayList<>(),drawn=new ArrayList<>();
+                cube.compile(stack.last(),capture(full),754,321,.5F,1F,.7F,1F);
+                box.draw(stack.last(),capture(drawn),754,321,.5F,1F,.7F,1F,false,true);
+                assertEquals(24,drawn.size());
+                assertTrue(box.checkCoverage(texture));
+                drawn.clear();
+                box.draw(stack.last(),capture(drawn),754,321,.5F,1F,.7F,1F,false,true);
+                assertEquals(12,drawn.size());
+                var visible=full.stream().filter(v->(float)v[13]>=-.0001F).toList();
+                assertEquals(visible.size(),drawn.size());
+                for(int i=0;i<visible.size();i++)assertArrayEquals(visible.get(i),drawn.get(i));
+
+                // The top face starts at texel (9,1). Even partial alpha invalidates coverage.
+                texture.setPixelRGBA(10,3,0xfeffffff);
+                assertFalse(box.checkCoverage(texture));
+                drawn.clear();
+                box.draw(stack.last(),capture(drawn),754,321,.5F,1F,.7F,1F,false,true);
+                assertEquals(24,drawn.size());
+                for(int i=0;i<24;i++)assertArrayEquals(full.get(i),drawn.get(i));
+                texture.setPixelRGBA(10,3,0xffffffff);
+                assertTrue(box.checkCoverage(texture));
+                assertFalse(box.checkCoverage(null));
+                drawn.clear();
+                box.draw(stack.last(),capture(drawn),754,321,.5F,1F,.7F,1F,false,true);
+                assertEquals(24,drawn.size());
+            }
+            assertFalse(CrowdDetail.Box.covered(texture,Float.NaN,0,1,1));
+            assertFalse(CrowdDetail.Box.covered(texture,0,0,1.01F,1));
+            assertFalse(CrowdDetail.Box.covered(texture,.5F,0,.5F,1));
+            assertTrue(CrowdDetail.Box.covered(texture,0,0,1,1));
+            texture.setPixelRGBA(63,63,0);
+            assertFalse(CrowdDetail.Box.covered(texture,0,0,1,1));
+        }
+    }
+}

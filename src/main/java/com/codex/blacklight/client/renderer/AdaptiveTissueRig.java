@@ -15,7 +15,7 @@ import org.joml.Quaternionf;
 /** A render scope for a single actor. Each visible socket follows the final
  * animated joint. Adapters with metadata-only bones never re-emit source cubes. */
 public final class AdaptiveTissueRig {
-    private record Sample(PoseStack.Pose pose,int light,int overlay,int alpha){}
+    private record Sample(org.joml.Matrix4f pose,org.joml.Matrix3f normal,int light,int overlay,int alpha){}
     private record Frame(TissueTopology.Plan plan,int captured,int cells,boolean replaced){}
     private static final Map<Entity,Frame> LAST=new WeakHashMap<>();
     private static final Map<Entity,String> REBUILT=new WeakHashMap<>();
@@ -27,6 +27,7 @@ public final class AdaptiveTissueRig {
     private final TissueMolt molt;
     private final boolean external;
     private final TissueSecondaryMotion motion;
+    private final MorphPosture.Motion movement;
     private final LivingEntity proxy;
     private final BlacklightInfectedHost host;
     private final Map<ModelPart,TissueTopology.Joint> layers=new IdentityHashMap<>();
@@ -73,6 +74,7 @@ public final class AdaptiveTissueRig {
             if(!mob.getItemBySlot(slot).isEmpty()){wearing=true;break;}
         }
         preserveShape=wearing||!mob.isAlive()||mob.isSleeping()||mob.isPassenger()||mob.isVehicle()||mob instanceof net.minecraft.world.entity.Saddleable saddle&&saddle.isSaddled();
+        movement=preserveShape || h.morphPosture()==null ? null : h.morphPosture().motion(partial);
         if(!layout.plan.active()||mob.isBaby()||h.isBaby()||h.isInvisible()||mob.isInvisible()){
             growth=null;motion=null;molt=null;return;
         }
@@ -82,7 +84,7 @@ public final class AdaptiveTissueRig {
             case QUADRUPED -> TissueCranium.BULL;
             default -> TissueCranium.HUNTER;
         };
-        var f=TissueLineage.expression(kind,h.speciesId(),TissueOrgans.seed(h.getUUID()),h.tissueAge(),h.nativeTissueCore(),h.tissueInheritance());
+        var f=TissueLineage.expression(kind,h.speciesId(),h.tissueSeed(),h.tissueAge(),h.nativeTissueCore(),h.tissueInheritance());
         float elapsed=h.tissueStrikeElapsed(partial);
         float hit=Math.max(Mth.sin(Mth.PI*h.getAttackAnim(partial)),elapsed<0?0:Math.max(0,1-Math.abs(elapsed-TissueOrgans.HIT)/9F));
         if(h.organActionCore()!=null)hit=Math.max(hit,TissueOrganCycle.cycle(h.organActionCore()).effort(h.organActionElapsed(partial)));
@@ -101,7 +103,7 @@ public final class AdaptiveTissueRig {
         boolean fluid=mode==TissueTopology.Mode.WINGED||mode==TissueTopology.Mode.MANTLE||mode==TissueTopology.Mode.SWIMMER;
         replacing=fluid&&!external&&!layout.metadata&&!preserveShape&&h.tissueAge()>=TissueGrowth.ANCIENT_TICKS;
         var state=h.adaptation();
-        int variant=state.active()?state.branch():(replacing||external?TissueVariation.select(h.speciesId(),h.getUUID()):0);
+        int variant=state.active()?state.branch():(replacing||external?h.foundingBranch():0);
         growth=new TissueAdaptation(mode,f,h.tissueAge(),water,h.tickCount+partial,hit,pace,head,replacing,variant,h.speciesId());
         growth.structure(layout.plan,layout.metadata);
         float progress=state.progress(h.level().getGameTime(),partial);
@@ -130,6 +132,7 @@ public final class AdaptiveTissueRig {
         var raw=growth.pose(joint,link.w,link.h,link.d,preserveShape);
         var shift=motion.apply(joint,raw,preserveShape,link.parentOfFoot);
         if(molt!=null&&!external)shift=molt.pose(joint,shift,link.parentOfFoot);
+        if(movement!=null)shift=movement.bend(layout.plan.mode(),joint,shift,link.parentOfFoot);
         if(shift.pitch()!=0||shift.yaw()!=0||shift.roll()!=0)
             stack.mulPose(new Quaternionf().rotationYXZ(shift.yaw(),shift.pitch(),shift.roll()));
         if(shift.sx()!=1||shift.sy()!=1||shift.sz()!=1)stack.scale(shift.sx(),shift.sy(),shift.sz());
@@ -139,9 +142,7 @@ public final class AdaptiveTissueRig {
         var joint=layout.binding.get(part);
         if(joint==null||samples[joint.index()]!=null||color>>>24==0)return;
         // A copy is necessary. By flush time the original pose stack has unwound.
-        var copy=new PoseStack();
-        copy.last().pose().set(pose.pose());copy.last().normal().set(pose.normal());
-        samples[joint.index()]=new Sample(copy.last(),light,overlay,color>>>24);
+        samples[joint.index()]=new Sample(new org.joml.Matrix4f(pose.pose()),new org.joml.Matrix3f(pose.normal()),light,overlay,color>>>24);
     }
     void flush(MultiBufferSource buffers){
         if(emitted)return;
@@ -151,12 +152,14 @@ public final class AdaptiveTissueRig {
                 &&samples[layout.plan.joints().get(0).index()]!=null){
             var stack=new PoseStack();
             var sink=new Bounded();
+            var surface=LineageRenderer.surface(stack);
+            sink.target=surface;
             for(var joint:layout.plan.joints()){
                 Sample sample=samples[joint.index()];
                 if(sample==null)continue;
                 count++;
                 var s=layout.sockets.get(joint.index());
-                stack.last().pose().set(sample.pose.pose());stack.last().normal().set(sample.pose.normal());
+                stack.last().pose().set(sample.pose);stack.last().normal().set(sample.normal);
                 stack.translate(s.center.x/16F,s.center.y/16F,s.center.z/16F);
                 boolean rest=switch(joint.role()){
                     case TRUNK,HEAD,SEGMENT -> true;
@@ -164,8 +167,8 @@ public final class AdaptiveTissueRig {
                 };
                 if(rest)stack.mulPose(s.inverse);
                 stack.scale(1/16F,-1/16F,-1/16F);
-                try(var slot=AdaptiveRagdoll.attachment(s.part)){
-                    sink.target=LineageRenderer.surface(stack,buffers,sample.overlay,sample.light,sample.alpha);
+                try(var slot=AdaptiveRagdoll.attachment(s.part);
+                    var page=surface.bindSurface(buffers,sample.overlay,sample.light,sample.alpha)){
                     int trunk=layout.plan.joints().get(0).index();
                     if(external)growth.anchor(s.node,layout.sockets.get(trunk).node);
                     growth.draw(sink,joint,rest?s.node.w():s.w,rest?s.node.h():s.h,rest?s.node.d():s.d);

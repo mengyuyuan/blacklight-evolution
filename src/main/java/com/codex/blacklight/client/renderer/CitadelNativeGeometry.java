@@ -55,7 +55,7 @@ public final class CitadelNativeGeometry extends HierarchicalModel<Mob> implemen
     }
 
     public static void capture(LivingEntity entity, EntityModel<?> sourceModel, PoseStack stack, int light, int overlay) {
-        if (entity == null || sourceModel == null || stack == null || !com.codex.blacklight.infection.NativeInfection.active(entity)) return;
+        if (entity == null || sourceModel == null || stack == null || !InfectedMorphology.boundTo(entity)) return;
         CitadelNativeGeometry geom = resolve(sourceModel);
         if (geom == null) return;
         for (Node node : geom.roots) {

@@ -32,14 +32,14 @@ public final class InfectedMorphology implements AutoCloseable {
     private record Pending(Attachment attachment,PoseStack.Pose pose,int light,int overlay,int color) { }
     private final LivingEntity proxy;
     private final BlacklightInfectedHost trailHost;
-    private final Map<ModelPart,Integer> trailParts=new IdentityHashMap<>();
+    private final Map<ModelPart,Integer> trailParts;
     private final SurfaceTissue surface;
     private final ParasiticFrame.Skeleton skeleton;
     private final AdaptiveTissueRig adaptive;
     private final AnatomicalTissue anatomical;
     private final AnatomicalTissue lateOrgans;
     private final ChimeraTissue chimera;
-    private final List<AnatomicalTissue> anatomicalCoats=new ArrayList<>();
+    private final List<AnatomicalTissue> anatomicalCoats;
     private final float tissueGrowth;
     private final float partial;
     private final org.joml.Matrix4f rootPose;
@@ -47,20 +47,20 @@ public final class InfectedMorphology implements AutoCloseable {
     private final long tissueSeed;
     private final String speciesId;
     private final AuthoredInfectionParts.Binding authored;
-    private final java.util.Set<AuthoredInfectionParts.Binding> coats=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<AuthoredInfectionParts.Binding> coats;
     private final String profile;
     private final InfectedMorphology previous;
-    private final java.util.Set<AuthoredInfectionParts.Binding> coatGrowth=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private final Map<ResourceLocation,ResourceLocation> skins=new HashMap<>();
-    private final Map<ResourceLocation,ResourceLocation> glows=new HashMap<>();
-    private final Map<RenderType,RenderType> skinTypeCache=new IdentityHashMap<>();
-    private final Map<RenderType,ResourceLocation> glowKeyCache=new IdentityHashMap<>();
+    private final java.util.Set<AuthoredInfectionParts.Binding> coatGrowth;
+    private Material materials;
+    private RenderType lastRequest,lastTarget;
+    private ResourceLocation lastGlow;
     private final Map<ResourceLocation,GlowMesh> glowMeshes=new HashMap<>();
     private final float apexSkinDarken;
+    private boolean flushed;
     private int blightLevel,blightVariant;
     private final Map<ModelPart,Attachment> attachments;
-    private final Map<ModelPart,Pending> pending = new IdentityHashMap<>();
-    private final Map<ModelPart,PoseStack.Pose> nativeChimeraPoses=new IdentityHashMap<>();
+    private final Map<ModelPart,Pending> pending;
+    private final Map<ModelPart,PoseStack.Pose> nativeChimeraPoses;
 
     private static JsonObject definitions(){
         try(var stream=InfectedMorphology.class.getResourceAsStream("/assets/blacklight/models/infected_morphology.json")){
@@ -69,15 +69,18 @@ public final class InfectedMorphology implements AutoCloseable {
         }catch(Exception e){throw new IllegalStateException("Cannot load infection morphology",e);}
     }
     public InfectedMorphology(BlacklightInfectedHost host,LivingEntity proxy,EntityModel<?> model,ResourceLocation nativeTexture,PoseStack.Pose root,float partial,org.joml.Matrix4f worldRelativePose){
-        this.proxy=proxy;this.partial=partial;this.rootPose=new org.joml.Matrix4f(root.pose());this.rootNormal=new org.joml.Matrix3f(root.normal());trailHost=host;previous=ACTIVE.get();
+        this.proxy=proxy;this.partial=partial;trailHost=host;previous=ACTIVE.get();
         adaptive=AdaptiveTissueRig.bind(host,proxy,model,partial);
         if(adaptive!=null){
             // The host still renders its own animated cubes and all its layers.
             // Do not emit a second donor body on top of an unresolved rig.
             speciesId=host.speciesId();profile="adaptive";
-            tissueSeed=com.codex.blacklight.infection.TissueOrgans.seed(host.getUUID());
+            tissueSeed=host.tissueSeed();
             tissueGrowth=com.codex.blacklight.infection.TissueGrowth.progress(host.tissueAge());
-            authored=new AuthoredInfectionParts.Binding();attachments=Map.of();
+            // This path captures animated joints directly. It has no authored or legacy layers.
+            authored=null;attachments=Map.of();rootPose=null;rootNormal=null;
+            trailParts=Map.of();anatomicalCoats=List.of();coats=Set.of();coatGrowth=Set.of();
+            pending=Map.of();nativeChimeraPoses=Map.of();
             chimera=null;skeleton=null;anatomical=null;lateOrgans=null;surface=null;
             blightVariant=(int)(com.codex.blacklight.infection.TissueGrowth.mix(tissueSeed)&3);
             boolean external=!speciesId.startsWith("minecraft:");
@@ -85,9 +88,13 @@ public final class InfectedMorphology implements AutoCloseable {
             apexSkinDarken=0;
             skin(nativeTexture,List.of());ACTIVE.set(this);anyActive=true;return;
         }
-        var anatomy=ConsumeAnatomy.model(model);var chosen=new HashMap<Integer,ModelPart>();
-        anatomy.forEach((part,role)->{if(role==ConsumeAnatomy.RIGHT_ARM||role==ConsumeAnatomy.LEFT_ARM||role==ConsumeAnatomy.HEAD){var b=bounds(part);var old=chosen.get(role);if(b!=null&&(old==null||b.volume()>bounds(old).volume()))chosen.put(role,part);}});
-        chosen.forEach((role,part)->trailParts.put(part,role));
+        trailParts=trailBindings(model);
+        anatomicalCoats=new ArrayList<>();
+        coats=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>(2));
+        coatGrowth=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>(2));
+        pending=new IdentityHashMap<>(6);
+        nativeChimeraPoses=new IdentityHashMap<>(4);
+        rootPose=new org.joml.Matrix4f(root.pose());rootNormal=new org.joml.Matrix3f(root.normal());
         chimera=ChimeraTissue.bind(host,model,partial);
         skeleton=chimera==null?ParasiticFrame.Skeleton.fit(host,model,proxy,partial):null;
         String type=host.hostData().getString("Type");speciesId=type;
@@ -99,7 +106,7 @@ public final class InfectedMorphology implements AutoCloseable {
         if(lateOrgans!=null)lateOrgans.worldPose(worldRelativePose);
         if(chimera!=null)chimera.worldPose(worldRelativePose);
         tissueGrowth=.12F+.88F*com.codex.blacklight.infection.TissueGrowth.progress(host.tissueAge());
-        tissueSeed=host.getUUID().getMostSignificantBits()^host.getUUID().getLeastSignificantBits();
+        tissueSeed=host.tissueSeed();
         authored.growth(tissueGrowth,tissueSeed);
         authored.evolution(host.tissueAge(),host.tissueTentacles(),ChimeraTissue.receiverEvolution(host,true,partial));
         authored.digestion(host.digestiveProfile(),host.digestiveVisual(),com.codex.blacklight.infection.TissueDigestiveMotion.clock(host.level().getGameTime(),partial));
@@ -128,7 +135,7 @@ public final class InfectedMorphology implements AutoCloseable {
             default->host.family().equals("air")?"winged":host.family().equals("water")?"aquatic":
                     host.humanoid()?"humanoid":host.quadruped()?"bovine":"generic";
         };
-        attachments=anatomical!=null||authored.available()?new IdentityHashMap<>():new IdentityHashMap<>(CACHE.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(profile,k->bind(model,k)));
+        attachments=anatomical!=null||authored.available()?new IdentityHashMap<>(4):new IdentityHashMap<>(CACHE.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(profile,k->bind(model,k)));
         ACTIVE.set(this);
         anyActive=true;
     }
@@ -136,35 +143,38 @@ public final class InfectedMorphology implements AutoCloseable {
         if(texture==null)return;
         var blight=InfectedWoundTextures.blight(texture,speciesId,wounds,blightLevel,blightVariant);
         if(blight.texture()==null)return;
-        var dst=blight.texture();
-        skins.put(texture,dst);
-        if(!texture.equals(dst)){
-            skinTypeCache.put(RenderType.entityCutoutNoCull(texture),RenderType.entityCutoutNoCull(dst));
-            skinTypeCache.put(RenderType.entityCutoutNoCull(texture,false),RenderType.entityCutoutNoCull(dst,false));
-            skinTypeCache.put(RenderType.entityCutout(texture),RenderType.entityCutout(dst));
-            skinTypeCache.put(RenderType.entitySolid(texture),RenderType.entitySolid(dst));
-            skinTypeCache.put(RenderType.entitySmoothCutout(texture),RenderType.entitySmoothCutout(dst));
-            skinTypeCache.put(RenderType.entityCutoutNoCullZOffset(texture),RenderType.entityCutoutNoCullZOffset(dst));
-            skinTypeCache.put(RenderType.entityCutoutNoCullZOffset(texture,false),RenderType.entityCutoutNoCullZOffset(dst,false));
-            skinTypeCache.put(RenderType.entityTranslucent(texture),RenderType.entityTranslucent(dst));
-            skinTypeCache.put(RenderType.entityTranslucent(texture,false),RenderType.entityTranslucent(dst,false));
-            skinTypeCache.put(RenderType.entityTranslucentCull(texture),RenderType.entityTranslucentCull(dst));
-            skinTypeCache.put(RenderType.armorCutoutNoCull(texture),RenderType.armorCutoutNoCull(dst));
+        if(texture.equals(blight.texture())&&blight.glow()==null)return;
+        materials=new Material(texture,blight.texture(),blight.glow(),materials);
+        lastRequest=null; // A copied skin layer may rebind the same atlas.
+    }
+
+    /** Keep the identity checks used by native renderers. Resolve only the redirection
+     * actually requested by this draw, never a buffer or a vertex consumer. */
+    private record Material(ResourceLocation source,ResourceLocation target,ResourceLocation glow,Material previous){
+        RenderType match(RenderType requested){
+            if(requested==RenderType.entityCutoutNoCull(source))return RenderType.entityCutoutNoCull(target);
+            if(requested==RenderType.entityCutout(source))return RenderType.entityCutout(target);
+            if(requested==RenderType.entitySolid(source))return RenderType.entitySolid(target);
+            if(requested==RenderType.entityCutoutNoCull(source,false))return RenderType.entityCutoutNoCull(target,false);
+            if(requested==RenderType.entityTranslucent(source))return RenderType.entityTranslucent(target);
+            if(requested==RenderType.entityTranslucent(source,false))return RenderType.entityTranslucent(target,false);
+            if(requested==RenderType.entityTranslucentCull(source))return RenderType.entityTranslucentCull(target);
+            if(requested==RenderType.entitySmoothCutout(source))return RenderType.entitySmoothCutout(target);
+            if(requested==RenderType.entityCutoutNoCullZOffset(source))return RenderType.entityCutoutNoCullZOffset(target);
+            if(requested==RenderType.entityCutoutNoCullZOffset(source,false))return RenderType.entityCutoutNoCullZOffset(target,false);
+            if(requested==RenderType.armorCutoutNoCull(source))return RenderType.armorCutoutNoCull(target);
+            return null;
         }
-        if(blight.glow()!=null){
-            var glowTex=blight.glow();
-            glows.put(dst,glowTex);
-            glowKeyCache.put(RenderType.entityCutoutNoCull(texture),glowTex);
-            glowKeyCache.put(RenderType.entityCutoutNoCull(texture,false),glowTex);
-            glowKeyCache.put(RenderType.entityCutout(texture),glowTex);
-            glowKeyCache.put(RenderType.entitySolid(texture),glowTex);
-            glowKeyCache.put(RenderType.entitySmoothCutout(texture),glowTex);
-            glowKeyCache.put(RenderType.entityCutoutNoCullZOffset(texture),glowTex);
-            glowKeyCache.put(RenderType.entityCutoutNoCullZOffset(texture,false),glowTex);
-            glowKeyCache.put(RenderType.entityTranslucent(texture),glowTex);
-            glowKeyCache.put(RenderType.entityTranslucent(texture,false),glowTex);
-            glowKeyCache.put(RenderType.entityTranslucentCull(texture),glowTex);
-            glowKeyCache.put(RenderType.armorCutoutNoCull(texture),glowTex);
+    }
+    private void resolve(RenderType requested){
+        if(requested==lastRequest)return;
+        lastRequest=requested;lastTarget=requested;lastGlow=null;
+        for(var layer=materials;layer!=null;layer=layer.previous){
+            var target=layer.match(requested);
+            if(target==null)continue;
+            if(lastGlow==null)lastGlow=layer.glow;
+            if(lastTarget==requested)lastTarget=target;
+            if(lastGlow!=null&&lastTarget!=requested)break;
         }
     }
     /** Darkens underlying vanilla proxy colors on late-game Apex Titans into deep chitin-crimson. */
@@ -175,41 +185,104 @@ public final class InfectedMorphology implements AutoCloseable {
     /** Skin vertices sent to an infected texture are also kept for the
      * full-bright seam pass, so the glow follows every animated vertex. */
     static VertexConsumer glowSink(RenderType requested){
-        var context=ACTIVE.get();if(context==null||context.glowKeyCache.isEmpty()||!NativeRenderScope.owns(context.proxy,context.trailHost))return null;
-        ResourceLocation glow=context.glowKeyCache.get(requested);
+        var context=ACTIVE.get();if(context==null||context.materials==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return null;
+        context.resolve(requested);
+        ResourceLocation glow=context.lastGlow;
         return glow==null?null:context.glowMeshes.computeIfAbsent(glow,k->new GlowMesh());
     }
     private void flushGlow(MultiBufferSource buffers){
         if(glowMeshes.isEmpty())return;
         float pulse=.78F+.22F*(float)Math.sin((proxy.tickCount+(tissueSeed&63))*.21F);
         for(var entry:glowMeshes.entrySet())entry.getValue().replay(buffers.getBuffer(RenderType.eyes(entry.getKey())),pulse);
+        releaseGlow();
+    }
+    private void releaseGlow(){
+        if(glowMeshes.isEmpty())return;
+        for(var mesh:glowMeshes.values())mesh.release();
         glowMeshes.clear();
     }
     private static final class GlowMesh extends com.codex.blacklight.forge.ForgeVertexConsumer {
-        private float[] f=new float[11*256];private int[] c=new int[256];private int n=-1;
-        private Object[] owners=new Object[256];
-        @Override public VertexConsumer addVertex(float x,float y,float z){
-            n++;if(n>=c.length){f=java.util.Arrays.copyOf(f,f.length*2);c=java.util.Arrays.copyOf(c,c.length*2);owners=java.util.Arrays.copyOf(owners,owners.length*2);}
+        // Lease only storage. A vertex consumer retained by another layer must never
+        // start writing into the next actor. Nested renders can borrow separate arrays.
+        private record Storage(float[] vertices,int[] colors,Object[] owners){}
+        private static final ThreadLocal<ArrayDeque<Storage>> SPARE=ThreadLocal.withInitial(ArrayDeque::new);
+        private float[] f;
+        private int[] c;
+        private Object[] owners;
+        private int n=-1;
+        private void acquire(){
+            var storage=SPARE.get().pollFirst();
+            if(storage==null){f=new float[8*256];c=new int[256];owners=new Object[256];}
+            else{f=storage.vertices;c=storage.colors;owners=storage.owners;}
+        }
+        void release(){
+            if(f==null)return;
+            Arrays.fill(owners,0,n+1,null);
+            if(c.length<=4096&&SPARE.get().size()<4)SPARE.get().addFirst(new Storage(f,c,owners));
+            f=null;c=null;owners=null;n=-1;
+        }
+        @Override public void addVertex(float x,float y,float z,int color,float u,float v,int overlay,int light,
+                                        float nx,float ny,float nz){
+            int o=reserve();
+            f[o]=x;f[o+1]=y;f[o+2]=z;f[o+3]=u;f[o+4]=v;
+            f[o+5]=nx;f[o+6]=ny;f[o+7]=nz;c[n]=color;
+        }
+        private int reserve(){
+            if(f==null)acquire();
+            if(++n>=c.length){
+                f=Arrays.copyOf(f,f.length*2);c=Arrays.copyOf(c,c.length*2);owners=Arrays.copyOf(owners,owners.length*2);
+            }
             owners[n]=AdaptiveRagdoll.attachmentOwner();
-            int o=n*11;f[o]=x;f[o+1]=y;f[o+2]=z;f[o+5]=0;f[o+6]=1;f[o+7]=0;c[n]=-1;return this;
+            return n*8;
+        }
+        @Override public VertexConsumer addVertex(float x,float y,float z){
+            int o=reserve();
+            f[o]=x;f[o+1]=y;f[o+2]=z;f[o+3]=f[o+4]=f[o+5]=f[o+7]=0;f[o+6]=1;c[n]=-1;
+            return this;
         }
         @Override public VertexConsumer setColor(int r,int g,int b,int a){if(n>=0)c[n]=(a&255)<<24|(r&255)<<16|(g&255)<<8|(b&255);return this;}
-        @Override public VertexConsumer setUv(float u,float v){if(n>=0){f[n*11+3]=u;f[n*11+4]=v;}return this;}
+        @Override public VertexConsumer setUv(float u,float v){if(n>=0){f[n*8+3]=u;f[n*8+4]=v;}return this;}
         @Override public VertexConsumer setUv1(int u,int v){return this;}
         @Override public VertexConsumer setUv2(int u,int v){return this;}
-        @Override public VertexConsumer setNormal(float x,float y,float z){if(n>=0){int o=n*11;f[o+5]=x;f[o+6]=y;f[o+7]=z;}return this;}
+        @Override public VertexConsumer setNormal(float x,float y,float z){if(n>=0){int o=n*8;f[o+5]=x;f[o+6]=y;f[o+7]=z;}return this;}
         void replay(VertexConsumer out,float pulse){
-            for(int i=0;i<=n;i++)try(var owner=AdaptiveRagdoll.attachment(owners[i])){
-                int o=i*11,argb=c[i];
-                int r=Math.round((argb>>16&255)*pulse),g=Math.round((argb>>8&255)*pulse),b=Math.round((argb&255)*pulse);
-                out.vertex(f[o],f[o+1],f[o+2]).color(r,g,b,argb>>>24).uv(f[o+3],f[o+4])
-                        .overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
-                        .uv2(net.minecraft.client.renderer.LightTexture.FULL_BRIGHT).normal(f[o+5],f[o+6],f[o+7]).endVertex();
+            // Third-party renderers can leave partial primitives. Only batch whole quads.
+            try(var page=(n+1)%4==0?ShaderQuads.begin(out):null){
+                replay(out,pulse,page);
             }
-            n=-1;
+        }
+        private void replay(VertexConsumer out,float pulse,ShaderQuads page){
+            int i=0;
+            while(i<=n){
+                Object part=owners[i];
+                try(var owner=AdaptiveRagdoll.attachment(part)){
+                    do{
+                        int o=i*8,argb=c[i];
+                        int r=Math.round((argb>>16&255)*pulse),g=Math.round((argb>>8&255)*pulse),b=Math.round((argb&255)*pulse);
+                        if(page!=null)page.vertex(f[o],f[o+1],f[o+2],argb&0xff000000|r<<16|g<<8|b,f[o+3],f[o+4],
+                                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                                net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,f[o+5],f[o+6],f[o+7]);
+                        else out.vertex(f[o],f[o+1],f[o+2],r/255F,g/255F,b/255F,(argb>>>24)/255F,f[o+3],f[o+4],
+                                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                                net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,f[o+5],f[o+6],f[o+7]);
+                        i++;
+                    }while(i<=n&&owners[i]==part);
+                }
+            }
         }
     }
-    @Override public void close(){glowMeshes.clear();pending.clear();authored.clear();coats.forEach(AuthoredInfectionParts.Binding::clear);if(previous==null){ACTIVE.remove();anyActive=false;}else{ACTIVE.set(previous);anyActive=true;}}
+    @Override public void close(){
+        try{
+            releaseGlow();
+            if(authored!=null){
+                pending.clear();authored.clear();
+                coats.forEach(AuthoredInfectionParts.Binding::clear);
+            }
+        }finally{
+            if(previous==null){ACTIVE.remove();anyActive=false;}
+            else{ACTIVE.set(previous);anyActive=true;}
+        }
+    }
     /** Fur must reveal the same bite instead of covering it with an intact outer coat.
      * Only clip the copied coat; do not emit a second set of body mutations. */
     public static void copiedSkinLayer(LivingEntity entity,EntityModel<?> model,ResourceLocation texture){
@@ -235,6 +308,32 @@ public final class InfectedMorphology implements AutoCloseable {
         var layer=CACHE.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(context.profile,k->bind(model,k));
         layer.forEach((part,attachment)->context.attachments.putIfAbsent(part,
                 new Attachment(attachment.anatomy,List.of(),attachment.wound)));
+    }
+    private static final Map<EntityModel<?>,Map<ModelPart,Integer>> TRAIL_BINDINGS=new WeakHashMap<>();
+
+    static void clearTrailBindings(){TRAIL_BINDINGS.clear();}
+    static void prepareTrails(EntityModel<?> model){
+        // The registered vanilla models have fixed rest cubes. Adapters may
+        // replace cubes at runtime, so only register known fixed skeletons.
+        if(model.getClass().getName().startsWith("net.minecraft.client.model."))
+            TRAIL_BINDINGS.put(model,selectTrails(model));
+    }
+    private static Map<ModelPart,Integer> trailBindings(EntityModel<?> model){
+        var prepared=TRAIL_BINDINGS.get(model);
+        return prepared==null?selectTrails(model):prepared;
+    }
+    private static Map<ModelPart,Integer> selectTrails(EntityModel<?> model){
+        var chosen=new ModelPart[ConsumeAnatomy.COUNT];
+        for(var item:ConsumeAnatomy.model(model).entrySet()){
+            int role=item.getValue();
+            if(role!=ConsumeAnatomy.RIGHT_ARM&&role!=ConsumeAnatomy.LEFT_ARM&&role!=ConsumeAnatomy.HEAD)continue;
+            var part=item.getKey();
+            var b=bounds(part);
+            if(b!=null&&(chosen[role]==null||b.volume()>bounds(chosen[role]).volume()))chosen[role]=part;
+        }
+        var result=new IdentityHashMap<ModelPart,Integer>(3);
+        for(int i=0;i<chosen.length;i++)if(chosen[i]!=null)result.put(chosen[i],i);
+        return result;
     }
     private static Bounds bounds(ModelPart part){
         var cubes=((ModelPartChildrenAccessor)(Object)part).blacklight$cubes();
@@ -417,7 +516,9 @@ public final class InfectedMorphology implements AutoCloseable {
      * Deferred emission avoids switching a live vanilla BufferBuilder midway
      * through its model; context never mutates the shared species skeleton. */
     public static void flush(LivingEntity entity,MultiBufferSource buffers){
-        var context=ACTIVE.get();if(context==null||context.proxy!=entity)return;
+        var context=ACTIVE.get();
+        if(context==null||context.proxy!=entity||context.flushed)return;
+        context.flushed=true;
         context.flushGlow(buffers);
         if(context.adaptive!=null){context.adaptive.flush(buffers);return;}
         if(context.chimera!=null)context.chimera.flush(buffers);
@@ -446,9 +547,9 @@ public final class InfectedMorphology implements AutoCloseable {
         context.pending.clear();
     }
     public static RenderType skinType(RenderType type){
-        var context=ACTIVE.get();if(context==null||context.skinTypeCache.isEmpty()||!NativeRenderScope.owns(context.proxy,context.trailHost))return type;
-        RenderType remapped=context.skinTypeCache.get(type);
-        return remapped!=null?remapped:type;
+        var context=ACTIVE.get();if(context==null||context.materials==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return type;
+        context.resolve(type);
+        return context.lastTarget;
     }
     private static final int[][] FACES={{0,3,2,1},{4,5,6,7},{1,2,6,5},{0,4,7,3},{3,7,6,2},{0,1,5,4}};
     private static final float[][] NORMALS={{0,0,-1},{0,0,1},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0}};

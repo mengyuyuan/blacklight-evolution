@@ -151,8 +151,24 @@ public final class InfectionCombatVisuals {
     }
     static void ring(PoseStack pose,VertexConsumer out,Vec3 centre,Vec3 normal,double radius,double width,int color,int segments){
         var n=normal.lengthSqr()<.01?new Vec3(0,1,0):normal.normalize();var u=n.cross(new Vec3(0,1,0));if(u.lengthSqr()<.01)u=new Vec3(1,0,0);u=u.normalize();var v=n.cross(u);
+        // The shape stays circular. Keep the complete sweep and charge timing,
+        // with fewer subdivisions only on distant sub-pixel filaments.
+        if(segments>=24&&width>0&&width<=.03&&BattleFrames.groupView()
+                &&CrowdDetail.distant(out,pose.last().pose())){
+            float depth=-pose.last().pose().m32();
+            float pixels=com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11()
+                    *net.minecraft.client.Minecraft.getInstance().getWindow().getHeight()/(2F*depth);
+            if(width*pixels<.75&&radius*pixels<24)segments=16;
+        }
         Vec3 before=centre.add(u.scale(radius));
-        for(int i=1;i<=segments;i++){double a=i*Math.PI*2/segments;var next=centre.add(u.scale(Math.cos(a)*radius)).add(v.scale(Math.sin(a)*radius));ConsumedMobVisuals.tube(pose,out,LightTexture.FULL_BRIGHT,before,next,width,color);before=next;}
+        try(var page=ShaderQuads.begin(out)){
+            for(int i=1;i<=segments;i++){
+                double a=i*Math.PI*2/segments;
+                var next=centre.add(u.scale(Math.cos(a)*radius)).add(v.scale(Math.sin(a)*radius));
+                ConsumedMobVisuals.tube(pose,out,LightTexture.FULL_BRIGHT,before,next,width,color);
+                before=next;
+            }
+        }
     }
     static void flesh(PoseStack pose,VertexConsumer out,int light,Vec3 center,double radius,float pulse){
         // Broad contiguous lobes, rather than a spray of detached little cubes.

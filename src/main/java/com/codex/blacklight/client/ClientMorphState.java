@@ -91,9 +91,33 @@ public final class ClientMorphState {
             clearLocalCooldowns();
             return;
         }
+        // A fresh body can announce its old deadlines before the next client tick.
+        var mc=Minecraft.getInstance();
+        if(mc!=null && mc.player!=null)alignSlots(mc.player);
         SKILL_COOLDOWNS.put(payload.slotIndex(), new CooldownEntry(payload.readyAtTick(), payload.durationTicks()));
     }
 
+    private static String dimensionKey(com.codex.blacklight.disguise.DisguiseIdentity id){
+        return id.valid()?id.type() + ":" + id.profile().stats().width() + ":" + id.profile().stats().height()
+                + ":" + id.profile().stats().eyeHeight():"";
+    }
+    private static void alignSlots(Player local){
+        boolean localActive = com.codex.blacklight.disguise.DisguiseSystem.active(local);
+        com.codex.blacklight.disguise.DisguiseIdentity localId = localActive
+                ? com.codex.blacklight.registry.ModAttachments.getData(local, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
+                : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
+        String localKey = dimensionKey(localId);
+        var skills = localId.profile().skills();
+        if (lastLocalPlayer.get() != local || !local.isAlive() || !localKey.equals(lastLocalDisguiseKey)
+                || !MorphSkillInput.sameCooldownSlots(lastLocalSkills, skills)) {
+            lastLocalPlayer = new java.lang.ref.WeakReference<>(local);
+            lastLocalDisguiseKey = localKey;
+            if (!SKILL_COOLDOWNS.isEmpty() || MorphKeyRouter.chargingSlot() >= 0) {
+                clearLocalCooldowns();
+            }
+        }
+        lastLocalSkills = skills;
+    }
     public static void clearLocalCooldowns() {
         SKILL_COOLDOWNS.clear();
         MorphKeyRouter.clearClientState();
@@ -192,9 +216,7 @@ public final class ClientMorphState {
             com.codex.blacklight.disguise.DisguiseIdentity id = active
                     ? com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
                     : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
-            String key = active && id.valid()
-                    ? id.type() + ":" + id.profile().stats().width() + ":" + id.profile().stats().height() + ":" + id.profile().stats().eyeHeight()
-                    : "";
+            String key = dimensionKey(id);
             if (!key.equals(DIMENSION_KEYS.get(p))) {
                 DIMENSION_KEYS.put(p, key);
                 p.refreshDimensions();
@@ -206,21 +228,7 @@ public final class ClientMorphState {
         }
         Player local = mc.player;
         if (local != null) {
-            boolean localActive = com.codex.blacklight.disguise.DisguiseSystem.active(local);
-            com.codex.blacklight.disguise.DisguiseIdentity localId = localActive
-                    ? com.codex.blacklight.registry.ModAttachments.getData(local, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
-                    : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
-            String localKey = DIMENSION_KEYS.getOrDefault(local, "");
-            var skills = localId.profile().skills();
-            if (lastLocalPlayer.get() != local || !local.isAlive() || !localKey.equals(lastLocalDisguiseKey)
-                    || !MorphSkillInput.sameCooldownSlots(lastLocalSkills, skills)) {
-                lastLocalPlayer = new java.lang.ref.WeakReference<>(local);
-                lastLocalDisguiseKey = localKey;
-                if (!SKILL_COOLDOWNS.isEmpty() || MorphKeyRouter.chargingSlot() >= 0) {
-                    clearLocalCooldowns();
-                }
-            }
-            lastLocalSkills = skills;
+            alignSlots(local);
             if (com.codex.blacklight.disguise.DisguiseSystem.active(local)) {
                 tickSpeciesLocomotion(mc, local);
             }
@@ -288,6 +296,14 @@ public final class ClientMorphState {
         com.codex.blacklight.disguise.MorphMovementProfile.Capabilities caps = activeCapabilities(player);
         com.codex.blacklight.disguise.DisguiseIdentity id =
                 com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY);
+
+        if (com.codex.blacklight.disguise.MorphOrgans.gliding(bodyEntity(player),player)) {
+            var v=player.getDeltaMovement();
+            double limit=com.codex.blacklight.disguise.MorphOrgans.DESCENT;
+            if(v.y < -limit)player.setDeltaMovement(v.x,-limit,v.z);
+            player.resetFallDistance();
+            return;
+        }
 
         if (caps.wallClimber()
                 && player.horizontalCollision && !player.isInWater() && !player.isInLava()) {

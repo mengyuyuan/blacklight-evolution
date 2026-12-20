@@ -318,6 +318,18 @@ public final class PlayerMotionController {
                 double heldTicks=Math.max(0,actionNow-action.started());
                 poseSeconds=.5F+(float)(heldTicks%10)/20;
             }
+            if(LandingMotionPolicy.ROLL.equals(action.clipId())){
+                if(!entity.onGround())return base;
+                float u=actionSeconds/LandingMotionPolicy.ROLL_SECONDS;
+                var roll=samplePose("basic_dodge_roll",u*MotionLibrary.duration("basic_dodge_roll"),false);
+                NativeLandingPose.stripHorizontalRoot(roll);
+                float blend=LandingMotionPolicy.rollBlend(actionSeconds);
+                if(u>.78F){
+                    var running=NativeLandingPose.blendUpper(base,roll,1);
+                    roll=BlacklightPose.interpolatePose(roll,running,Math.min(1,(u-.78F)/.20F));
+                }
+                return BlacklightPose.interpolatePose(base,roll,blend);
+            }
             var sampled=samplePose(action.clipId(),poseSeconds,action.looping());
             if(action.clipId().startsWith("spines_light")){
                 if(runtime.spineDrawFrom!=null&&actionSeconds<.10F)
@@ -411,7 +423,10 @@ public final class PlayerMotionController {
         var velocity=entity.getDeltaMovement();
         var travel=runtime.committedPosition==null?net.minecraft.world.phys.Vec3.ZERO:entity.position().subtract(runtime.committedPosition);
         // Teleports and large corrections do not become an authored foot cycle.
-        if(travel.length()>Math.max(4,velocity.length()*3+1))travel=net.minecraft.world.phys.Vec3.ZERO;
+        if(travel.length()>Math.max(4,velocity.length()*3+1)){
+            travel=net.minecraft.world.phys.Vec3.ZERO;
+            runtime.detail.resetInertia();
+        }
         runtime.committedPosition=entity.position();
         double ticks=runtime.gait.key()==null?1:Math.max(1,tick-runtime.gait.tick());
         double distance=travel.horizontalDistance();
@@ -514,6 +529,10 @@ public final class PlayerMotionController {
         if (entity instanceof AbstractClientPlayer && runtime.preview==null)
             runtime.detail.apply(skeleton(),pose,partial,entity.getId());
         return pose;
+    }
+    public static com.codex.blacklight.client.animation.TravelInertia.Frame inertia(LivingEntity entity,float partial){
+        var runtime=STATES.get(entity);
+        return runtime==null?com.codex.blacklight.client.animation.TravelInertia.Frame.REST:runtime.detail.inertia(partial);
     }
     public static float spineStride(LivingEntity entity,float partial) {
         var runtime=state(entity);

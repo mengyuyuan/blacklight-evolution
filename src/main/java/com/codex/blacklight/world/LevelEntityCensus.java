@@ -70,6 +70,23 @@ public final class LevelEntityCensus {
         return snapshot;
     }
 
+    /**
+     * An in-place conversion has no join event. Publish it immediately so the
+     * next exposure in this tick sees the consumed slot. Unpublished mobs are
+     * accounted for by join() after the pending reservation has been checked.
+     */
+    public static void recordConversion(Mob mob) {
+        if (!(mob.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
+                || mob.isRemoved() || !mob.isAlive() || level.getEntity(mob.getUUID()) != mob) return;
+        Snapshot cached = CACHE.get(level);
+        if (cached == null || !BlacklightInfectionSystem.isInfected(mob)) return;
+        long elapsed = level.getGameTime() - cached.gameTime;
+        if (elapsed >= 0 && elapsed < TTL_TICKS && !cached.infected.contains(mob)) {
+            cached.infected.add(mob);
+            cached.infectedMobs++;
+        }
+    }
+
     @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void join(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()

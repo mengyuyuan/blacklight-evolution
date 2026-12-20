@@ -7,6 +7,9 @@ public final class PassiveHudConfig {
     public static final ForgeConfigSpec.DoubleValue HEALTH_X,HEALTH_Y;
     public static final ForgeConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR,SKY_EFFECTS;
     public static final ForgeConfigSpec.DoubleValue CINEMATIC_STRENGTH, CAMERA_SHAKE, MOTION_BLUR, EXTRA_EFFECTS, DYNAMIC_AUDIO;
+    public static final ForgeConfigSpec.EnumValue<CameraPreset> CAMERA_PRESET;
+    public static final ForgeConfigSpec.DoubleValue CAMERA_FOV;
+    public static final ForgeConfigSpec.BooleanValue CAMERA_EXECUTION,CAMERA_DEPTH;
     static {
         var b = new ForgeConfigSpec.Builder();
         SHOW_ZONE=b.comment("Show the server-owned infection zone label. Display only.").define("showInfectionZone",true);
@@ -16,6 +19,10 @@ public final class PassiveHudConfig {
         CINEMATIC_STRENGTH=b.comment("Strength of the local hit accents. Also scaled by vanilla Screen Effect and FOV Effect sliders.").defineInRange("cinematicStrength",1D,.25D,1.5D);
         FULLSCREEN_MENU_CURSOR=b.comment("Draw a software cursor in fullscreen menus, for drivers that hide the native pointer. Windowed mode and camera controls keep their native cursor behavior.").define("fullscreenMenuCursor",true);
         SKY_EFFECTS=b.comment("Render Apex infected sky dome, eclipse clouds, horizon fog tint and sky spore particles. Display only.").define("skyEffects",true);
+        CAMERA_PRESET=b.comment("Local camera intensity. OFF keeps movement, targeting and collision handling.").defineEnum("cameraPreset",CameraPreset.STANDARD);
+        CAMERA_FOV=b.comment("Additional combat and traversal lens response.").defineInRange("cameraFov",1D,0D,1D);
+        CAMERA_EXECUTION=b.comment("Automatic third-person composition for a paired action.").define("cameraExecution",true);
+        CAMERA_DEPTH=b.comment("Optional depth of field in supported third-person shots.").define("cameraDepth",false);
         CAMERA_SHAKE=b.comment("Shake from strikes, movement and executions.").defineInRange("cameraShake",0.75D,0D,1D);
         MOTION_BLUR=b.comment("Directional speed and impact blur.").defineInRange("motionBlur",0.75D,0D,1D);
         EXTRA_EFFECTS=b.comment("Strength of ambient and secondary combat effects.").defineInRange("extraEffects",1D,0D,1D);

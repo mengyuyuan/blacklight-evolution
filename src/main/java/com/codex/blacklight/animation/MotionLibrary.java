@@ -118,7 +118,8 @@ public final class MotionLibrary {
                 || key.startsWith("basic_wall_climb") || key.equals("basic_wall_cling")
                 || key.startsWith("basic_glide") || key.endsWith("grab_hold") || key.equals("grab_blade_hold");
     }
-    private static Optional<Definition> definition(String id) { return CLIPS.computeIfAbsent(ScapulaCycle.sourceKey(canonical(id)), MotionLibrary::read); }
+    private static Optional<Definition> definition(String id) { String source=LandingMotionPolicy.ROLL.equals(id)?"basic_dodge_roll":canonical(id);
+        return CLIPS.computeIfAbsent(ScapulaCycle.sourceKey(source), MotionLibrary::read); }
     private static final java.util.Set<String> WARMED = ConcurrentHashMap.newKeySet();
     private static final java.util.concurrent.ExecutorService WARMER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         var thread = new Thread(r, "blacklight-motion-warm"); thread.setDaemon(true); thread.setPriority(Thread.MIN_PRIORITY); return thread;

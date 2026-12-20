@@ -29,7 +29,8 @@ public final class TerrainRipple {
     }
     public static void acceptAt(double x,double y,double z,double radius,float strength,double started){
         var mc=Minecraft.getInstance();var level=mc.level;if(level==null||mc.player==null||!Double.isFinite(x+y+z+radius)||radius<=.5)return;
-        radius=Math.min(radius,12);strength=Math.max(0,Math.min(1,strength));
+        radius=Math.min(radius,com.codex.blacklight.network.CombatImpactPayload.MAX_DIVE_WAVE);
+        strength=Math.max(0,Math.min(1,strength));
         var centre=new Vec3(x,y,z);
         double range=mc.gameRenderer.getMainCamera().getPosition().distanceTo(centre)-radius;
         if(range>48)return;
@@ -41,11 +42,28 @@ public final class TerrainRipple {
         if(range>24)budget=Math.min(budget,40);
         else if(range>14)budget=Math.min(budget,100);
         var cells=new ArrayList<Cell>();int r=(int)Math.ceil(radius);
+        // For wide dives, pick a fixed number of columns on an equal-area
+        // spiral instead of scanning the entire square. Limit total ray length.
+        boolean wide=radius>12;
+        if(wide)budget=Math.min(budget,(int)(16*MAX_CELLS/radius));
+        int diameter=2*r+1,probes=wide?budget:diameter*diameter;
+        double fx=x-Math.floor(x),fz=z-Math.floor(z);
+        double rotation=(Double.hashCode(x)^Double.hashCode(z))*.137;
         var rng=new Random(Double.doubleToLongBits(x)*31+Double.doubleToLongBits(z));
         BlockPos.MutableBlockPos at=new BlockPos.MutableBlockPos();
-        for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++){
-            double distance=Math.sqrt((dx+.5-(x-Math.floor(x)))*(dx+.5-(x-Math.floor(x)))+(dz+.5-(z-Math.floor(z)))*(dz+.5-(z-Math.floor(z))));
-            if(distance>radius||!GroundPulse.sample(dx,dz,distance,radius,budget))continue;
+        for(int i=0;i<probes;i++){
+            int dx,dz;
+            if(wide){
+                double angle=rotation+2.399963229728653*i;
+                double dist=(radius-.5)*Math.sqrt(i/(double)(probes-1));
+                dx=(int)Math.floor(fx+dist*Math.cos(angle));
+                dz=(int)Math.floor(fz+dist*Math.sin(angle));
+            }else{
+                dx=i/diameter-r;
+                dz=i%diameter-r;
+            }
+            double distance=Math.sqrt((dx+.5-fx)*(dx+.5-fx)+(dz+.5-fz)*(dz+.5-fz));
+            if(distance>radius||!wide&&!GroundPulse.sample(dx,dz,distance,radius,budget))continue;
             int bx=(int)Math.floor(x)+dx,bz=(int)Math.floor(z)+dz;
             if(!level.hasChunkAt(BlockPos.containing(bx,y,bz)))continue;
             for(int dy=2;dy>=-4;dy--){
@@ -69,7 +87,7 @@ public final class TerrainRipple {
             cells.subList(budget,cells.size()).clear();
         }
         if(WAVES.size()>=MAX_WAVES)WAVES.remove(0);
-        float height=.18F+.72F*strength;double speed=GroundPulse.speed(strength);
+        float height=.18F+.72F*strength;double speed=GroundPulse.speed(strength,radius);
         WAVES.add(new Wave(level,centre,radius,height,speed,started,List.copyOf(cells),false));
     }
 

@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.client.model.BlacklightPlayerModel;
+import com.codex.blacklight.client.model.HoodedJacket;
 import com.codex.blacklight.client.renderer.layer.BlacklightClawLayer;
 import com.codex.blacklight.client.renderer.layer.UtilityPowerLayer;
 import com.codex.blacklight.client.PrototypeAnimationController;
@@ -34,6 +35,33 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
     private final UtilityPowerLayer utility;
     private final com.codex.blacklight.client.renderer.layer.SovereignWingLayer wings;
     private final net.minecraft.client.model.PlayerModel<AbstractClientPlayer> handModel;
+    private final java.util.Map<HoodedJacket.Sleeve,net.minecraft.client.model.geom.ModelPart> sleeveCache=new java.util.IdentityHashMap<>();
+    public void renderCuff(AbstractClientPlayer player,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,boolean left,float growth,boolean guard){
+        handModel.attackTime=0;handModel.crouching=false;handModel.swimAmount=0;
+        handModel.setupAnim(player,0,0,0,0,0);
+        var arm=left?handModel.leftArm:handModel.rightArm;
+        arm.xRot=0;
+        stack.pushPose();
+        try{
+            arm.translateAndRotate(stack);
+            stack.translate((left?1:-1)*(slimHands?.5F:1F)/16F,-2F/16F,0);
+            var out=buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutout(com.codex.blacklight.client.renderer.layer.JacketLayer.FABRIC));
+            for(var layer:HoodedJacket.SLEEVES)
+                if(layer.visible(growth,guard))cuff(stack,out,light,layer);
+        }finally{stack.popPose();}
+    }
+    private void cuff(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,HoodedJacket.Sleeve layer){
+        int tint=layer.color();
+        var part=sleeveCache.computeIfAbsent(layer,k->{
+            var mesh=new net.minecraft.client.model.geom.builders.MeshDefinition();
+            float thickness=k.thickness();
+            float w=(slimHands?3:4)+thickness*2;
+            mesh.getRoot().addOrReplaceChild("cloth",net.minecraft.client.model.geom.builders.CubeListBuilder.create()
+                    .texOffs(0,0).addBox(-w/2,k.y(),-2-thickness,w,k.height(),4+thickness*2),net.minecraft.client.model.geom.PartPose.ZERO);
+            return net.minecraft.client.model.geom.builders.LayerDefinition.create(mesh,64,64).bakeRoot();
+        });
+        part.render(stack,out,light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,((tint>>16)&255)/255F,((tint>>8)&255)/255F,(tint&255)/255F,1F);
+    }
     private final boolean slimHands;
     private com.codex.blacklight.client.model.BlockShieldModel handShield;
     private com.codex.blacklight.client.model.BlockShieldModel hellerHandShield;
@@ -50,6 +78,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
         biological=new BlacklightClawLayer(this);utility=new UtilityPowerLayer(this);
         wings=new com.codex.blacklight.client.renderer.layer.SovereignWingLayer(this);
         symbiote=new com.codex.blacklight.client.renderer.layer.SymbioteLayer(this);
+        addLayer(new com.codex.blacklight.client.renderer.layer.JacketLayer(this));
         addLayer(symbiote);
         addLayer(biological);addLayer(utility);addLayer(wings);
     }
@@ -108,7 +137,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.limbWidth(side),
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.talonLength(side),
                     com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),frame,form==PowerForm.HAMMERFISTS?hammer.maximumScale():1F,left,
-                    morph.parts().stream().map(WeaponMorphTracker.Part::form).toList(),.045F*morph.flow());
+                    morph.parts().stream().filter(part->part.uses(left)).map(WeaponMorphTracker.Part::form).toList(),.045F*morph.flow());
             VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial));
             if(weave!=null){
                 boolean useMesh=plated||morph.visible(left);

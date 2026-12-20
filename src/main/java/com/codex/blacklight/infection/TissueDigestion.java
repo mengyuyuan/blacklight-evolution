@@ -76,6 +76,15 @@ public final class TissueDigestion {
         }
         return new Step(reserve,completed,working);
     }
+    /** The published tag belongs to SynchedEntityData. Never mutate it in place. */
+    public CompoundTag visual(Profile p,CompoundTag previous){
+        if(previous.size()==9 && previous.getInt("Queued")==queued() && previous.getInt("Capacity")==p.capacity()
+                && previous.getBoolean("Working")==working && previous.getInt("Fat")==fat
+                && previous.getInt("FatCapacity")==p.fatCapacity() && previous.getInt("Enzymes")==enzymes
+                && previous.getBoolean("FatWorking")==fatWorking && previous.getBoolean("EnzymeWorking")==enzymeWorking
+                && workingKind.equals(previous.getString("WorkingKind")))return previous;
+        return visual(p);
+    }
     public CompoundTag visual(Profile p){
         var t=new CompoundTag();t.putInt("Queued",queued());t.putInt("Capacity",p.capacity());t.putBoolean("Working",working);
         t.putInt("Fat",fat);t.putInt("FatCapacity",p.fatCapacity());t.putInt("Enzymes",enzymes);t.putBoolean("FatWorking",fatWorking);t.putBoolean("EnzymeWorking",enzymeWorking);t.putString("WorkingKind",workingKind);return t;

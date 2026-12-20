@@ -35,7 +35,12 @@ public final class WallTraversal {
     private double leapCharge;
     private double mantleTop = Double.NaN, carrySpeed;
     private boolean finishedOnTop, hurdle;
-    private int overLipTicks;
+    private int overLipTicks,chainTicks;
+    private double exitSpeed,exitX,exitZ;
+    private void clearedObstacle(){
+        chainTicks=12;exitSpeed=Math.min(.82,carrySpeed);
+        exitX=normalX;exitZ=normalZ;
+    }
     /** Back + jump on a wall turns away and springs off. Unlimited: wall running already climbs freely. */
     public static final double KICK_OUT=.62,KICK_UP=.95;
     static final int VAULT_OUT_TICKS = 3;
@@ -57,6 +62,8 @@ public final class WallTraversal {
 
     public Frame tick(Input input, Surface surface, double y, double incomingSpeed,
                       double configuredRun, double upgrade) {
+        if(!input.sprint()||input.forward()<=0||input.detach()||input.jump()||surface.blockedAbove())chainTicks=0;
+        else if(chainTicks>0)chainTicks--;
         finishedOnTop = false;
         kickedOff = false;
         boolean jumpPressed = input.jump() && !previousJump;
@@ -98,6 +105,10 @@ public final class WallTraversal {
             arcTicks = leapTicks = stallTicks = chargeTicks = 0;
             mantleTop = surface.ledgeY();
             carrySpeed = input.sprint() ? com.codex.blacklight.util.MathCompat.clamp(Math.max(incomingSpeed, runSpeed * .75), .40, .90) : .24;
+            // Only a completed vault in the same travel direction carries cadence.
+            if(lowObstacle&&chainTicks>0&&normalX*exitX+normalZ*exitZ>.78)
+                carrySpeed=Math.max(carrySpeed,exitSpeed);
+            chainTicks=0;
             return finishMantle(input, surface, y);
         }
         double shallowOut = Double.isFinite(surface.overhangOutward())
@@ -146,6 +157,7 @@ public final class WallTraversal {
             // A thin rail will never support the player's center. Release the
             // motor after crossing it rather than levitating at the lip height.
             if (input.forward()<=0 || surface.blockedAbove() || ++arcTicks>9 || overLipTicks>=3) {
+                if(overLipTicks>=3&&input.forward()>0&&input.sprint()&&!surface.blockedAbove())clearedObstacle();
                 clearSurface(); detachTicks=2;
                 return idle();
             }
@@ -156,10 +168,17 @@ public final class WallTraversal {
         }
         // Finish when the center of the body has genuinely landed on the platform.
         // A timeout only releases a failed/stale route; it never declares a landing.
-        if (Double.isFinite(mantleTop) && surface.grounded() && surface.centerSupported()
-                && Math.abs(y - mantleTop) < .18) {
+        boolean supported = surface.centerSupported() && Math.abs(y - mantleTop) < .18;
+        if (surface.grounded() && supported) {
+            if(mode==Mode.PARKOUR&&input.forward()>0&&input.sprint())clearedObstacle();
             clearSurface();
             finishedOnTop = true;
+            return idle();
+        }
+        // Cancelling before the hips pass the edge must give gravity back immediately.
+        // Once over solid ground, keep the brief settling step until actual contact.
+        if (input.forward() <= 0 && !supported) {
+            clearSurface(); detachTicks = 2;
             return idle();
         }
         if (++arcTicks > 20) {
@@ -198,5 +217,5 @@ public final class WallTraversal {
         mode=Mode.NONE;normalX=normalZ=runSpeed=0;lastY=Double.NaN;leapTicks=arcTicks=stallTicks=chargeTicks=0;leapCharge=0;
         mantleTop=Double.NaN;carrySpeed=0;hurdle=false;overLipTicks=0;
     }
-    public void reset() { clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
+    public void reset() { chainTicks=0;clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
 }

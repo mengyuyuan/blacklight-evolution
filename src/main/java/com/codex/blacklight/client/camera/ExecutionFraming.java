@@ -15,8 +15,10 @@ final class ExecutionFraming {
     private long searched = Long.MIN_VALUE, sampled = Long.MIN_VALUE;
     private int side;
     private double blend;
+    private double orbit;
 
     void reset() {
+        orbit=0;
         searched = sampled = Long.MIN_VALUE;
         receiver = null;
         side = 0;
@@ -26,7 +28,7 @@ final class ExecutionFraming {
     private boolean held(LocalPlayer p, LivingEntity target) {
         if (target == null || target.isRemoved() || target.level()!=p.level()) return false;
         var visual = ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
-        return visual.active() && visual.consumerId() == p.getId();
+        return visual.drivesActor(p.getId());
     }
 
     LivingEntity target(LocalPlayer p, boolean grapple) {
@@ -50,13 +52,18 @@ final class ExecutionFraming {
     Vec3 adjust(LocalPlayer p, Vec3 anchor, Vec3 position, Vec3 forward, double desired,
                 float partial, double dt, boolean manual) {
         if (manual) {
+            orbit=0;
             side = 0;
             blend = 0;
             sampled = Long.MIN_VALUE;
             return position;
         }
-        if (receiver==null && Math.abs(blend)<.001) {side=0;blend=0;return position;}
+        if (receiver==null && Math.abs(blend)<.001 && Math.abs(orbit)<.001) {side=0;blend=0;orbit=0;return position;}
         var right = new Vec3(-forward.z,0,forward.x).normalize();
+        var heldScene=receiver==null?ConsumeVisual.EMPTY:ModAttachments.peekData(receiver,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+        boolean paired=heldScene.grip()!=0 && heldScene.stage()==ConsumeVisual.CONSUME;
+        boolean circle=paired && com.codex.blacklight.combat.ConsumeGrip.upright(heldScene.grip());
+        double angle=circle?.96:0;
         long tick = p.level().getGameTime();
         if (receiver == null) side = 0;
         else if (sampled != tick) {
@@ -69,12 +76,24 @@ final class ExecutionFraming {
                     e -> e!=p && e!=receiver && !e.isInvisible() && !e.isSpectator() && e.isAlive());
             var offset = right.scale(Math.min(1.35,desired*.48));
             double center = score(p,anchor,ideal,focus,blockers);
-            if (center >= .99) side=0;
+            if(paired && center>=.99){
+                // Upright bodies overlap from behind. For an animal the hand is already
+                // offset, so look over that shoulder instead of orbiting across the grip.
+                int preferred=(circle?1:-1)*com.codex.blacklight.combat.ConsumeGrip.lead(heldScene.grip());
+                var aim=circle?orbit(anchor,ideal,preferred*angle):ideal.add(offset.scale(preferred));
+                var other=circle?orbit(anchor,ideal,-preferred*angle):ideal.subtract(offset.scale(preferred));
+                side=score(p,anchor,aim,focus,blockers)>=.99?preferred:
+                        score(p,anchor,other,focus,blockers)>=.99?-preferred:0;
+            }
+            else if (center >= .99) side=0;
             else side = TraversalLens.shoulder(center,
                     score(p,anchor,ideal.subtract(offset),focus,blockers),
                     score(p,anchor,ideal.add(offset),focus,blockers),side);
         }
-        blend += (side-blend)*-Math.expm1(-dt/.14);
+        double weight=-Math.expm1(-dt/.14);
+        orbit+=(side*angle-orbit)*weight;
+        blend += ((circle?0:side)-blend)*weight;
+        if(Math.abs(orbit)>.001)position=orbit(anchor,position,orbit);
         if (Math.abs(blend)<.001) return position;
         // Ease away from an obstruction. The final camera safety sweep still clips this candidate.
         var shoulder = position.add(right.scale(Math.min(1.35,desired*.48)*blend));
@@ -82,6 +101,10 @@ final class ExecutionFraming {
         var hit = p.level().clip(new ClipContext(anchor,eye,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,p));
         if (hit.getType()!=HitResult.Type.MISS) return shoulder;
         return shoulder.lerp(eye, Math.abs(blend));
+    }
+
+    static Vec3 orbit(Vec3 anchor,Vec3 eye,double angle){
+        return anchor.add(eye.subtract(anchor).yRot((float)angle));
     }
 
     private static double score(LocalPlayer p, Vec3 anchor, Vec3 eye, Vec3 focus, java.util.List<LivingEntity> blockers) {

@@ -6,6 +6,25 @@ import org.joml.Quaternionf;
 /** Authored special moves on the existing hierarchy; original sampled clips stay unchanged. */
 public final class EvolvedVariantPose {
     private EvolvedVariantPose(){}
+    public static final String SURGE="morph_surge";
+    public static final int SURGE_CONTACT=9, SURGE_END=22;
+
+    /** Keep the moving legs. Fold the torso, then throw both arms open at the pulse. */
+    public static float[] surge(float[] locomotion,float age){
+        if(age<=0||age>=SURGE_END)return locomotion;
+        float[] pose=locomotion.clone();
+        float burst=EvolvedForm.smooth((age-SURGE_CONTACT+3)/3);
+        float draw=EvolvedForm.smooth(age/(SURGE_CONTACT-3))*(1-burst);
+        float spread=burst*(1-EvolvedForm.smooth((age-SURGE_CONTACT-2)/(SURGE_END-SURGE_CONTACT-2)));
+        rotate(pose,"Spine_2",.37F*draw-.19F*spread,0,0);
+        rotate(pose,"Head",.18F*draw-.10F*spread,0,0);
+        float lift=-.78F*draw-.22F*spread,open=.36F*draw-.94F*spread;
+        rotate(pose,"Shoulder_R",lift,-.35F*draw,open);
+        rotate(pose,"Shoulder_L",lift,.35F*draw,-open);
+        rotate(pose,"Elbow_R",-.94F*draw-.12F*spread,0,0);
+        rotate(pose,"Elbow_L",-.94F*draw-.12F*spread,0,0);
+        return pose;
+    }
     public static float[] special(EvolvedSpecialMove move,float t){
         var pose=EvolvedMotions.sample("idle",0,true);
         float wind=EvolvedForm.smooth(t/move.contact),out=1-EvolvedForm.smooth((t-move.retract)/(move.duration-move.retract));

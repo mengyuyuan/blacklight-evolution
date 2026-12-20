@@ -1,7 +1,6 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.animation.PlayerMotionController;
-import com.codex.blacklight.client.animation.WeaponMorphTiming;
 import com.codex.blacklight.client.animation.BiomassSurface;
 import com.codex.blacklight.power.PowerForm;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -27,19 +26,20 @@ public final class WeaponMorphTendrils {
             boolean left = side == 1;
             // The target can change mid-frame. Derive the surface entirely from
             // continuous amounts; never reset the winding angle or strand count.
-            double uncoated=1, swell=0, mass=0, heavy=0, whip=0;
+            double swell=0, mass=0, heavy=0, whip=0;
             for (var part:morph.parts()) {
-                if (!WeaponMorphTiming.arm(part.form(),left)) continue;
+                if (!part.uses(left)) continue;
                 double w=part.surface().growth();
-                uncoated*=1-w;
                 mass+=w;
                 if (part.form()==PowerForm.HAMMERFISTS) heavy+=w;
                 if (part.form()==PowerForm.WHIPFIST) whip+=w;
                 swell+=w*(part.form()==PowerForm.HAMMERFISTS?.14:part.form()==PowerForm.MUSCLE_MASS?.085:.045);
             }
-            if (mass<.001) continue;
-            swell/=mass;
-            double coverage=1-uncoated, front=coverage+.44*coverage*(1-coverage);
+            double coverage=morph.coverage(left);
+            if (coverage<.001) continue;
+            swell+=.022*Math.max(0,coverage-mass);
+            swell/=coverage;
+            double front=coverage+.44*coverage*(1-coverage);
             float time=(float)(morph.materialTime()%1024.0);
             var upper = pose[(left ? rig.armL : rig.armR).getId()];
             var elbow = pose[(left ? rig.handL : rig.handR).getId()];
