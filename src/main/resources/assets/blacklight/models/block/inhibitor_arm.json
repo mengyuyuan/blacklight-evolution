@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "blacklight:block/facility_metal",
+    "unit": "blacklight:block/bloodtox_tender",
+    "copper": "blacklight:block/inhibitor_copper"
+  },
+  "elements": [
+    {"from":[3.5,0,0],"to":[12.5,0.75,3],"faces":{"north":{"texture":"#unit","uv":[8,0,12,4]},"east":{"texture":"#unit","uv":[8,0,12,4]},"south":{"texture":"#unit","uv":[8,0,12,4]},"west":{"texture":"#unit","uv":[8,0,12,4]},"up":{"texture":"#unit","uv":[12,0,16,4]},"down":{"texture":"#unit","uv":[0,0,4,4]}}},
+    {"from":[4,0.75,0],"to":[7.5,3.35,3.5],"faces":{"east":{"texture":"#unit","uv":[12,0,16,4]},"west":{"texture":"#unit","uv":[12,0,16,4]},"up":{"texture":"#copper","uv":[0,0,16,16]}}},
+    {"from":[4.5,3.35,0],"to":[7,3.9,3.5],"faces":{"east":{"texture":"#unit","uv":[0,0,4,4]},"west":{"texture":"#unit","uv":[0,0,4,4]},"up":{"texture":"#copper","uv":[0,0,16,16]}}},
+    {"from":[8.5,0.75,0],"to":[12.0,3.35,3.5],"faces":{"east":{"texture":"#unit","uv":[12,0,16,4]},"west":{"texture":"#unit","uv":[12,0,16,4]},"up":{"texture":"#copper","uv":[0,0,16,16]}}},
+    {"from":[9.0,3.35,0],"to":[11.5,3.9,3.5],"faces":{"east":{"texture":"#unit","uv":[0,0,4,4]},"west":{"texture":"#unit","uv":[0,0,4,4]},"up":{"texture":"#copper","uv":[0,0,16,16]}}},
+    {"from":[3.4,0.75,2],"to":[12.6,3.95,2.75],"faces":{"north":{"texture":"#unit","uv":[8,0,12,4]},"east":{"texture":"#unit","uv":[8,0,12,4]},"south":{"texture":"#unit","uv":[8,0,12,4]},"west":{"texture":"#unit","uv":[8,0,12,4]},"up":{"texture":"#unit","uv":[4,0,8,4]},"down":{"texture":"#unit","uv":[12,0,16,4]}}}
+  ]
+}

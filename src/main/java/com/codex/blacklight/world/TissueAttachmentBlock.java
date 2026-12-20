@@ -1,5 +1,6 @@
 package com.codex.blacklight.world;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.*;
 import net.minecraft.server.level.ServerLevel;
@@ -61,7 +62,7 @@ public final class TissueAttachmentBlock extends Block {
     @Override public boolean isRandomlyTicking(BlockState state) { return state.getValue(AGE) < 3; }
     @Override public void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         if (!state.canSurvive(level, pos)) { level.removeBlock(pos, false); return; }
-        if (state.getValue(AGE) < 3 && random.nextInt(3) == 0) {
+        if (state.getValue(AGE) < 3 && random.nextInt(3) == 0 && !TerrainWards.blocksGrowth(level, pos, state)) {
             level.setBlock(pos, state.setValue(AGE, state.getValue(AGE) + 1), 2);
             if(state.getValue(AGE)==2 && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING))
                 com.codex.blacklight.infection.BuildingInfectionSystem.considerNaturalCore(level,pos,random);

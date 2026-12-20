@@ -563,6 +563,22 @@
         "Search ammo and technology crates at camps, checkpoints and the Futian base for a {blacklight:military_circuit}.\nIn ordinary mode, hold the {blacklight:field_scanner} and press {key.use} for the direction and distance to a nearby infection source within 48 blocks."
       ],
       [
+        "Protect your base",
+        "In normal mode, place a {blacklight:terrain_inhibitor}. It covers 32 blocks in each direction, including the edges and all heights. Use it empty-handed to check the bounds.\nIt stops new Blacklight terrain growth. Existing growth, mob spawns and creature infection remain. Fields overlap. Mine a device to remove its field."
+      ],
+      [
+        "Mark the corners",
+        "Sneak and press {key.use} on the device with a {blacklight:field_scanner}. Repeat on two opposite ground corners. Include the device and keep each edge within 32 blocks, or 64 with a complete station. The old field stays active until both marks are valid.\nSneak-use in air to cancel. When idle, sneak-use the ground to check protection."
+      ],
+      [
+        "Build a Bloodtox station",
+        "Place the controller at the centre of a 5×5 square. Stack 2 tanks on each corner and 2 on the controller. Connect all four corners to the controller with 8 conduits in an H. Either orientation works.\nSneak-use empty-handed to mark missing tanks in aqua and conduits in gold."
+      ],
+      [
+        "Start and repair",
+        "When the emitter lights up, automatic coverage grows from 65×65 to 129×129. A marked rectangle keeps its boundaries. Survey again to enlarge it.\nRemoving a component limits coverage to the basic range. Repairing it restores the saved field. Mining the controller deletes the field."
+      ],
+      [
         "Rifles and machine guns",
         "Return to ordinary mode. Match ammunition to the held firearm and reload with {key.blacklight.firearm_reload}.\nCompare {blacklight:rifle_round} and {blacklight:machine_gun_round} in the crafting grids. Hover over an ingredient to see its name."
       ],
@@ -596,6 +612,18 @@
         "recon"
       ],
       [
+        "terrain_inhibitor"
+      ],
+      [
+        "terrain_inhibitor"
+      ],
+      [
+        "terrain_inhibitor"
+      ],
+      [
+        "terrain_inhibitor"
+      ],
+      [
         "smallarms"
       ],
       [
@@ -621,6 +649,17 @@
       [
         "field_scanner"
       ],
+      [
+        "terrain_inhibitor"
+      ],
+      [
+        "field_scanner"
+      ],
+      [
+        "inhibitor_tank",
+        "inhibitor_conduit"
+      ],
+      [],
       [
         "military_carbine",
         "military_rifle",

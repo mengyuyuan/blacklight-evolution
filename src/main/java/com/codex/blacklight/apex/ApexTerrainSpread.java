@@ -1,5 +1,6 @@
 package com.codex.blacklight.apex;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.city.CityEcology;
 import com.codex.blacklight.city.DistrictThreat;
 import com.codex.blacklight.compat.ParasiteSupremacy;
@@ -98,7 +99,7 @@ public final class ApexTerrainSpread {
     }
 
     public static boolean isProtectedGreenZone(ServerLevel level, BlockPos pos, boolean rival) {
-        if (WorldOutbreakSystem.sanctuary(level, pos)) return true;
+        if (TerrainWards.protects(level, pos) || WorldOutbreakSystem.sanctuary(level, pos)) return true;
         if (rival) return false;
         if (!WorldOutbreakSystem.active(level)) return true;
         if (CityEcology.zone(level, pos) == DistrictThreat.Zone.GREEN) return true;
@@ -299,7 +300,7 @@ public final class ApexTerrainSpread {
                     || !level.getWorldBorder().isWithinBounds(center)
                     || !level.hasChunkAt(center)
                     || !level.isPositionEntityTicking(center)
-                    || WorldOutbreakSystem.sanctuary(level, center)) {
+                    || TerrainWards.protects(level, center) || WorldOutbreakSystem.sanctuary(level, center)) {
                 continue;
             }
 
@@ -373,8 +374,9 @@ public final class ApexTerrainSpread {
         }
 
         boolean rival = isRivalParasiteBlock(state);
-        if (WorldOutbreakSystem.sanctuary(level, pos)) return 0;
-        if (enforceGreenZone && isProtectedGreenZone(level, pos, rival)) return 0;
+        // Fast-forward and rival counter-growth bypass green zones but never a player field.
+        if (enforceGreenZone ? isProtectedGreenZone(level, pos, rival)
+                : TerrainWards.protects(level, pos) || WorldOutbreakSystem.sanctuary(level, pos)) return 0;
         if (!rival && !allowNonRival) return 0;
         if (!rival) {
             if (!state.is(BlockTags.LEAVES) && !state.isCollisionShapeFullBlock(level, pos)) {

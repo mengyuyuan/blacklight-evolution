@@ -28,7 +28,7 @@ public final class BuildingBiomassPlan {
     private static boolean support(ServerLevel l,BlockPos p,Direction face) {
         if(!l.hasChunkAt(p)||l.isOutsideBuildHeight(p))return false;
         var state=l.getBlockState(p);
-        return !state.hasBlockEntity()&&state.getFluidState().isEmpty()&&state.isFaceSturdy(l,p,face);
+        return !state.hasBlockEntity()&&state.getFluidState().isEmpty()&&state.isFaceSturdy(l,p,face)&&!TerrainWards.protects(l,p);
     }
     private static boolean hasFacadeRow(ServerLevel l,BlockPos origin,Direction normal,Direction side,int y,int inward) {
         int bx=origin.getX()-normal.getStepX()*(1+inward),by=origin.getY()+y,bz=origin.getZ()-normal.getStepZ()*(1+inward);

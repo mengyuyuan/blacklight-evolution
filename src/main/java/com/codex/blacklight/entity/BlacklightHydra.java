@@ -1,5 +1,7 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.TerrainWards;
+
 import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.combat.GreeneMolt;
 
@@ -636,6 +638,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
             // Sweep the full footprint only once mature; earlier passes stay near the root.
             if(dx*dx+dz*dz>extent*extent){spreadCursor++;continue;}
             BlockPos pos=blockPosition().offset(dx,-1,dz);spreadCursor++;
+            if (TerrainWards.protects(level, pos)) continue;
             for(int dy=2;dy>=-2;dy--){
                 var at=pos.offset(0,dy,0);if(!level.hasChunkAt(at)||!level.getWorldBorder().isWithinBounds(at))continue;
                 var state=level.getBlockState(at);

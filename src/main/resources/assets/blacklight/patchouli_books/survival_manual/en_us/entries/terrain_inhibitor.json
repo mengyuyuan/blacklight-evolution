@@ -1,0 +1,86 @@
+{
+  "name": "Bloodtox Terrain Inhibitor",
+  "category": "blacklight:ecology",
+  "sortnum": 22,
+  "icon": "blacklight:terrain_inhibitor",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Protect your base",
+      "text": "In normal mode, place the device to protect 32 blocks in each direction at every height. Use it empty-handed to see the bounds. Fields overlap. Mining a device removes its field."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:terrain_inhibitor"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Mark the corners",
+      "text": "Sneak-use the scanner on the device, then on two opposite corners. Include the device. Each edge can reach 32 blocks, or 64 at a complete station. The previous area remains protected until the second mark is valid."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:field_scanner"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Only the placer or an operator can adjust the area. You have five minutes per step. Sneak-use in air to cancel. When idle, sneak-use the ground to check a column. Old growth, spawns and creature infection remain."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Build a Bloodtox station",
+      "text": "Stack 2 tanks on the controller and 2 at each corner of a 5×5. Join the four corners to the controller with 8 conduits in an H. Sneak-use the controller empty-handed to see missing parts."
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "Bloodtox Station",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            "     ",
+            "  F  ",
+            "     ",
+            "     "
+          ],
+          [
+            "T   T",
+            "     ",
+            "  M  ",
+            "     ",
+            "T   T"
+          ],
+          [
+            "B   B",
+            "E   E",
+            "SN0NU",
+            "E   E",
+            "B   B"
+          ]
+        ],
+        "mapping": {
+          "0": "blacklight:terrain_inhibitor[lit=true]",
+          "B": "blacklight:inhibitor_tank[section=base]",
+          "T": "blacklight:inhibitor_tank[section=tank]",
+          "M": "blacklight:inhibitor_tank[section=charged_coil]",
+          "F": "blacklight:inhibitor_tank[section=charged_crown]",
+          "N": "blacklight:inhibitor_conduit[north=true,south=true]",
+          "E": "blacklight:inhibitor_conduit[east=true,west=true]",
+          "S": "blacklight:inhibitor_conduit[east=true,west=true,south=true]",
+          "U": "blacklight:inhibitor_conduit[east=true,west=true,north=true]"
+        },
+        "symmetrical": false
+      }
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:inhibitor_tank",
+      "recipe2": "blacklight:inhibitor_conduit"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Start and repair",
+      "text": "When the emitter lights up, automatic coverage grows from 65×65 to 129×129. A marked rectangle keeps its boundaries. Survey again to enlarge it.$(br2)Removing a component limits coverage to the basic range. Repairing it restores the saved field. Mining the controller deletes the field."
+    }
+  ]
+}

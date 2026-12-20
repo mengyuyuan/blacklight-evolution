@@ -1,5 +1,6 @@
 package com.codex.blacklight.world;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.entity.EncounterKind;
 import com.codex.blacklight.item.GreeneTissueItem;
 import com.codex.blacklight.registry.*;
@@ -48,7 +49,7 @@ final class GreeneOutbreak {
         for(int i=0;i<6;i++){
             var anchor=GreeneHiveCave.sac(den,i);
             var support=GreeneHiveCave.support(i);var base=anchor.relative(support);
-            if(level.hasChunkAt(anchor) && level.getBlockState(anchor).isAir() && level.getBlockState(base).isFaceSturdy(level,base,support.getOpposite()))
+            if(level.hasChunkAt(anchor) && !TerrainWards.protects(level,anchor) && !TerrainWards.protects(level,base) && level.getBlockState(anchor).isAir() && level.getBlockState(base).isFaceSturdy(level,base,support.getOpposite()))
                 level.setBlock(anchor,ModBlocks.TISSUE_ATTACHMENT.get().defaultBlockState().setValue(TissueAttachmentBlock.FACING,support).setValue(TissueAttachmentBlock.AGE,3),3);
         }
         if(!player.isCreative())boss.setTarget(player);
@@ -65,7 +66,7 @@ final class GreeneOutbreak {
             if(chunk==null)continue;
             var memory=BossSiteData.get(level);
             if(memory.preparedDenChunks.contains(chunk.getPos().toLong()))continue;
-            boolean changed=false;
+            boolean changed=false, deferred=false;
             var pos=new BlockPos.MutableBlockPos();
             int bx=chunk.getPos().getMinBlockX(),bz=chunk.getPos().getMinBlockZ();
             for(int x=bx;x<bx+16;x++)for(int z=bz;z<bz+16;z++){
@@ -73,13 +74,22 @@ final class GreeneOutbreak {
                 if(col==null)continue;
                 pos.set(x,(col.floor()+col.roof())/2,z);
                 if(chunk.getBlockState(pos).isAir())continue;
+                if(TerrainWards.protects(level,pos)) {
+                    // Do not mark a partially inhibited retrofit as done or spawn the boss inside rock.
+                    deferred=true;
+                    if(Math.abs(x-den.getX())<=2 && Math.abs(z-den.getZ())<=2) {
+                        if(player.tickCount%100==0)player.displayClientMessage(Component.translatable("ward.blacklight.den"),true);
+                        return false;
+                    }
+                    continue;
+                }
                 for(int y=col.floor()-1;y<=col.roof()+1;y++){
                     pos.set(x,y,z);var state=chunk.getBlockState(pos);
                     if(!(state.is(Blocks.STONE)||state.is(Blocks.DEEPSLATE)||state.is(Blocks.ANDESITE)||state.is(Blocks.DIORITE)||state.is(Blocks.GRANITE)||state.is(Blocks.TUFF)))continue;
                     var next=col.replace(y,state);if(next!=state){level.setBlock(pos,next,2);changed=true;}
                 }
             }
-            memory.preparedDenChunks.add(chunk.getPos().toLong());memory.setDirty();
+            if(!deferred){memory.preparedDenChunks.add(chunk.getPos().toLong());memory.setDirty();}
             if(changed && r<=3)return false;
         }
         return true;

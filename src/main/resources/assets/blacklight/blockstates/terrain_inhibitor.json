@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "blacklight:block/terrain_inhibitor"
+    },
+    "lit=true": {
+      "model": "blacklight:block/inhibitor_active"
+    }
+  }
+}

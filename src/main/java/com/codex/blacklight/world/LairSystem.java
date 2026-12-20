@@ -1,5 +1,6 @@
 package com.codex.blacklight.world;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.infection.OutbreakConfig;
 import com.codex.blacklight.infection.OutbreakData;
 import com.codex.blacklight.infection.WorldOutbreakSystem;
@@ -126,6 +127,7 @@ public final class LairSystem {
             if(force&&data.jobs.stream().anyMatch(job->job.entrance.getX()==sx&&job.entrance.getZ()==sz))return Result.PLACED;
             if(!force&&crowded(data2,sx,sz,spacing))continue;
             if(WorldOutbreakSystem.sanctuary(level,new BlockPos(sx,64,sz)))continue;
+            if(TerrainWards.get(level).overlaps(sx-OX,sz-OZ,sx+OX,sz+OZ))continue;
             if(!loaded(level,sx,sz)){waiting=true;continue;}
             var d=Direction.from2DDataValue(level.random.nextInt(4));
             var plan=plan(level,sx,sz,d);
@@ -209,7 +211,7 @@ public final class LairSystem {
         var original=level.getBlockState(pos);
         if(original.is(Blocks.BEDROCK)||original.hasBlockEntity()||level.getBlockEntity(pos)!=null)return;
         var stage=Data.get(level).staging;
-        if(stage==null){level.setBlock(pos,state,2);return;}
+        if(stage==null){if(!TerrainWards.protects(level,pos))level.setBlock(pos,state,2);return;}
         stage.edits.put(pos.asLong(),new LairConstruction.Edit(original,state));
     }
 
@@ -218,12 +220,13 @@ public final class LairSystem {
     }
 
     static void placeBlocks(ServerLevel level,LairConstruction job,long deadline){
+        var wards = TerrainWards.get(level);
         while(job.cursor<job.positions.length){
             int index=job.cursor++;
             var pos=BlockPos.of(job.positions[index]);
             var current=level.getBlockState(pos);
             var edit=job.edit(index);
-            if(edit.canApply(current,current.hasBlockEntity()||level.getBlockEntity(pos)!=null))
+            if(!wards.covers(pos.getX(),pos.getZ()) && edit.canApply(current,current.hasBlockEntity()||level.getBlockEntity(pos)!=null))
                 level.setBlock(pos,edit.target(),2);
             if((job.cursor&255)==0&&System.nanoTime()>=deadline)return;
         }
@@ -519,6 +522,7 @@ public final class LairSystem {
             for(int cx=(e.getX()-RX-8)>>4;cx<=(e.getX()+RX+8)>>4&&loaded;cx++)for(int cz=(e.getZ()-RZ-8)>>4;cz<=(e.getZ()+RZ+8)>>4;cz++)
                 if(l.getChunkSource().getChunkNow(cx,cz)==null){loaded=false;break;}
             if(!loaded)continue;
+            if(TerrainWards.get(l).overlaps(e.getX()-OX,e.getZ()-OZ,e.getX()+OX,e.getZ()+OZ))continue;
             it.remove();data.setDirty();clearOld(l,e);
             if(crowded(data,e.getX(),e.getZ(),OutbreakConfig.LAIR_SPACING.get())){
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Old lair at {} removed (too close to another)",e);return;
