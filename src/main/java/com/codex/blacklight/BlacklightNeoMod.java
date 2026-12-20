@@ -41,11 +41,19 @@ public final class BlacklightNeoMod {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.power.PlayerEvolutionConfig.SPEC, "blacklight-player-evolution-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.GameplayBalanceConfig.SPEC, "blacklight-gameplay-server.toml");
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) -> {
-            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
-                if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig)
+            var spec = event.getConfig().getSpec();
+            if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig) {
+                if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
                     com.codex.blacklight.config.GameplayBalanceConfig.migrateOutbreakSchedule();
-                com.codex.blacklight.infection.EvolutionTuning.reload();
+                    com.codex.blacklight.config.GameplayBalanceConfig.migrateDensityDefaults();
+                } else if (spec == com.codex.blacklight.infection.OutbreakConfig.SPEC) {
+                    com.codex.blacklight.infection.OutbreakConfig.migrateDensityDefaults();
+                } else if (spec == com.codex.blacklight.config.InfectionEcologyConfig.SPEC) {
+                    com.codex.blacklight.config.InfectionEcologyConfig.migrateDensityDefaults();
+                }
             }
+            if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
+                com.codex.blacklight.infection.EvolutionTuning.reload();
         });
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) -> {
             if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)

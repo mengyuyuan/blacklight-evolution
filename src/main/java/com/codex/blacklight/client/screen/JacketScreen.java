@@ -25,14 +25,13 @@ public final class JacketScreen extends Screen {
         shareButton.active=choice==1||choice==2;
         shareButton.setMessage(shareLabel());
     }
-    private static int row(int choice){
-        return switch(choice){case 4,5->choice-3;case 1,2,3->choice+2;default->0;};
-    }
+    private static final java.util.List<Integer> OUTFITS=java.util.List.of(0,4,5,1,2);
+    private static int row(int choice){return Math.max(0,OUTFITS.indexOf(choice));}
     @Override protected void init(){
         int x=width/2+3,y=height/2-70;
-        for(int index:new int[]{0,4,5,1,2,3}){
+        for(int index:OUTFITS){
             var button=Button.builder(MercerAppearance.option(index),b->select(index))
-                    .bounds(x,y+17*row(index),132,16).build();
+                    .bounds(x,y+20*row(index),132,19).build();
             addRenderableWidget(button);
         }
         shareButton=addRenderableWidget(Button.builder(shareLabel(),b->{share=!share;select(choice);}).bounds(x,y+104,132,15).build());
@@ -61,7 +60,7 @@ public final class JacketScreen extends Screen {
         g.drawString(font,title,cx-136,cy-87,0xfff1e9df);
         var selected=MercerAppearance.option(choice);
         g.drawString(font,selected,cx+133-font.width(selected),cy-87,0xffe09a86);
-        g.fill(cx-1,cy-69+row(choice)*17,cx+1,cy-55+row(choice)*17,0xffff6557);
+        g.fill(cx-1,cy-69+row(choice)*20,cx+1,cy-52+row(choice)*20,0xffff6557);
         var player=minecraft.player;
         var state=player==null?null:com.codex.blacklight.registry.ModAttachments.peekData(player,
                 com.codex.blacklight.registry.ModAttachments.PLAYER_STATE,null);

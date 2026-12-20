@@ -31,15 +31,7 @@ public final class UtilityPowerLayer extends net.minecraft.client.renderer.entit
     private void renderSkeleton(AbstractClientPlayer player,PoseStack stack,MultiBufferSource buffer,int light,org.joml.Matrix4f[] poses,float partial,boolean firstPerson,int side) {
         if (player.isInvisible()) return;
         var armor = BlockArmorModel.get();
-        boolean mercer=com.codex.blacklight.client.model.MercerArmorMesh.active(player);
-        boolean ysm=!firstPerson&&com.codex.blacklight.client.compat.YsmAppearanceBridge.active(player);
-        if(mercer&&!ysm) {
-            var custom=com.codex.blacklight.client.model.MercerArmorMesh.get();
-            if(firstPerson)custom.renderFirstPerson(player,stack,buffer,light,partial,poses,side);
-            else if(getParentModel() instanceof com.codex.blacklight.client.model.BlacklightPlayerModel model&&model.mercerFrame()!=null)
-                custom.render(player,stack,buffer,light,partial,model.mercerFrame().skin(),-1);
-        }
-        if (ysm || !mercer) armor.render(player,stack,buffer,light,partial,poses,firstPerson,side);
+        armor.render(player,stack,buffer,light,partial,poses,firstPerson,side);
         if(firstPerson)return;
         if(ShieldGuard.dual(player)) {
             if(hellerShield==null)hellerShield=new BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");

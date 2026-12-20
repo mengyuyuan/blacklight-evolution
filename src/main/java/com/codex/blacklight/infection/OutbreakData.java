@@ -16,7 +16,22 @@ public final class OutbreakData extends SavedData {
     private int infectionSpeedPercent = DEFAULT_RATE_PERCENT;
     private final java.util.Set<String> seeded=new java.util.HashSet<>();
     public boolean seeded(String dimension){return seeded.contains(dimension);}
-    public void markSeeded(String dimension){if(seeded.add(dimension))setDirty();}
+    // Older saves could record the attempt before any mob joined the level.
+    private final java.util.Set<String> unconfirmed=new java.util.HashSet<>();
+    public boolean unconfirmed(String dimension){return unconfirmed.contains(dimension);}
+    public void markSeeded(String dimension){
+        boolean added=seeded.add(dimension);
+        if(unconfirmed.remove(dimension)||added)setDirty();
+    }
+    private static void loadDimensions(CompoundTag tag,String key,java.util.Set<String> target){
+        var list=tag.getList(key,net.minecraft.nbt.Tag.TAG_STRING);
+        for(int i=0;i<list.size();i++)target.add(list.getString(i));
+    }
+    private static void saveDimensions(CompoundTag tag,String key,java.util.Set<String> source){
+        var list=new net.minecraft.nbt.ListTag();
+        for(var dimension:source)list.add(net.minecraft.nbt.StringTag.valueOf(dimension));
+        tag.put(key,list);
+    }
     public static OutbreakData get(MinecraftServer server){return server.overworld().getDataStorage().computeIfAbsent(OutbreakData::load,OutbreakData::new,"blacklight_outbreak");}
     public boolean active(){return active;}
     public long elapsed(long now){return active?Math.max(0,now-started):0;}
@@ -62,8 +77,17 @@ public final class OutbreakData extends SavedData {
         d.spawnRatePercent=tag.contains("spawnRatePercent",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)?clampRate(tag.getInt("spawnRatePercent")):DEFAULT_RATE_PERCENT;
         d.infectionChancePercent=tag.contains("infectionChancePercent",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)?clampRate(tag.getInt("infectionChancePercent")):DEFAULT_RATE_PERCENT;
         d.infectionSpeedPercent=tag.contains("infectionSpeedPercent",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)?clampRate(tag.getInt("infectionSpeedPercent")):DEFAULT_RATE_PERCENT;
-        var list=tag.getList("seeded",net.minecraft.nbt.Tag.TAG_STRING);for(int i=0;i<list.size();i++)d.seeded.add(list.getString(i));return d;}
+        loadDimensions(tag,"seeded",d.seeded);
+        if(tag.contains("unconfirmedSeeds",net.minecraft.nbt.Tag.TAG_LIST)){
+            loadDimensions(tag,"unconfirmedSeeds",d.unconfirmed);
+            d.unconfirmed.retainAll(d.seeded);
+        }else d.unconfirmed.addAll(d.seeded);
+        return d;
+    }
     @Override public CompoundTag save(CompoundTag tag){tag.putBoolean("active",active);tag.putLong("started",started);
         tag.putInt("spawnRatePercent",spawnRatePercent);tag.putInt("infectionChancePercent",infectionChancePercent);tag.putInt("infectionSpeedPercent",infectionSpeedPercent);
-        var list=new net.minecraft.nbt.ListTag();for(var k:seeded)list.add(net.minecraft.nbt.StringTag.valueOf(k));tag.put("seeded",list);return tag;}
+        saveDimensions(tag,"seeded",seeded);
+        saveDimensions(tag,"unconfirmedSeeds",unconfirmed);
+        return tag;
+    }
 }

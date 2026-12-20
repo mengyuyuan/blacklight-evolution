@@ -3,7 +3,6 @@ package com.codex.blacklight.client.model;
 import com.codex.blacklight.BlacklightNeoMod;
 import com.codex.blacklight.animation.PlayerMotionController;
 import com.codex.blacklight.client.renderer.ConsumeAnatomy;
-import com.codex.blacklight.client.tuning.MercerAppearance;
 import com.google.gson.*;
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -41,7 +40,6 @@ public final class MercerPlayerMesh {
         return consumeSurface=surface;
     }
     private final MercerRig rig;
-    private final float restHeight;
     private final float[][] regionShadowBoxes=new float[6][];
     private final int[] regionShadowBone=new int[6];
     private final Matrix4f shadowPose=new Matrix4f();
@@ -54,7 +52,7 @@ public final class MercerPlayerMesh {
             var root=JsonParser.parseReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).getAsJsonObject();
             if(root.get("format").getAsInt()!=2)throw new java.io.IOException("Unknown Mercer mesh format");
             rig=new MercerRig(root.getAsJsonArray("bones"));
-            restHeight=root.has("restHeight")?root.get("restHeight").getAsFloat():2F;
+            float restHeight=root.has("restHeight")?root.get("restHeight").getAsFloat():2F;
             if(!Float.isFinite(restHeight)||restHeight<1F||restHeight>4F)throw new java.io.IOException("Invalid Mercer rest height");
             for(var entry:root.getAsJsonArray("parts")) {
                 var part=entry.getAsJsonObject();var values=part.getAsJsonArray("vertices");
@@ -118,21 +116,6 @@ public final class MercerPlayerMesh {
             catch(java.io.IOException|RuntimeException e) { BlacklightNeoMod.LOGGER.error("Cannot load Mercer model; keeping player skin",e); }
         }
         return instance;
-    }
-    public static boolean active(AbstractClientPlayer player) { return MercerAppearance.active(player)&&get()!=null; }
-    /** Three-block standing appearance; ordinary armour retains its own proportions. */
-    public static float displayScale(AbstractClientPlayer player,float partial) {
-        if(!active(player))return 1F;
-        float armor=MercerArmorMesh.get()!=null?0F:com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,com.codex.blacklight.power.PowerForm.ARMOR,partial);
-        float size=com.codex.blacklight.client.vehicle.VehicleSeatPose.appearanceScale(player.getBbHeight(),get().restHeight,
-                3F/(.9375F*get().restHeight),player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle||player.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter);
-        return net.minecraft.util.Mth.lerp(net.minecraft.util.Mth.clamp(armor,0F,1F),size,1F);
-    }
-    public MercerRig.Frame sample(AbstractClientPlayer player,float partial,Matrix4f[] source) {
-        boolean grip=com.codex.blacklight.registry.ModAttachments.getData(player,com.codex.blacklight.registry.ModAttachments.GRAB_STAGE)!=0
-                ||com.codex.blacklight.combat.BlockThrowSystem.held(player)!=null;
-        float armor=MercerArmorMesh.get()!=null?0F:com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,com.codex.blacklight.power.PowerForm.ARMOR,partial);
-        return rig.sample(source,grip,armor,displayScale(player,partial));
     }
     /** First-person sleeve in Minecraft's arm frame. HMI moves this frame and its
      * item together; the YSM full-body arm rig must not apply another camera offset. */

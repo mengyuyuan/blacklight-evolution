@@ -8,7 +8,7 @@
       ],
       [
         "Using this guide",
-        "# Practice a move\nSearch Drills by weapon or binding. Marks on the timeline show the steps. Click one to jump, click the video to pause and use 0.5× or 0.25× to slow it down. Up and down change entries. Left and right change steps. Space pauses.\n# Bindings\nKeys shows your current controls. Bind opens the settings. Tab changes pages inside a wheel. Captured skills are configured per identity.\n# Replace this book\nCraft a book with rotten flesh or open Guide from {key.blacklight.upgrades}. With Patchouli installed, Book opens the matching article."
+        "# Practice a move\nSearch Drills by weapon or binding. Marks on the timeline show the steps. Click one to jump, click the video to pause and use 0.5× or 0.25× to slow it down. Up and down change entries. Left and right change steps. Space pauses.\n# Bindings\nKeys shows your current controls. Bind opens the settings. Tab changes pages inside a wheel. Captured skills are configured per identity.\n# Get this book\nYou get one on first join. If your inventory is full, free a slot. Craft a replacement with a book and rotten flesh or open Guide from {key.blacklight.upgrades}. With Patchouli installed, Book opens the matching article."
       ],
       [
         "Opening protocol",
@@ -477,7 +477,7 @@
       ],
       [
         "Apex Gene Mode (DX-1118)",
-        "Activating the GENTEK protocol shifts the world into a 5-stage Apex escalation:\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; use {key.use} to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
+        "Apex starts at I. Stages II–V require both evolution progress and 5, 15, 35 and 70 full days after activation, respectively. Early progress counts. Servers can change these thresholds and the default 24,000 ticks per day.\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; use {key.use} to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
       ],
       [
         "Apex Stages & Domain Pulse",

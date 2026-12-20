@@ -60,8 +60,6 @@ final class RagdollVisualAuditRider {
         var rig=BlacklightSkeleton.get();var matrices=actor.matrices();var morph=WeaponMorphTracker.sample(mc.player,partial);
         float time=(float)(morph.materialTime()%50_000D);
         float fit=1;
-        if(com.codex.blacklight.client.model.MercerPlayerMesh.active(mc.player))
-            fit=net.minecraft.util.Mth.lerp(net.minecraft.util.Mth.clamp(com.codex.blacklight.power.UtilityPowerSystem.visualWeight(mc.player,PowerForm.ARMOR,partial),0,1),.82F,1F);
         for(var part:morph.parts()){
             if(part.form()!=PowerForm.CLAWS&&part.form()!=PowerForm.MUSCLE_MASS)continue;
             var model=MESHES.computeIfAbsent(part.form(),f->new ClawArmModel(f==PowerForm.CLAWS?"claw_blender":"form_"+f.id()));

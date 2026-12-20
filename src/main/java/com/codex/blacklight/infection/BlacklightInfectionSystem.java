@@ -112,9 +112,13 @@ public final class BlacklightInfectionSystem {
     }
 
     public static boolean infectNaturally(LivingEntity target, Entity source) {
+        return infectNaturally(target, source, false);
+    }
+
+    private static boolean infectNaturally(LivingEntity target, Entity source, boolean directContact) {
         if(!InfectionEcology.naturalEligible(target)||!(target.level() instanceof ServerLevel level)
-                ||!InfectionEcology.hasSource(level,target.blockPosition()))return false;
-        return WorldOutbreakSystem.infectScheduled(level,(Mob)target,()->{var event=new NaturalInfectionEvent(target,source);net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);
+                ||(!directContact && !InfectionEcology.hasSource(level,target.blockPosition())))return false;
+        return WorldOutbreakSystem.infectScheduled(level,(Mob)target,directContact,()->{var event=new NaturalInfectionEvent(target,source);net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);
             return !event.isCanceled()&&InfectionEcology.naturalEligible(target)&&infect(target,source);});
     }
 
@@ -171,8 +175,6 @@ public final class BlacklightInfectionSystem {
                 || !isInfected(attacker) || !canInfect(victim)) return;
         long now = level.getGameTime();
         var data = victim.getPersistentData();
-        if (data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE) > now) return;
-
         boolean parasite = ParasiteSupremacy.isParasiteEntity(victim);
         boolean externalEnemy = !parasite && victim instanceof net.minecraft.world.entity.monster.Enemy
                 && com.codex.blacklight.combat.CrossModDamageRules.externalNamespace(ParasiteSupremacy.entityNamespace(victim));
@@ -180,6 +182,14 @@ public final class BlacklightInfectionSystem {
                 GameplayBalanceConfig.EXTERNAL_HOSTILE_FLOOR.get(), GameplayBalanceConfig.PARASITE_CONTACT_CHANCE.get(),
                 externalEnemy, parasite, OutbreakData.infectionChanceMultiplier(level));
         if (chance <= 0.0D) return;
+        // The infected attacker is the source. As in 1.1.1 a guaranteed parasite takeover
+        // changes an existing victim without waiting for a vacant ambient slot.
+        if (parasite && chance >= 1.0D && !victim.hasCustomName()
+                && !(victim instanceof net.minecraft.world.entity.OwnableEntity pet && pet.getOwnerUUID() != null)) {
+            infectNaturally(victim, attacker, true);
+            return;
+        }
+        if (data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE) > now) return;
         data.putLong(InfectionRules.NEXT_CONTACT_EXPOSURE, now + GameplayBalanceConfig.CONTACT_COOLDOWN.get());
         if (attacker.getRandom().nextFloat() < (float) chance) infectNaturally(victim, attacker);
     }

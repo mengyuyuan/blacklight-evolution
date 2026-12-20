@@ -52,16 +52,12 @@ public final class MercerAppearance {
             return false;
         }
     }
-    public static void save(int value){
-        if(value>=0 && value<=5)save(new JacketPreference(value,preference().share(),preference().showOthers()));
-    }
-    public static void toggle(){save(choice()==3?0:3);}
     public static int choice(){return preview>=0?preview:preference().outfit();}
-    public static Component option(int value){return Component.translatable("setting.blacklight.outfit."+value);}
+    public static Component option(int value){return Component.translatable("setting.blacklight.outfit."+JacketPreference.normalize(value));}
     public static Component label(){return option(choice());}
     public static void preview(int value){preview(value,-1,0);}
     public static void preview(int value,int motion,float time){
-        preview=value>=0&&value<=5?value:-1;
+        preview=value<0?-1:JacketPreference.normalize(value);
         previewPose=preview<0?-1:motion;
         previewTime=time;
     }
@@ -84,11 +80,6 @@ public final class MercerAppearance {
         if(offered==lastSent && (offered==known || retry-->0))return;
         com.codex.blacklight.forge.PacketDistributor.sendToServer(new com.codex.blacklight.network.JacketPayload(offered));
         lastSent=offered;retry=40;
-    }
-    public static boolean active(AbstractClientPlayer player){
-        if(player==null || player!=Minecraft.getInstance().player || choice()!=3)return false;
-        var state=ModAttachments.peekData(player,ModAttachments.PLAYER_STATE,null);
-        return state!=null && state.isPrototypeMode();
     }
     public static void invalidate(){hasFabric=null;hasDragon=null;}
     public static boolean dragonAvailable(){

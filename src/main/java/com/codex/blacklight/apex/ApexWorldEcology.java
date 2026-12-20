@@ -46,6 +46,7 @@ public final class ApexWorldEcology {
 
         ApexWorldData data = ApexWorldData.get(server);
         if (!data.active()) return;
+        ApexVirusEngine.advanceIfReady(server, data, now);
         int stage = data.stage();
         int skyStage = data.effectiveSkyStage();
 

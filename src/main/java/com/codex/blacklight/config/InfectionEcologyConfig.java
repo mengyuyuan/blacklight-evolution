@@ -13,8 +13,9 @@ import net.minecraft.server.level.ServerLevel;
 /** Server-owned ecology policy, independent of genetic/evolution limits. */
 public final class InfectionEcologyConfig {
     public static final ForgeConfigSpec SPEC;
+    private static final ForgeConfigSpec.BooleanValue DENSITY_MIGRATED;
     public static final ForgeConfigSpec.BooleanValue LOCAL_SOURCE, PRESERVE_EXTERNAL, PROTECT_NAMED, PROTECT_PETS, PROTECT_TRADERS, PROTECT_CLAIMS;
-    public static final ForgeConfigSpec.IntValue SOURCE_RADIUS, TISSUE_RADIUS, WORLD_CAP, CITY_CAP;
+    public static final ForgeConfigSpec.IntValue HIVE_SURFACE_RADIUS, SOURCE_RADIUS, TISSUE_RADIUS, WORLD_CAP, CITY_CAP;
     public static final ForgeConfigSpec.DoubleValue WORLD_SHARE, CITY_SHARE;
     public static final ForgeConfigSpec.ConfigValue<List<? extends String>> IMMUNE, PRESERVE, EXCLUDED_DIMENSIONS;
     public static final ForgeConfigSpec.BooleanValue NATIVE_FALLBACK;
@@ -23,13 +24,18 @@ public final class InfectionEcologyConfig {
     public static final ForgeConfigSpec.ConfigValue<List<? extends String>> FALLBACK_ENTITIES;
     static {
         var b=new ForgeConfigSpec.Builder();
+        DENSITY_MIGRATED=b.comment("仅首次加载时将低密度预设值恢复到 1.1.1，保留其他数值。设置为 true 可跳过此文件的迁移。",
+                "One-time restoration of 1.1.1 density. Set true before upgrading to keep the sparse preset.").define("densityDefaultsMigrated",false);
         LOCAL_SOURCE=b.comment("Natural infection and ambient births require a nearby actual infected mob, living colony, hatch, tissue block or recent vial release. Global outbreak time alone is not a source.").define("requireLocalSource",true);
         SOURCE_RADIUS=b.defineInRange("livingSourceRadius",24,1,96);
+        HIVE_SURFACE_RADIUS=b.comment("地下活蜂巢支持地表自然刷怪的水平半径。0 关闭，仍受地表刷怪预算和保护限制。",
+                "Surface spawn radius above a live underground hive. 0 disables. Does not extend contact or ambient infection range.")
+                .defineInRange("hiveSurfaceSpawnRadius",48,0,96);
         TISSUE_RADIUS=b.comment("Bounded loaded-block lookup, never requests chunks.").defineInRange("tissueSourceRadius",4,0,8);
-        WORLD_CAP=b.comment("Loaded infected-mob ceiling outside Blacklight cities; includes incubation. Manual infection can exceed it but stops further natural replenishment. No culling.").defineInRange("worldInfectedCap",48,1,4096);
-        CITY_CAP=b.defineInRange("cityInfectedCap",72,1,4096);
-        WORLD_SHARE=b.comment("Soft regional infected share; reference population is max(16, loaded native+infected mobs in 96 blocks). Also bounded by existing district caps. Does not restrict manual vials or evolution.").defineInRange("worldRegionalShare",.25,.01,1);
-        CITY_SHARE=b.defineInRange("cityRegionalShare",.55,.01,1);
+        WORLD_CAP=b.comment("Loaded infected-mob ceiling outside Blacklight cities; includes incubation, excludes fixed hives. Manual infection can exceed it but stops further natural replenishment. No culling.").defineInRange("worldInfectedCap",96,1,4096);
+        CITY_CAP=b.defineInRange("cityInfectedCap",128,1,4096);
+        WORLD_SHARE=b.comment("Soft regional infected share; reference population is max(16, loaded native+infected mobs in 96 blocks). Also bounded by existing district caps. Does not restrict manual vials or evolution.").defineInRange("worldRegionalShare",.35,.01,1);
+        CITY_SHARE=b.defineInRange("cityRegionalShare",.8,.01,1);
         PRESERVE_EXTERNAL=b.comment("Keep foreign mobs as the SAME entity with original AI, UUID, equipment and capability data. Blacklight components add infection/growth without deleting native gameplay.").define("preserveExternalEntities",true);
         PROTECT_CLAIMS=b.comment("Honor installed OPAC claim access for the non-operator natural growth actor. Other protection integrations can cancel NaturalInfectionEvent or use immune tags/persistent protection flags.").define("protectClaims",true);
         PROTECT_NAMED=b.define("protectNamedFromNaturalInfection",true);
@@ -74,4 +80,15 @@ public final class InfectionEcologyConfig {
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}
     public static int dimensionCap(ServerLevel level){return Math.min(com.codex.blacklight.infection.OutbreakConfig.DIMENSION_CAP.get(),value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_CAP:WORLD_CAP));}
     public static int regionalCap(ServerLevel level,int population,int districtCap){return Math.min(districtCap,Math.max(1,(int)Math.floor(Math.max(16,population)*value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_SHARE:WORLD_SHARE))));}
+
+    /** Only replace entries that still have the old sparse value. The marker also protects later edits. */
+    public static void migrateDensityDefaults() {
+        if (DENSITY_MIGRATED.get()) return;
+        if (WORLD_CAP.get() == 48) WORLD_CAP.set(WORLD_CAP.getDefault());
+        if (CITY_CAP.get() == 72) CITY_CAP.set(CITY_CAP.getDefault());
+        if (WORLD_SHARE.get() == .25) WORLD_SHARE.set(WORLD_SHARE.getDefault());
+        if (CITY_SHARE.get() == .55) CITY_SHARE.set(CITY_SHARE.getDefault());
+        DENSITY_MIGRATED.set(true);
+        SPEC.save();
+    }
 }
