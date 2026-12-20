@@ -114,10 +114,7 @@ public final class ModNetwork {
                 .playToServer(TargetLockPayload.class,TargetLockPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
-                            com.codex.blacklight.combat.CombatTargeting.requestLock(player,payload.entityId(),payload.region());
-                            if(payload.entityId()>=0||allowRate(LOCK_RATE,player,4L,4L))
-                                PacketDistributor.sendToPlayer(player,new TargetLockAckPayload(payload.requestId(),
-                                        com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_ID),com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_REGION)));
+                            com.codex.blacklight.combat.CombatTargeting.requestClientLock(player, payload);
                         }
                     }))
                 .playToClient(TargetLockAckPayload.class,TargetLockAckPayload.STREAM_CODEC,(payload,context)->
@@ -272,7 +269,6 @@ public final class ModNetwork {
     private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> SPECIES_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> MORPH_SKILL_RATE = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> STRUGGLE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -299,7 +295,6 @@ public final class ModNetwork {
         DISGUISE_RATE.remove(id);
         SPECIES_RATE.remove(id);
         MORPH_SKILL_RATE.remove(id);
-        LOCK_RATE.remove(id);
         UPGRADE_RATE.remove(id);
         APEX_CHOICE_RATE.remove(id);
         STRUGGLE_RATE.remove(id);
@@ -313,7 +308,6 @@ public final class ModNetwork {
         DISGUISE_RATE.clear();
         SPECIES_RATE.clear();
         MORPH_SKILL_RATE.clear();
-        LOCK_RATE.clear();
         UPGRADE_RATE.clear();
         APEX_CHOICE_RATE.clear();
         STRUGGLE_RATE.clear();

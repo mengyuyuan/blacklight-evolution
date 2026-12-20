@@ -27,7 +27,8 @@ public final class MilitaryCoverGameTest {
         }
         void wall(int dx,int from,int to){for(int z=from;z<=to;z++)for(int y=81;y<=83;y++)level.setBlock(new BlockPos(x+dx,y,z),Blocks.STONE_BRICKS.defaultBlockState(),2);}
         void removeWall(int dx,int from,int to){for(int z=from;z<=to;z++)for(int y=81;y<=83;y++)level.setBlock(new BlockPos(x+dx,y,z),Blocks.AIR.defaultBlockState(),2);}
-        MilitarySoldier soldier(double dx,double z){var s=ModEntities.BLACKWATCH_SOLDIER.get().create(level);s.setPos(x+dx,81,z);s.setPersistenceRequired();s.setAutomaticUnitJoin(false);s.setNoAi(true);s.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);s.initializeNativeLoadout("cover-qa:"+entities.size());level.addFreshEntity(s);entities.add(s);s.adoptFieldPost();return s;}
+        MilitarySoldier soldier(double dx,double z){return soldier(dx,z,false);}
+        MilitarySoldier soldier(double dx,double z,boolean rifle){var s=ModEntities.BLACKWATCH_SOLDIER.get().create(level);s.setPos(x+dx,81,z);s.setPersistenceRequired();s.setAutomaticUnitJoin(false);s.setNoAi(true);s.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);if(rifle)s.initializeWeapon();else s.initializeNativeLoadout("cover-qa:"+entities.size());level.addFreshEntity(s);entities.add(s);s.adoptFieldPost();return s;}
         net.minecraft.world.entity.Mob enemy(double dx,double z){var e=ModEntities.COMMON_INFECTED.get().create(level);e.setPos(x+dx,81,z);e.setNoAi(true);e.setPersistenceRequired();e.getAttribute(Attributes.MAX_HEALTH).setBaseValue(2000);e.setHealth(2000);level.addFreshEntity(e);entities.add(e);return e;}
         void suppress(MilitarySoldier soldier,net.minecraft.world.entity.LivingEntity target){soldier.setNoAi(false);soldier.setTarget(target);if(!soldier.hurt(level.damageSources().mobAttack(target),.1F))throw new IllegalStateException("real hit rejected");}
         public void close(){closed=true;entities.forEach(Entity::discard);forced.forEach((key,value)->{var c=new net.minecraft.world.level.ChunkPos(key);level.setChunkForced(c.x,c.z,value);});}
@@ -88,14 +89,25 @@ public final class MilitaryCoverGameTest {
     @GameTest(template="blackwatch_arena",batch="coverUnknown",timeoutTicks=90)
     public static void exactTacticalDestinationCannotCreateAnUnknownChunk(GameTestHelper h){
         var f=new Fixture(h,287000);var soldier=f.soldier(.5,.5);
-        h.runAfterDelay(40,()->{try(f){soldier.setNoAi(false);var destination=new BlockPos(f.x+4000,81,4000);int cx=destination.getX()>>4,cz=destination.getZ()>>4;int forced=f.level.getForcedChunks().size();
-            h.assertTrue(f.level.getChunkSource().getChunkNow(cx,cz)==null,"distant tactical destination begins unloaded");MilitaryFormationSystem.navigateExact(soldier,destination,1.15);
-            h.assertTrue(f.level.getChunkSource().getChunkNow(cx,cz)==null&&f.level.getForcedChunks().size()==forced,"exact tactical planning never loads or forces the missing destination");h.assertTrue(MilitaryFormationSystem.lastPlan(soldier).filter(p->!p.reachable()).isPresent(),"unavailable destination reports actual failure to its caller");
-        }h.succeed();});
+        var destination=new BlockPos(f.x+4000,81,4000);
+        var chunk=new net.minecraft.world.level.ChunkPos(destination);
+        var point=net.minecraft.world.phys.Vec3.atBottomCenterOf(destination);
+        // Navigation is shared with other squads. The permit can be queued across ticks.
+        h.startSequence().thenIdle(40).thenExecute(()->{
+            soldier.setNoAi(false);
+            h.assertTrue(f.level.getChunkSource().getChunkNow(chunk.x,chunk.z)==null,"distant tactical destination begins unloaded");
+        }).thenWaitUntil(()->{
+            MilitaryFormationSystem.navigateExact(soldier,destination,1.15);
+            h.assertTrue(f.level.getChunkSource().getChunkNow(chunk.x,chunk.z)==null
+                    &&!f.level.getForcedChunks().contains(chunk.toLong()),"exact tactical planning never loads or forces the missing destination");
+            h.assertTrue(MilitaryFormationSystem.lastPlan(soldier).filter(p->point.equals(p.requested())&&!p.reachable()).isPresent(),
+                    "unavailable destination reports actual failure to its caller");
+        }).thenExecute(f::close).thenSucceed();
     }
     @GameTest(template="blackwatch_arena",batch="coverReturnFire",timeoutTicks=180)
     public static void suppressionExpiryAndOpenSightRestoreActualGunfire(GameTestHelper h){
-        var f=new Fixture(h,288000);f.wall(2,2,5);var soldier=f.soldier(.5,.5);var enemy=f.enemy(18.5,.5);int[] ammunition={0};float[] health={0};
+        var f=new Fixture(h,288000);f.wall(2,2,5);var soldier=f.soldier(.5,.5,true);
+        soldier.getPersistentData().putLong("RadioReady",f.level.getGameTime()+300);var enemy=f.enemy(18.5,.5);int[] ammunition={0};float[] health={0};
         h.runAfterDelay(40,()->{ammunition[0]=soldier.magazineAmmo()+soldier.reserveAmmo();health[0]=enemy.getHealth();f.suppress(soldier,enemy);});
         h.runAfterDelay(75,()->{h.assertTrue(!soldier.hasLineOfSight(enemy)&&soldier.getZ()>2,"real cover blocks the firing line while suppressed");h.assertTrue(enemy.getHealth()==health[0],"no hidden shots occur during suppression");});
         h.runAfterDelay(80,()->f.removeWall(2,2,5));

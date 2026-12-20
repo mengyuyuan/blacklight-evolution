@@ -43,7 +43,9 @@ public final class GoliathTerrainGameTest {
         }
         test.runAfterDelay(10, () -> {
             test.assertTrue(boss.onGround(), "test starts from physical ground support");
-            test.assertTrue(Math.abs(boss.getBbHeight() - 11) < .01, "movement box has the new height");
+            test.assertTrue(Math.abs(boss.getBbHeight() - com.codex.blacklight.combat.GoliathPresentation.HEIGHT) < .01
+                    && Math.abs(boss.getBbWidth() - com.codex.blacklight.combat.GoliathPresentation.WIDTH) < .01,
+                    "the physical root follows the authored scale");
             Vec3 before = boss.position();
             boss.move(MoverType.SELF, new Vec3(0, -.08, 2));
             test.assertTrue(Math.abs(boss.getY() - before.y) < .05 && boss.getZ() < before.z + 1.2,

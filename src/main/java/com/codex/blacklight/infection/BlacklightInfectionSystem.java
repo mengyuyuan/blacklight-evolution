@@ -112,13 +112,13 @@ public final class BlacklightInfectionSystem {
     }
 
     public static boolean infectNaturally(LivingEntity target, Entity source) {
-        return infectNaturally(target, source, false);
+        return tryNaturalInfection(target, source, false)==WorldOutbreakSystem.Admission.ACCEPTED;
     }
 
-    private static boolean infectNaturally(LivingEntity target, Entity source, boolean directContact) {
+    private static WorldOutbreakSystem.Admission tryNaturalInfection(LivingEntity target, Entity source, boolean directContact) {
         if(!InfectionEcology.naturalEligible(target)||!(target.level() instanceof ServerLevel level)
-                ||(!directContact && !InfectionEcology.hasSource(level,target.blockPosition())))return false;
-        return WorldOutbreakSystem.infectScheduled(level,(Mob)target,directContact,()->{var event=new NaturalInfectionEvent(target,source);net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);
+                ||(!directContact && !InfectionEcology.hasSource(level,target.blockPosition())))return WorldOutbreakSystem.Admission.DENIED;
+        return WorldOutbreakSystem.attemptInfection(level,(Mob)target,directContact,()->{var event=new NaturalInfectionEvent(target,source);net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);
             return !event.isCanceled()&&InfectionEcology.naturalEligible(target)&&infect(target,source);});
     }
 
@@ -186,12 +186,20 @@ public final class BlacklightInfectionSystem {
         // changes an existing victim without waiting for a vacant ambient slot.
         if (parasite && chance >= 1.0D && !victim.hasCustomName()
                 && !(victim instanceof net.minecraft.world.entity.OwnableEntity pet && pet.getOwnerUUID() != null)) {
-            infectNaturally(victim, attacker, true);
+            tryNaturalInfection(victim, attacker, true);
             return;
         }
         if (data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE) > now) return;
-        data.putLong(InfectionRules.NEXT_CONTACT_EXPOSURE, now + GameplayBalanceConfig.CONTACT_COOLDOWN.get());
-        if (attacker.getRandom().nextFloat() < (float) chance) infectNaturally(victim, attacker);
+        // Reserve before posting any event. Only an otherwise successful roll denied by
+        // population pressure gets a short retry. No timer spawns or infects a victim.
+        int cooldown=GameplayBalanceConfig.CONTACT_COOLDOWN.get();
+        data.putLong(InfectionRules.NEXT_CONTACT_EXPOSURE, now+cooldown);
+        if (attacker.getRandom().nextFloat() >= (float) chance) return;
+        if (tryNaturalInfection(victim, attacker, false)==WorldOutbreakSystem.Admission.CAPACITY
+                && data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE)==now+cooldown) {
+            int delay=InfectionRules.capacityRetry(cooldown,GameplayBalanceConfig.CONTACT_CAPACITY_RETRY.get());
+            data.putLong(InfectionRules.NEXT_CONTACT_EXPOSURE, now+delay);
+        }
     }
 
     @SubscribeEvent

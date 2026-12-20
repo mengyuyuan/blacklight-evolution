@@ -13,6 +13,49 @@ import static org.junit.jupiter.api.Assertions.*;
 class TissueBoxMeshTest {
     private static final int[][] CORNERS={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
 
+    @Test void packedAndVanillaSubmitIdenticalFaces() throws Exception {
+        var stack = new PoseStack();
+        stack.translate(-.341F,1.34F,22F);
+        stack.scale(-1.02F,.82F,1.17F);
+        var data = new ArrayList<Object[]>();
+        VertexConsumer out=(VertexConsumer)Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{VertexConsumer.class},(proxy,method,args)->{data.add(args);return null;});
+        var mesh = new TissueBoxMesh();
+        var ctor = ShaderQuads.class.getDeclaredConstructors()[0];
+        ctor.setAccessible(true);
+        var writer = (ShaderQuads)ctor.newInstance(null,null);
+        var target=ShaderQuads.class.getDeclaredField("target");target.setAccessible(true);target.set(writer,out);
+        var active=ShaderQuads.class.getDeclaredField("active");active.setAccessible(true);
+        var storage=ShaderQuads.class.getDeclaredField("page");storage.setAccessible(true);
+        var used=ShaderQuads.class.getDeclaredField("used");used.setAccessible(true);
+        int[] raw=(int[])storage.get(writer);
+        assertNull(active.get(null));
+        for(boolean cull : new boolean[]{false,true})for(int rgb : new int[]{0x123456,0xff3528,0x77606a}) {
+            mesh.cull=cull;
+            data.clear();
+            mesh.draw(stack.last(),out,123,456,153,3,4,5,2,4,6,.15F,.29F,-.35F,rgb);
+            assertFalse(data.isEmpty());
+            int start=used.getInt(writer);
+            try {
+                active.set(null,writer);
+                mesh.draw(stack.last(),out,123,456,153,3,4,5,2,4,6,.15F,.29F,-.35F,rgb);
+            } finally {
+                active.set(null,null);
+            }
+            assertEquals(start+data.size(),used.getInt(writer));
+            int i=start*9;
+            for(var v:data) {
+                for(int axis=0;axis<3;axis++)assertEquals(Float.floatToRawIntBits((float)v[axis]),raw[i++]);
+                assertEquals(CrowdStream.rgba((float)v[3],(float)v[4],(float)v[5],(float)v[6]),raw[i++]);
+                int end=v.length;
+                assertEquals(Float.floatToRawIntBits((float)v[end-7]),raw[i++]);
+                assertEquals(Float.floatToRawIntBits((float)v[end-6]),raw[i++]);
+                assertEquals((int)v[end-5],raw[i++]);assertEquals((int)v[end-4],raw[i++]);
+                assertEquals(CrowdStream.packNormal((float)v[end-3],(float)v[end-2],(float)v[end-1]),raw[i++]);
+            }
+        }
+    }
+
     @Test void keepsWindingPositionsNormalsAndColorsUnderMirroring(){
         var stack=new PoseStack();
         stack.translate(.6F,-.8F,1F);

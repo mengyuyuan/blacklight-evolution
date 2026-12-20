@@ -40,7 +40,16 @@ public final class EncounterGameTest {
         for(var item:items){h.assertTrue(item instanceof net.minecraft.world.item.SpawnEggItem,"only spawn eggs");h.assertTrue(names.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).getPath()),"no duplicate egg");}
         for(String id:new String[]{"common_infected","infected_host","blacklight_stalker","blacklight_spitter","blacklight_brute","blacklight_hive","blacklight_hunter","supreme_hunter","blacklight_hydra","blackwatch_soldier","military_soldier","recon_uav"})h.assertTrue(names.contains(id+"_spawn_egg"),"missing old/new creature "+id);
         for(var kind:EncounterKind.values())h.assertTrue(names.contains(kind.id+"_spawn_egg")==kind.enabled(),"active roster mismatch "+kind);
-        h.assertTrue(items.size()==25,"all 25 active Blacklight creature eggs: "+items.size());
+        var registered=new HashSet<String>();
+        var registry=net.minecraft.core.registries.BuiltInRegistries.ITEM;
+        for(var item:registry){
+            var key=registry.getKey(item);
+            if(key.getNamespace().equals("blacklight")&&item instanceof net.minecraft.world.item.SpawnEggItem)
+                registered.add(key.getPath());
+        }
+        h.assertTrue(registered.remove("brawler_spawn_egg"),"old worlds retain the legacy brawler item");
+        h.assertTrue(!names.contains("brawler_spawn_egg"),"the compatibility alias is hidden from the creative tab");
+        h.assertTrue(names.equals(registered),"every active registered egg is visible once: "+names+" vs "+registered);
         com.codex.blacklight.BlacklightNeoMod.LOGGER.info("ENCOUNTER_EGG_TAB count={} ids={}",items.size(),names);h.succeed();
     }
     @GameTest(template="blackwatch_arena",batch="e_charge_contact",timeoutTicks=100)public static void chargeWaitsForBodyContact(GameTestHelper h){
@@ -163,7 +172,24 @@ public final class EncounterGameTest {
     }
     @GameTest(template="blackwatch_arena",batch="e_flyer",timeoutTicks=140)public static void flyerSourceDive(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.FLYER);var v=target(h,9);m.setPos(m.position().add(0,4,0));h.runAfterDelay(25,()->h.assertTrue(m.begin(EncounterMove.DIVE,v),"source dive starts"));h.runAfterDelay(38,()->h.assertTrue(v.getHealth()==2000,"windup cannot hit"));h.runAfterDelay(115,()->{h.assertTrue(v.getHealth()<2000&&m.flight().hits()==1,"one body contact replaces unverified spit");done(h,m,v);});}
     @GameTest(template="blackwatch_arena",batch="e_super",timeoutTicks=110)public static void superSoldierFaction(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.SUPER_SOLDIER);var innocent=target(h,2);var enemy=hunter(h);enemy.setNoAi(true);enemy.setPos(m.position().add(0,0,3));h.assertTrue(!m.enemy(innocent)&&m.enemy(enemy),"military only targets infected or aggressors");h.runAfterDelay(25,()->h.assertTrue(m.begin(EncounterMove.HAMMER,enemy),"military hammer"));h.runAfterDelay(75,()->{h.assertTrue(enemy.getHealth()<enemy.getMaxHealth(),"infected enemy hit");done(h,m,innocent,enemy);});}
-    @GameTest(template="blackwatch_arena",batch="e_phases",timeoutTicks=50)public static void phasesPersist(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.GOLIATH);m.setHealth(m.getMaxHealth()*.6F);h.runAfterDelay(2,()->{h.assertTrue(m.phase()==1,"second phase");m.setHealth(m.getMaxHealth()*.25F);});h.runAfterDelay(4,()->{h.assertTrue(m.phase()==2,"third phase");var tag=new net.minecraft.nbt.CompoundTag();m.saveWithoutId(tag);var copy=EncounterEntities.CREATURES.get(EncounterKind.GOLIATH).get().create(h.getLevel());copy.load(tag);h.assertTrue(copy.phase()==2&&copy.move()==EncounterMove.NONE,"phase persists, pending hit does not");done(h,m,copy);});}
+    @GameTest(template="blackwatch_arena",batch="e_phases",timeoutTicks=50)
+    public static void phasesPersist(GameTestHelper h){
+        arena(h);
+        var m=actor(h,EncounterKind.GOLIATH);
+        m.setHealth(m.getMaxHealth()*.25F);
+        h.runAfterDelay(4,()->{
+            var tag=new net.minecraft.nbt.CompoundTag();
+            m.saveWithoutId(tag);
+            h.assertTrue(m.phase()==0&&!m.broken(0)&&!m.broken(1),"low health alone cannot skip organ stages");
+            // A stale health-era phase cannot manufacture missing organs on load.
+            tag.putInt("EncounterPhase",2);
+            var copy=EncounterEntities.CREATURES.get(EncounterKind.GOLIATH).get().create(h.getLevel());
+            copy.load(tag);
+            h.assertTrue(copy.phase()==0&&!copy.broken(0)&&!copy.broken(1)&&copy.move()==EncounterMove.NONE,
+                    "intact leg and arm determine the restored phase");
+            done(h,m,copy);
+        });
+    }
     @GameTest(template="blackwatch_arena",batch="e_parts",timeoutTicks=80)public static void greeneWeakpoints(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.ELIZABETH_GREENE);var v=target(h,9);h.assertTrue(m.hurtRegions(0).stream().filter(r->r.bone().startsWith("weak_")).count()==3,"three independent tendrils plus posed body regions");for(int i=0;i<3;i++){final int slot=i;h.runAfterDelay(5+i*12,()->h.assertTrue(m.getParts()[slot].hurt(m.damageSources().mobAttack(v),m.greeneSegmentMaximum()+1),"accepted current-wave armor strike "+slot));}h.runAfterDelay(32,()->{h.assertTrue(m.greeneStage()==GreeneBattleCycle.COLLAPSING&&greeneMask(m)==7&&!m.greeneBattle().coreDamageable(),"breaking all tendrils starts collapse before core damage is enabled");h.assertTrue(!m.getParts()[0].isPickable(),"broken part cannot be farmed");done(h,m,v);});}
     @GameTest(template="blackwatch_arena",batch="e_wall",timeoutTicks=110)public static void wallStopsDamage(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.JUGGERNAUT);var v=target(h,3);h.runAfterDelay(25,()->{h.assertTrue(m.begin(EncounterMove.HAMMER,v),"start blade");for(int x=5;x<16;x++)for(int y=2;y<10;y++)h.setBlock(x,y,6,Blocks.STONE);});h.runAfterDelay(80,()->{h.assertTrue(v.getHealth()==2000,"no damage through wall");done(h,m,v);});}
     @GameTest(template="blackwatch_arena",batch="e_cancel",timeoutTicks=110)public static void interruptCancelsDamage(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.JUGGERNAUT);var v=target(h,3);h.runAfterDelay(25,()->h.assertTrue(m.begin(EncounterMove.HAMMER,v),"start hammer"));h.runAfterDelay(32,()->m.setNoAi(true));h.runAfterDelay(80,()->{h.assertTrue(m.move()==EncounterMove.NONE&&v.getHealth()==2000,"NoAI cancels pending contact");done(h,m,v);});}

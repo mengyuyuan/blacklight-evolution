@@ -68,7 +68,7 @@ public final class GunplayVisuals {
         if(ACTIVE.isEmpty())return;
         var pose=e.getPoseStack();var camera=e.getCamera().getPosition();var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(type);
         pose.pushPose();
-        try{
+        try(var effects=ShaderQuads.beginSpray(out)){
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=new Vec3(p.x(),p.y(),p.z()),end=new Vec3(p.endX(),p.endY(),p.endZ());
                 if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(camera,start,end,112):start.distanceToSqr(camera)>96*96)continue;

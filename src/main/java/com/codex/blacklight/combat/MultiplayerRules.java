@@ -105,12 +105,29 @@ public final class MultiplayerRules {
         REGRAB_IMMUNE_UNTIL.clear();
     }
 
-    /** Computes stolen EP reward for a PvP consume settlement (pure logic, unit-tested). */
+    /** Gross reward, net debit and explicit system contribution are distinct. */
+    public record EpTransfer(int credit, int debit) {
+        public int subsidy() { return credit - debit; }
+    }
+
+    public static EpTransfer planTransfer(int reward, int balance, int victimEp, boolean victimPays) {
+        int room = Integer.MAX_VALUE - Math.max(0, balance);
+        int credit = Math.min(Math.max(0, reward), room);
+        return new EpTransfer(credit, victimPays ? Math.min(credit, Math.max(0, victimEp)) : 0);
+    }
+
+    public static int computeStolenEp(int victimEp, boolean onCooldown, double fraction,
+                                      int minEp, int maxEp, boolean allowDuringCooldown) {
+        if (onCooldown && !allowDuringCooldown) return 0;
+        return computeStolenEp(victimEp, onCooldown, fraction, minEp, maxEp);
+    }
+
+    /** Proportional legacy payout when enabled. Never apply the minimum during cooldown. */
     public static int computeStolenEp(int victimEp, boolean onSameTargetCooldown,
                                       double stealFraction, int minEp, int maxEp) {
         int safeVictimEp = Math.max(0, victimEp);
-        int safeMin = Math.max(0, minEp);
-        int safeMax = Math.max(safeMin, maxEp);
+        int safeMax = Math.max(0, maxEp);
+        int safeMin = Math.min(safeMax, Math.max(0, minEp));
         double clampedFraction = Math.max(0.0D, Math.min(1.0D, stealFraction));
         int scaled = (int) Math.round(safeVictimEp * clampedFraction);
         if (onSameTargetCooldown) {

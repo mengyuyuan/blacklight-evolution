@@ -27,10 +27,7 @@ public record VehicleSeatPayload(UUID vehicle) implements CustomPacketPayload {
         if (!(sender.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle actual)
                 || actual.isRemoved() || actual.level()!=sender.level() || !vehicle.equals(actual.getUUID())
                 || !actual.getPassengers().contains(sender)) return false;
-        long now=sender.level().getGameTime();
-        Long previous=LAST_SWITCH.get(sender);
-        if (previous!=null && now>=previous && now-previous<4) return false;
-        LAST_SWITCH.put(sender,now);
+        // The vehicle owns the shared throttle and one queued press for all input paths.
         return actual.requestNextSeat(sender);
     }
     @Override public Type<? extends CustomPacketPayload> type(){return TYPE;}

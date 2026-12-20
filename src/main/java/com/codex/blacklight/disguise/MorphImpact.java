@@ -1,6 +1,10 @@
 package com.codex.blacklight.disguise;
 
+import com.codex.blacklight.combat.AnimatedHurtBody;
+import com.codex.blacklight.combat.CombatTargeting;
 import com.codex.blacklight.combat.CreatureAttack;
+import com.codex.blacklight.combat.DevastatorCollision;
+import com.codex.blacklight.combat.HydraHurtContact;
 import com.codex.blacklight.combat.EvolvedVariantPose;
 import com.codex.blacklight.combat.HunterContactPose;
 import com.codex.blacklight.combat.TerrainImpactEffects;
@@ -41,6 +45,9 @@ final class MorphImpact {
 
         boolean ownsContact(UUID target) { return contacted.add(target); }
         boolean at(int tick) { return age == tick; }
+        boolean lunging() {
+            return move == Move.LEAP && age > 8 && age < move.attack.windows()[0].from() * 20;
+        }
         boolean wrist() {
             return move != Move.SURGE && move.attack.windows()[0].overlaps(age - 1, age);
         }
@@ -117,6 +124,7 @@ final class MorphImpact {
             player.hurtMarked = true;
             player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, .9F, 1.1F);
         }
+        if (t.lunging()) pounce(player, t);
         if (t.wrist()) wrist(player, body, t);
         if (t.ground()) {
             var hit = HunterContactPose.slamGround(player, t.age - 1, t.age, previous, player.position(), body.yBodyRot);
@@ -129,6 +137,57 @@ final class MorphImpact {
         }
         previous = player.position();
         if (t.finished()) stop(body);
+    }
+
+    // Before the animated wrist swings forward, the hunter can already have crossed
+    // a nearby victim. Sweep its leading edge along the observed movement only.
+    record Pounce(Vec3 origin, Vec3 forward, Vec3 from, Vec3 to) {
+        static final double RADIUS = .525; // half the hunter's 1.05 block width
+
+        static Pounce between(Vec3 old, Vec3 now, Vec3 look) {
+            Vec3 travel = now.subtract(old);
+            Vec3 heading = new Vec3(look.x, 0, look.z).normalize();
+            if (travel.dot(heading) < .04 || travel.lengthSqr() > 6.25) return null;
+            Vec3 offset = heading.scale(RADIUS).add(0, .70, 0);
+            return new Pounce(old, heading, old.add(offset), now.add(offset));
+        }
+
+        boolean ahead(Vec3 point) {
+            return point.subtract(origin).dot(forward) >= 0;
+        }
+
+        Vec3 contact(AABB bounds) {
+            var expanded = bounds.inflate(RADIUS);
+            var entry = expanded.contains(from) ? from : expanded.clip(from, to).orElse(null);
+            if (entry == null) return null;
+            var hit = MorphContact.closest(bounds, entry);
+            return ahead(hit) ? hit : null;
+        }
+    }
+
+    private void pounce(ServerPlayer player, Timeline t) {
+        var sweep = Pounce.between(previous, player.position(), look);
+        if (sweep == null) return;
+        var level = player.serverLevel();
+        var eye = player.getEyePosition();
+        var region = new AABB(sweep.from(), sweep.to()).inflate(Pounce.RADIUS);
+        for (var victim : CombatTargeting.candidates(player, region, e -> !t.contacted.contains(e.getUUID())
+                && MorphSkillExecutor.isValidSkillTarget(player, e) && CombatTargeting.damageable(player, e))) {
+            if (clock != t || !player.isAlive()) return;
+            var body = AnimatedHurtBody.of(victim);
+            if (body != null) {
+                var skin = DevastatorCollision.skinContact(body, sweep.from(), sweep.to(), Pounce.RADIUS,
+                        point -> sweep.ahead(point) && MorphContact.clear(level, player, eye, point));
+                if (skin != null) strike(player, t, victim, previous, skin);
+                continue;
+            }
+            for (var box : CombatTargeting.hitboxes(victim)) {
+                Vec3 hit = sweep.contact(box);
+                if (hit == null || !MorphContact.clear(level, player, eye, hit)) continue;
+                strike(player, t, victim, previous);
+                break;
+            }
+        }
     }
 
     // The first frames of the pounce arc draw the wrist behind the shoulder.
@@ -170,8 +229,14 @@ final class MorphImpact {
     }
 
     private void strike(ServerPlayer player, Timeline t, LivingEntity victim, Vec3 center) {
-        // Reserve before hurt(): callbacks, repeated substeps and the ground pulse share this victim set.
-        if (!t.ownsContact(victim.getUUID()) || !victim.hurt(player.damageSources().playerAttack(player), power)) return;
+        strike(player, t, victim, center, null);
+    }
+
+    private void strike(ServerPlayer player, Timeline t, LivingEntity victim, Vec3 center, HydraHurtContact.Contact skin) {
+        // Reserve before hurt(): the lunge, wrist, callbacks and ground pulse share the same set.
+        if (!t.ownsContact(victim.getUUID())) return;
+        var source = player.damageSources().playerAttack(player);
+        if (!(skin == null ? victim.hurt(source, power) : ((AnimatedHurtBody) victim).hurtAt(source, power, skin))) return;
         if (t.move == Move.LEAP) victim.push(look.x * 1.2 * speed, .45, look.z * 1.2 * speed);
         else {
             Vec3 away = victim.position().subtract(center).normalize();

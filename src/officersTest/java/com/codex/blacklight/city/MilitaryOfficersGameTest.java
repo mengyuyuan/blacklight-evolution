@@ -64,7 +64,7 @@ public final class MilitaryOfficersGameTest {
             h.assertTrue(s.magazineAmmo()==(officer?24:30)&&s.reserveAmmo()==(officer?72:90),"role starts with finite, one-time loadout");
             h.assertTrue(s.profile().equals(MilitaryCombatProfile.of(s.faction(),false)),"rank/command title grants no hidden combat-stat boost");
             var id=BuiltInRegistries.ENTITY_TYPE.getKey(types[i]);var egg=BuiltInRegistries.ITEM.get(new ResourceLocation("blacklight",id.getPath()+"_spawn_egg"));
-            h.assertTrue(egg instanceof SpawnEggItem&&SpawnEggItem.byId(types[i])==egg,"real registered spawn egg resolves the new entity type");
+            h.assertTrue(egg instanceof SpawnEggItem&&((SpawnEggItem)egg).getType(null)==types[i],"real registered spawn egg resolves the new entity type");
             FirearmItem.store(s.getMainHandItem(),new AmmoState(3,0,123));s.setEquipped(false);
             var saved=s.saveWithoutId(new CompoundTag());var restored=(MilitarySoldier)types[i].create(h.getLevel());restored.load(saved);restored.initializeWeapon();
             h.assertTrue(restored.commandRole()==role&&restored.rank()==role.defaultRank()&&!restored.equipped()&&restored.magazineAmmo()==3&&restored.reserveAmmo()==(officer?72:90),"role, uniform, same gun and ammunition survive NBT");

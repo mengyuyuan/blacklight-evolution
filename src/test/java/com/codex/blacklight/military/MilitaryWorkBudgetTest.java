@@ -60,6 +60,29 @@ class MilitaryWorkBudgetTest {
         assertTrue(budget.drain(kind,80).isEmpty());
         assertEquals(java.util.List.of(id(8),id(9),id(10)),budget.drain(kind,81));
     }
+    @Test void immediateRemovalAndReentryCannotResetAnIssuedPermit() {
+        for (var kind : MilitaryWorkBudget.Kind.values()) {
+            var budget=new MilitaryWorkBudget();
+            budget.enqueue(kind,id(1),100);
+            assertEquals(java.util.List.of(id(1)),budget.drain(kind,100));
+            budget.remove(id(1));
+            budget.enqueue(kind,id(1),101);
+            assertTrue(budget.drain(kind,100+kind.interval-1).isEmpty());
+            assertEquals(java.util.List.of(id(1)),budget.drain(kind,100+kind.interval));
+        }
+    }
+
+    @Test void periodicSweepKeepsNearbyGrantsAndWakesIdleQueues() {
+        var budget=new MilitaryWorkBudget();
+        var kind=MilitaryWorkBudget.Kind.NAVIGATION;
+        budget.enqueue(kind,id(1),0);budget.drain(kind,0);
+        budget.enqueue(kind,id(2),31);budget.drain(kind,31);
+        budget.enqueue(kind,id(1),32);budget.enqueue(kind,id(2),32);
+        assertEquals(java.util.List.of(id(1)),budget.drain(kind,32));
+        assertTrue(budget.drain(kind,40).isEmpty());
+        assertEquals(java.util.List.of(id(2)),budget.drain(kind,41));
+    }
+
     @Test void cancellationRemovesPendingWorkAndClockRollbackDoesNotFreezeIt() {
         var budget = new MilitaryWorkBudget(); var kind = MilitaryWorkBudget.Kind.NAVIGATION;
         budget.enqueue(kind, id(1), 100); budget.enqueue(kind, id(2), 100); budget.remove(id(1));

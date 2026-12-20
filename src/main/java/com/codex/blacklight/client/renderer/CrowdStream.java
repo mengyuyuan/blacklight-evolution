@@ -20,6 +20,9 @@ final class CrowdStream extends BufferBuilder implements PackedFaces {
                                  int overlay,int light,float nx,float ny,float nz){
         packed(x,y,z,rgba(r,g,b,a),u,v,overlay,light,packNormal(nx,ny,nz));
     }
+    static int abgr(int argb){
+        return (argb & 0xff00ff00) | ((argb & 255)<<16) | ((argb>>>16)&255);
+    }
     static int rgba(float r,float g,float b,float a){
         return ((int)(r*255)&255)|(((int)(g*255)&255)<<8)|(((int)(b*255)&255)<<16)|((int)(a*255)<<24);
     }

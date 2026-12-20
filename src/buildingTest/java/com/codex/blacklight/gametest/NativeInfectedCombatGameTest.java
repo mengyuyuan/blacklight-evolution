@@ -32,7 +32,21 @@ public final class NativeInfectedCombatGameTest {
         // Keep both ends of the 12-block projectile lane inside the runner's already
         // entity-ticking origin column. A loaded neighbour may not tick entities yet.
         for(int x=-8;x<=13;x++)for(int z=-6;z<=19;z++)for(int y=0;y<=11;y++)fixture(h,at.offset(x,y-1,z),y==0?Blocks.STONE.defaultBlockState():Blocks.AIR.defaultBlockState());
-        var host=ModEntities.INFECTED_HOST.get().create(h.getLevel());var original=source.create(h.getLevel());host.inherit(original);host.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(at));loaded(h,host.blockPosition());host.setPersistenceRequired();h.getLevel().addFreshEntity(host);cleanup.add(host);return host;
+        var host=ModEntities.INFECTED_HOST.get().create(h.getLevel());var original=source.create(h.getLevel());
+        if(source==EntityType.WITHER||source==EntityType.WARDEN||source==EntityType.ENDER_DRAGON){
+            // Test the ancestral weapon here. BranchGameTest covers alternate
+            // lineages which trade skulls or wall penetration for other attacks.
+            String species=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(source).toString();
+            long high=host.getId();
+            for(int trial=1;trial<=128;trial++){
+                var uuid=new java.util.UUID(high,trial*0x9e3779b97f4a7c15L);
+                if(com.codex.blacklight.infection.TissueVariation.select(species,uuid)==0){host.setUUID(uuid);break;}
+            }
+        }
+        host.inherit(original);
+        if(source==EntityType.WITHER||source==EntityType.WARDEN||source==EntityType.ENDER_DRAGON)
+            h.assertTrue(com.codex.blacklight.infection.InfectionBranch.index(host)==0,"the native-weapon fixture selects the ancestral branch");
+        host.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(at));loaded(h,host.blockPosition());host.setPersistenceRequired();h.getLevel().addFreshEntity(host);cleanup.add(host);return host;
     }
     // Deliberate combat dummies must survive distant test players and vanilla despawn checks.
     private static Mob enemy(GameTestHelper h,BlacklightInfectedHost body,Vec3 offset){

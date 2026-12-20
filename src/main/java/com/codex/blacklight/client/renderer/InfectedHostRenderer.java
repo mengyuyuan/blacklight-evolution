@@ -79,6 +79,10 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
             return;
         }
         var proxy=entity.appearance();if(proxy==null)return;
+        // setOnGround also probes support shapes. A host is often drawn repeatedly
+        // in one tick (including shadows). Refresh on movement or a new tick.
+        boolean updateGround=proxy.tickCount!=entity.tickCount||proxy.onGround()!=entity.onGround()
+                ||!proxy.position().equals(entity.position());
         proxy.setId(entity.getId());proxy.copyPosition(entity);
         proxy.xo=entity.xo;proxy.yo=entity.yo;proxy.zo=entity.zo;
         proxy.xOld=entity.xOld;proxy.yOld=entity.yOld;proxy.zOld=entity.zOld;
@@ -86,7 +90,8 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
         proxy.yHeadRot=entity.yHeadRot;proxy.yHeadRotO=entity.yHeadRotO;
         proxy.xRotO=entity.xRotO;proxy.yRotO=entity.yRotO;
         proxy.tickCount=entity.tickCount;proxy.hurtTime=entity.hurtTime;proxy.deathTime=entity.deathTime;
-        proxy.setOnGround(entity.onGround());proxy.setDeltaMovement(entity.getDeltaMovement());
+        if(updateGround)proxy.setOnGround(entity.onGround());
+        proxy.setDeltaMovement(entity.getDeltaMovement());
         proxy.attackAnim=entity.attackAnim;proxy.oAttackAnim=entity.oAttackAnim;
         proxy.swinging=entity.swinging;proxy.setInvisible(entity.isInvisible());
         // Do not advance animation per render frame: interpolation is sampled from the host.

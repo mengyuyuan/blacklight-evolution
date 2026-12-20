@@ -152,7 +152,11 @@ public final class MilitaryOrganizationGameTest {
         arena(h);var troops=troops(h,2,true);
         h.runAtTickTime(80,()->{
             var unit=troops.get(0).unitId();var before=org(h).unit(unit).orElseThrow();
-            MilitaryOrganizationSystem.unload(new net.minecraftforge.event.level.LevelEvent.Unload(h.getLevel()));
+            // Production LevelEvent.Unload clears both the work grants and the plans
+            // measured against them. Keep the old metrics paired with the old budget.
+            var unload=new net.minecraftforge.event.level.LevelEvent.Unload(h.getLevel());
+            com.codex.blacklight.military.MilitaryFormationSystem.unload(unload);
+            MilitaryOrganizationSystem.unload(unload);
             h.assertTrue(org(h).unit(unit).orElseThrow().members().equals(before.members()),"runtime unloading preserves SavedData roster");
             var other=h.getLevel().getServer().getLevel(Level.NETHER);h.assertTrue(other!=null,"real Nether is loaded");
             var otherOrg=MilitaryOrganizationSystem.organization(other);

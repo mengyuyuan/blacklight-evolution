@@ -38,6 +38,8 @@ public final class LevelEntityCensus {
         }
 
         private void add(Mob mob) {
+            // A player's body/aim helper is not an ambient spawn or a second garrison member.
+            if (com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(mob)) return;
             if (mob instanceof BlacklightHive hive) {
                 hives.add(hive);
                 return;
@@ -78,7 +80,9 @@ public final class LevelEntityCensus {
         if (!(mob.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || mob.isRemoved() || !mob.isAlive() || level.getEntity(mob.getUUID()) != mob) return;
         Snapshot cached = CACHE.get(level);
-        if (cached == null || mob instanceof BlacklightHive || !BlacklightInfectionSystem.isInfected(mob)) return;
+        if (cached == null || mob instanceof BlacklightHive
+                || com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(mob)
+                || !BlacklightInfectionSystem.isInfected(mob)) return;
         long elapsed = level.getGameTime() - cached.gameTime;
         if (elapsed >= 0 && elapsed < TTL_TICKS && !cached.infected.contains(mob)) {
             cached.infected.add(mob);

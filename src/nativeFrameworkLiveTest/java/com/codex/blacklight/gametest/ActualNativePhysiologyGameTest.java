@@ -58,8 +58,16 @@ public final class ActualNativePhysiologyGameTest {
     public static void actualSporeRangedBodyAccumulatesGasExchangeAndPaysForOwnOrganRecovery(GameTestHelper h){
         var f=new Fixture(h,"spore:spitter",TissueCore.HEART);
         h.runAfterDelay(240,()->{try{
-            int oxygen=NativeTissueVitals.saved(f.actor).getInt("Oxygen"),food=NativeTissue.nutrition(f.actor);int result=TissueActions.recover(f.actor,100);
-            h.assertTrue(oxygen>=18&&result<100&&NativeTissue.nutrition(f.actor)==food-1,"actual foreign ranged body uses shared oxygen/food for organ recovery; oxygen="+oxygen+" recovery="+result);
+            var vitals=NativeTissueVitals.saved(f.actor);
+            int oxygen=vitals.getInt("Oxygen"),food=NativeTissue.nutrition(f.actor);
+            // A heavy lineage can have a baseline recovery longer than 100 ticks.
+            // Compare this same body's cooldown before and after paying circulation.
+            var stats=EvolutionLedger.stats(f.actor);
+            int baseline=stats.recover(100),result=TissueActions.recover(f.actor,100);
+            int left=NativeTissueVitals.saved(f.actor).getInt("Oxygen");
+            h.assertTrue(oxygen>=18&&left==oxygen-18&&result>0&&result<baseline&&NativeTissue.nutrition(f.actor)==food-1,
+                    "circulation accelerates this body's own recovery once: oxygen="+oxygen+"->"+left
+                            +" food="+food+"->"+NativeTissue.nutrition(f.actor)+" ticks="+baseline+"->"+result);
             f.retained();var originalClass=f.actor.getClass();
             var state=NativeTissueVitals.saved(f.actor);var nbt=new CompoundTag();f.actor.saveWithoutId(nbt);f.actor.load(nbt);
             h.assertTrue(NativeTissueVitals.saved(f.actor).equals(state),"foreign body reload retains paid circulation state without copying foreign capabilities");

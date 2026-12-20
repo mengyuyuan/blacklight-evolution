@@ -7,6 +7,7 @@ import com.codex.blacklight.config.MultiplayerConfig;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.state.BlacklightState;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.resources.ResourceLocation;
@@ -28,19 +29,49 @@ public final class PlayerAssimilationSurgeSystem {
     private static final ResourceLocation SURGE_SPEED_ID = new ResourceLocation("blacklight", "pvp_surge_speed");
     private static final ResourceLocation SURGE_HEALTH_ID = new ResourceLocation("blacklight", "pvp_surge_health");
     private static final ResourceLocation SURGE_ARMOR_ID = new ResourceLocation("blacklight", "pvp_surge_armor");
-    private static final Map<String, Long> PAIR_REWARD_COOLDOWN_UNTIL = new ConcurrentHashMap<>();
+    private record Pair(UUID consumer, UUID victim) {}
+    private static final Map<Pair, Long> PAIR_REWARD_COOLDOWN_UNTIL = new ConcurrentHashMap<>();
+    private static long nextPrune;
 
-    public record PendingConsume(int stolenEp, int victimLostEp, boolean onCooldown) {}
+    /** The victim must be debited before death/clone hooks. A reservation can finish only once. */
+    public static final class PendingConsume {
+        private final Pair pair;
+        private final int stolenEp, victimLostEp;
+        private final boolean onCooldown;
+        private boolean finished;
+
+        private PendingConsume(Pair pair, int credit, int debit, boolean cooling) {
+            this.pair = pair;
+            stolenEp = credit;
+            victimLostEp = debit;
+            onCooldown = cooling;
+        }
+        public int stolenEp() { return stolenEp; }
+        public int victimLostEp() { return victimLostEp; }
+        public boolean onCooldown() { return onCooldown; }
+
+        private boolean claim(Pair expected) {
+            if (finished || !pair.equals(expected)) return false;
+            finished = true;
+            return true;
+        }
+    }
     public record PvpConsumeOutcome(int stolenEp, int victimLostEp, int biomass, float healing,
-                                    int tier, int durationTicks, boolean sameTargetCooldown) {}
+                                    int tier, int durationTicks, boolean sameTargetCooldown) {
+        public int grantedEp() { return stolenEp - victimLostEp; }
+    }
 
     private PlayerAssimilationSurgeSystem() {}
 
     public static PendingConsume preDeductVictimEp(ServerPlayer consumer, ServerPlayer victim) {
         long now = consumer.level().getGameTime();
-        String pairKey = consumer.getUUID() + "|" + victim.getUUID();
+        Pair pairKey = new Pair(consumer.getUUID(), victim.getUUID());
+        if (now >= nextPrune) {
+            PAIR_REWARD_COOLDOWN_UNTIL.values().removeIf(until -> until <= now);
+            nextPrune = now + 1200;
+        }
         Long until = PAIR_REWARD_COOLDOWN_UNTIL.get(pairKey);
-        boolean onCooldown = until != null && now < until;
+        boolean onCooldown = MultiplayerConfig.pvpConsumeSameTargetCooldownTicks() > 0 && until != null && now < until;
 
         BlacklightState victimState = ModAttachments.getData(victim, ModAttachments.PLAYER_STATE);
         int victimEp = victimState.getEvolutionPoints();
@@ -49,16 +80,24 @@ public final class PlayerAssimilationSurgeSystem {
                 onCooldown,
                 MultiplayerConfig.pvpConsumeEpStealFraction(),
                 MultiplayerConfig.pvpConsumeEpMin(),
-                MultiplayerConfig.pvpConsumeEpMax());
+                MultiplayerConfig.pvpConsumeEpMax(),
+                MultiplayerConfig.pvpConsumeEpDuringCooldown());
+        var plan = MultiplayerRules.planTransfer(gainedEp, ModAttachments.getData(consumer, ModAttachments.PLAYER_STATE).getEvolutionPoints(),
+                victimEp, MultiplayerConfig.pvpConsumeVictimLosesEp());
         int victimLost = 0;
-        if (MultiplayerConfig.pvpConsumeVictimLosesEp() && victimEp > 0 && gainedEp > 0) {
-            victimLost = victimState.spendEvolutionPoints(Math.min(victimEp, gainedEp));
+        if (plan.debit() > 0) {
+            victimLost = victimState.spendEvolutionPoints(plan.debit());
             if (victimLost > 0) {
                 ModAttachments.setData(victim, ModAttachments.PLAYER_STATE, victimState);
                 ModAttachments.syncData(victim, ModAttachments.PLAYER_STATE);
             }
         }
-        return new PendingConsume(gainedEp, victimLost, onCooldown);
+        return new PendingConsume(pairKey, plan.credit(), victimLost, onCooldown);
+    }
+
+    public static void cancelPlayerConsume(ServerPlayer consumer, ServerPlayer victim, PendingConsume pending) {
+        if (pending != null && pending.claim(new Pair(consumer.getUUID(), victim.getUUID())))
+            refundVictimEp(victim, pending.victimLostEp());
     }
 
     public static void refundVictimEp(ServerPlayer victim, int amount) {
@@ -75,13 +114,19 @@ public final class PlayerAssimilationSurgeSystem {
 
     public static PvpConsumeOutcome settlePlayerConsume(ServerPlayer consumer, ServerPlayer victim, PendingConsume pending) {
         long now = consumer.level().getGameTime();
-        String pairKey = consumer.getUUID() + "|" + victim.getUUID();
+        Pair pairKey = new Pair(consumer.getUUID(), victim.getUUID());
         if (pending == null) {
             pending = preDeductVictimEp(consumer, victim);
         }
+        if (!pending.claim(pairKey)) return new PvpConsumeOutcome(0, 0, 0, 0, 0, 0, pending.onCooldown());
         boolean onCooldown = pending.onCooldown();
-        int gainedEp = pending.stolenEp();
-        int victimLost = pending.victimLostEp();
+        BlacklightState consumerState = ModAttachments.getData(consumer, ModAttachments.PLAYER_STATE);
+        // Death callbacks may have added EP to the consumer after the reservation.
+        var plan = MultiplayerRules.planTransfer(pending.stolenEp(), consumerState.getEvolutionPoints(),
+                pending.victimLostEp(), true);
+        int gainedEp = plan.credit();
+        int victimLost = plan.debit();
+        refundVictimEp(victim, pending.victimLostEp() - victimLost);
         int cooldownTicks = MultiplayerConfig.pvpConsumeSameTargetCooldownTicks();
         if (!onCooldown && cooldownTicks > 0) {
             PAIR_REWARD_COOLDOWN_UNTIL.put(pairKey, now + cooldownTicks);
@@ -96,8 +141,11 @@ public final class PlayerAssimilationSurgeSystem {
         int biomass = onCooldown ? 0 : (60 + 20 * tier);
         float healUnits = onCooldown ? 0.0F : (4.0F + 2.0F * tier);
 
-        BlacklightState consumerState = ModAttachments.getData(consumer, ModAttachments.PLAYER_STATE);
-        if (biomass > 0) consumerState.addBiomass(biomass);
+        if (biomass > 0) {
+            int before = consumerState.getBiomass();
+            consumerState.addBiomass(biomass);
+            biomass = consumerState.getBiomass() - before;
+        }
         if (gainedEp > 0) consumerState.addEvolutionPoints(gainedEp);
         ModAttachments.setData(consumer, ModAttachments.PLAYER_STATE, consumerState);
         ModAttachments.syncData(consumer, ModAttachments.PLAYER_STATE);
@@ -194,6 +242,7 @@ public final class PlayerAssimilationSurgeSystem {
     @SubscribeEvent
     public static void onStopping(ServerStoppingEvent event) {
         PAIR_REWARD_COOLDOWN_UNTIL.clear();
+        nextPrune = 0;
         MultiplayerRules.clearRuntimeState();
     }
 }

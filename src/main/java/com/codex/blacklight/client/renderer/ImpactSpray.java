@@ -5,6 +5,8 @@ import com.codex.blacklight.combat.FleshStrike;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import org.joml.Vector3f;
 
 /** Authored translucent geometry inspired by P1's directional blood and spark sprites.
  * Source emission windows are seconds; speed, droplet life and dimensions below are
@@ -187,12 +189,15 @@ public final class ImpactSpray {
         int alpha = (int) Math.min(255, opacity);
         int innerAlpha = (int) (alpha * (cloud ? .55 : .98));
         double core = cloud ? .42 : .82;
-        int sectors = 8;
-        for (int i = 0; i < sectors; i++) {
-            double a = i * Math.PI * 2 / sectors, b = (i + 1) * Math.PI * 2 / sectors;
-            var ra = rim(across, side, a, length, width, seed, i, cloud);
-            var rb = rim(across, side, b, length, width, seed, (i + 1) % sectors, cloud);
-            var ia = center.add(ra.scale(core));
+        if (ShaderQuads.sink(out) instanceof ShaderQuads page) {
+            page.sprayRing.emit(page, pose.last(), center, facing, across, side, length, width, rgb,
+                    alpha, innerAlpha, core, light, seed, cloud);
+            return;
+        }
+        var ra = rim(across, side, 0, length, width, seed, cloud);
+        var ia = center.add(ra.scale(core));
+        for (int i = 1; i <= SECTORS; i++) {
+            var rb = rim(across, side, i, length, width, seed, cloud);
             var ib = center.add(rb.scale(core));
             vertex(pose, out, center, facing, rgb, alpha, light);
             vertex(pose, out, ia, facing, rgb, innerAlpha, light);
@@ -202,6 +207,8 @@ public final class ImpactSpray {
             vertex(pose, out, center.add(ra), facing, rgb, 0, light);
             vertex(pose, out, center.add(rb), facing, rgb, 0, light);
             vertex(pose, out, ib, facing, rgb, innerAlpha, light);
+            ra = rb;
+            ia = ib;
         }
     }
 
@@ -228,9 +235,64 @@ public final class ImpactSpray {
         }
     }
 
-    private static Vec3 rim(Vec3 along, Vec3 side, double angle, double length, double width,
-                            long seed, int index, boolean cloud) {
-        double x = Math.cos(angle), y = Math.sin(angle);
+    private static final int SECTORS = 8;
+    private static final double[] COS = new double[SECTORS+1], SIN = new double[SECTORS+1];
+    static {
+        for (int i = 0; i <= SECTORS; i++) {
+            double angle = i * Math.PI * 2 / SECTORS;
+            COS[i] = Math.cos(angle);
+            SIN[i] = Math.sin(angle);
+        }
+    }
+
+    // The two quads in a sector share five points, and the next sector
+    // starts at the previous edge. Keep the exact vertex order for Iris sorting.
+    static final class PackedRing {
+        private final Vector3f origin = new Vector3f(), normal = new Vector3f();
+        private final Vector3f innerA = new Vector3f(), innerB = new Vector3f();
+        private final Vector3f outerA = new Vector3f(), outerB = new Vector3f();
+
+        void emit(PackedFaces out, PoseStack.Pose pose, Vec3 center, Vec3 facing, Vec3 across, Vec3 side,
+                  double length, double width, int rgb, int alpha, int innerAlpha, double core,
+                  int light, long seed, boolean cloud) {
+            var matrix = pose.pose();
+            matrix.transformPosition((float)center.x, (float)center.y, (float)center.z, origin);
+            pose.normal().transform((float)facing.x, (float)facing.y, (float)facing.z, normal);
+            int n = CrowdStream.packNormal(normal.x,normal.y,normal.z);
+            int edge = (rgb & 0xff00ff00) | (rgb & 255) << 16 | (rgb >> 16 & 255);
+            int middle = (innerAlpha << 24) | edge;
+            int solid = (alpha << 24) | edge;
+            var ia = innerA;
+            var ib = innerB;
+            var oa = outerA;
+            var ob = outerB;
+            for (int i = 0; i <= SECTORS; i++) {
+                var r = rim(across,side,i,length,width,seed,cloud);
+                matrix.transformPosition((float)(center.x+r.x*core), (float)(center.y+r.y*core), (float)(center.z+r.z*core), ib);
+                matrix.transformPosition((float)(center.x+r.x), (float)(center.y+r.y), (float)(center.z+r.z), ob);
+                if (i > 0) {
+                    put(out,origin,solid,light,n);
+                    put(out,ia,middle,light,n);
+                    put(out,ib,middle,light,n);
+                    put(out,origin,solid,light,n);
+                    put(out,ia,middle,light,n);
+                    put(out,oa,edge,light,n);
+                    put(out,ob,edge,light,n);
+                    put(out,ib,middle,light,n);
+                }
+                var swap = ia; ia = ib; ib = swap;
+                swap = oa; oa = ob; ob = swap;
+            }
+        }
+        private static void put(PackedFaces out, Vector3f p, int tint, int light, int n) {
+            out.packed(p.x,p.y,p.z,tint,.5F,.5F,OverlayTexture.NO_OVERLAY,light,n);
+        }
+    }
+
+    private static Vec3 rim(Vec3 along, Vec3 side, int sector, double length, double width,
+                            long seed, boolean cloud) {
+        double x = COS[sector], y = SIN[sector];
+        int index = sector % SECTORS;
         double irregular = cloud ? .78 + unit(seed + index * 17L) * .36 : 1;
         // Uneven tail/head length avoids a rectangular streak or perfect circular blob.
         return along.scale(x * length * (x < 0 ? 1.25 : .7) * irregular)

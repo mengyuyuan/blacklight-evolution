@@ -14,7 +14,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "$(l)Attack + Use$()$(br2)Tap for a ground pound. Learn Graveyard and build critical reserve. Hold both inputs until the move releases.$(br2)Unequip backspines first. Their shoulder combo has priority."
+      "text": "$(l)Attack + Use$()$(br2)Tap for a ground pound. Learn Graveyard and build critical reserve. Hold both inputs until the move releases.$(br2)Switch out of Backspines first to avoid the shoulder combo."
     },
     {
       "type": "patchouli:image",
@@ -38,7 +38,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "$(l)Attack + Grab$()$(br2)Tap together for a quick strike. Hold through the charge for Critical Pain. Line up your target first.$(br2)Search Drills by weapon or current binding to practice."
+      "text": "$(l)Attack + Grab$()$(br2)Tap for a quick strike.$(br2)For Critical Pain, build reserve and lock onto a target in range. Hold both inputs and keep it in sight. An invalid lock at release cancels the move and saves your charge."
     }
   ]
 }

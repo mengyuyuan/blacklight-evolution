@@ -60,7 +60,12 @@ public final class EcologyCoexistenceGameTest {
     }
     @GameTest(template="wall_test",timeoutTicks=70,batch="ecology_incubation")
     public static void incubatingMobsAndManualOverflowStopNaturalReplenishment(GameTestHelper h){
-        outbreak(h);var mobs=new ArrayList<Mob>();for(int i=0;i<8;i++)mobs.add(cow(h,i));
+        outbreak(h);var mobs=new ArrayList<Mob>();
+        // A noise-world campaign also loads wild mobs. Pin this fixture's 96-block
+        // ceiling to five so that extra animals do not increase the test budget.
+        var cap=com.codex.blacklight.infection.OutbreakConfig.LOCAL_CAP;
+        int oldCap=cap.get();cap.set(5);
+        for(int i=0;i<8;i++){var member=cow(h,i);member.setPos(member.position().add(0,130,0));mobs.add(member);}
         h.runAfterDelay(41,()->{try{
             InfectionEcology.released(h.getLevel(),mobs.get(0).blockPosition());int accepted=0;
             for(var mob:mobs)if(BlacklightInfectionSystem.infectNaturally(mob,null))accepted++;
@@ -69,7 +74,7 @@ public final class EcologyCoexistenceGameTest {
             check(h,BlacklightInfectionSystem.infect(overflow,null),"manual exposure remains possible beyond the soft budget");
             check(h,!WorldOutbreakSystem.populationRoom(h.getLevel(),overflow.blockPosition()),"manual infections count against subsequent natural births");
             check(h,mobs.stream().allMatch(m->m.isAlive()&&!m.isRemoved()),"nothing is silently culled");h.succeed();
-        }finally{mobs.forEach(Entity::discard);}});
+        }finally{cap.set(oldCap);mobs.forEach(Entity::discard);}});
     }
     @GameTest(template="wall_test",timeoutTicks=70,batch="ecology_reentrant")
     public static void effectCallbacksCannotDoubleSpendTheNaturalInfectionSlot(GameTestHelper h){
@@ -178,7 +183,8 @@ public final class EcologyCoexistenceGameTest {
     public static void actualNaturalExposureAndMaturationLeaveAHealthyNativePopulation(GameTestHelper h){
         outbreak(h);var oldPreserve=InfectionEcologyConfig.PRESERVE.get();double speed=GameplayBalanceConfig.GROWTH_SPEED.get(),base=GameplayBalanceConfig.EXPOSURE_BASE.get();int green=GameplayBalanceConfig.GREEN_CHANCE.get();
         InfectionEcologyConfig.PRESERVE.set(List.of("minecraft:cow"));GameplayBalanceConfig.GROWTH_SPEED.set(1000D);GameplayBalanceConfig.EXPOSURE_BASE.set(1D);GameplayBalanceConfig.GREEN_CHANCE.set(100);
-        var origin=h.absolutePos(new BlockPos(5,130,5));var mobs=new ArrayList<Mob>();
+        // Keep no-gravity test subjects above generated terrain to avoid suffocation.
+        var origin=h.absolutePos(new BlockPos(5,260,5));var mobs=new ArrayList<Mob>();
         for(int i=0;i<16;i++){var mob=cow(h,0);mob.setPos((origin.getX()&~15)+2+(i%4)*3,origin.getY(),(origin.getZ()&~15)+2+(i/4)*3);mobs.add(mob);}
         var ids=mobs.stream().map(Entity::getUUID).toList();var p=player(h);p.setNoGravity(true);h.getLevel().addNewPlayer(p);p.setPos(mobs.get(0).position().add(0,4,0));
         BlacklightInfectionSystem.infect(mobs.get(0),null);InfectionEcology.released(h.getLevel(),mobs.get(0).blockPosition());
@@ -186,7 +192,8 @@ public final class EcologyCoexistenceGameTest {
         h.runAfterDelay(320,()->{try{
             long infected=mobs.stream().filter(BlacklightInfectionSystem::isInfected).count();long mature=mobs.stream().filter(m->NativeInfection.age(m)>=TissueGrowth.MATURITY_TICKS).count();
             check(h,infected>1&&infected<16&&mature>0,"real natural exposure advances and matures without consuming the whole native cohort: infected="+infected+", mature="+mature);
-            check(h,java.util.stream.IntStream.range(0,mobs.size()).allMatch(i->h.getLevel().getEntity(ids.get(i))==mobs.get(i)&&mobs.get(i).isAlive()),"native identities and living population survive the whole progression");
+            check(h,java.util.stream.IntStream.range(0,mobs.size()).allMatch(i->h.getLevel().getEntity(ids.get(i))==mobs.get(i)&&mobs.get(i).isAlive()),"native identities and living population survive the whole progression; lost="
+                    +mobs.stream().filter(m->!m.isAlive()||m.isRemoved()).map(m->m.getRemovalReason()+"/"+m.getLastDamageSource()).toList());
             var sample=mobs.stream().filter(m->NativeInfection.age(m)>=TissueGrowth.MATURITY_TICKS).findFirst().orElseThrow();var quote=AssimilationSystem.quote(p,sample);
             check(h,!quote.samples().isEmpty(),"grown native organ can be researched through normal assimilation quote");
             var metrics=new java.util.LinkedHashMap<String,Object>();metrics.put("serverTicks",h.getLevel().getServer().getTickCount()-first);metrics.put("wallSeconds",(System.nanoTime()-start)/1e9);metrics.put("originalPopulation",16);metrics.put("infected",infected);metrics.put("healthy",16-infected);metrics.put("mature",mature);metrics.put("nativeAge",NativeInfection.age(sample));metrics.put("growthSpeedForTest",1000);metrics.put("scope","accelerated headless regression, not a production-server benchmark");

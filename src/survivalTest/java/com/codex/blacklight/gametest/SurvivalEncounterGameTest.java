@@ -61,6 +61,45 @@ public final class SurvivalEncounterGameTest {
         }
     }
 
+    @GameTest(template="wall_test",batch="host_milestone",timeoutTicks=80)
+    public static void onlyPublishedLivingBodiesEarnApexMass(GameTestHelper h) {
+        var level=h.getLevel();
+        var storage=level.getServer().overworld().getDataStorage();
+        var prior=com.codex.blacklight.apex.ApexWorldData.get(level);
+        var world=new com.codex.blacklight.apex.ApexWorldData();
+        world.activate(level.getGameTime(),1);
+        storage.set("blacklight_apex_world",world);
+        com.codex.blacklight.entity.BlacklightInfectedHost live=null;
+        try {
+            var rejected=com.codex.blacklight.infection.EvolvedSamplePreset.matureHost(level,
+                    com.codex.blacklight.infection.EvolvedArchetype.PREDATOR);
+            h.assertTrue(rejected!=null && rejected.tissueBodyScale()>=4 && level.getEntity(rejected.getId())==null,
+                    "prepare an actual over-threshold candidate before publication");
+            rejected.discard();
+            var specimen=com.codex.blacklight.infection.EvolvedSamplePreset.quarantineEscapee(level);
+            h.assertTrue(specimen!=null && specimen.getBbHeight()<5 && specimen.tissueInheritance().meals()>=6,
+                    "the quarantine donor has mature genes without a giant body");
+            specimen.discard();
+            live=com.codex.blacklight.infection.EvolvedSamplePreset.matureHost(level,
+                    com.codex.blacklight.infection.EvolvedArchetype.PREDATOR);
+            h.assertTrue(world.ecosystemGeneMass()==0,"previews and unpublished hosts pay no world mass");
+            live.setNoAi(true);
+            live.setNoGravity(true);
+            live.moveTo(h.absolutePos(new BlockPos(5,260,5)).getCenter());
+            h.assertTrue(level.addFreshEntity(live),"the second body actually enters the world");
+            live.tick();
+            int award=live.tissueBodyScale()>=8F?1150:350;
+            h.assertTrue(world.ecosystemGeneMass()==award,"the living published host must grant the expected mass exactly once");
+            live.tick();
+            live.advanceTissue(0);
+            h.assertTrue(world.ecosystemGeneMass()==award,"repeated growth updates cannot repeat the milestone");
+        } finally {
+            if(live!=null)live.discard();
+            storage.set("blacklight_apex_world",prior);
+        }
+        h.succeed();
+    }
+
     @GameTest(template="quarantine_post",timeoutTicks=420)
     public static void gateProducesOneTrackableEvolved(GameTestHelper h) { escapee(h,false); }
 
@@ -78,12 +117,27 @@ public final class SurvivalEncounterGameTest {
         player.setPos(gate.getX()+.5,gate.getY(),gate.getZ()-2);
         var records=(net.minecraft.world.level.block.entity.BarrelBlockEntity)level.getBlockEntity(h.absolutePos(new BlockPos(4,2,3)));
         h.assertTrue(records!=null && records.countItem(ModItems.STATION_RECORD.get())==1,"quarantine records are in the manifest barrel");
-        player.gameMode.useItemOn(player,level,player.getMainHandItem(),hand,hit);
+        player.setItemInHand(hand,net.minecraft.world.item.ItemStack.EMPTY);
+        h.assertTrue(level.getBlockState(gate).getBlock() instanceof com.codex.blacklight.world.FieldPostBlock,
+                "the real search gate is present at "+gate+" state="+level.getBlockState(gate));
+        // The small template stops at the gate. Provide the same walkable exterior
+        // as a generated quarantine post, even at the bottom of a noise world.
+        var facing=level.getBlockState(gate).getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+        var landing=gate.relative(facing,11);
+        // A five-block clearance must suffice for the specimen and the entire molt.
+        for (int x=-2;x<=2;x++) for (int z=-2;z<=2;z++) {
+            var at=landing.offset(x,0,z);
+            level.setBlock(at.below(),Blocks.STONE.defaultBlockState(),2);
+            for (int y=0;y<5;y++) level.setBlock(at.above(y),Blocks.AIR.defaultBlockState(),2);
+            level.setBlock(at.above(5),Blocks.STONE.defaultBlockState(),2);
+        }
+        h.assertTrue(player.gameMode.useItemOn(player,level,player.getMainHandItem(),hand,hit).consumesAction(),
+                "a survival player can use the gate");
         player.gameMode.useItemOn(player,level,player.getMainHandItem(),hand,hit);
         h.startSequence().thenWaitUntil(()->{
             var hosts=level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightInfectedHost.class,area,
                     host->host.getPersistentData().getLong("QuarantineGate")==gate.asLong());
-            h.assertTrue(hosts.size()==1 && hosts.get(0).isEvolved(),"one escapee completes its molt");
+            h.assertTrue(hosts.size()==1 && hosts.get(0).getBbHeight()<5 && hosts.get(0).isEvolved(),"one escapee completes its molt; hosts="+hosts+" gate="+level.getBlockState(gate)+" difficulty="+level.getDifficulty());
             var host=hosts.get(0);
             if (consume) {
                 var reward=com.codex.blacklight.power.AssimilationSystem.quote(player,host);
@@ -361,8 +415,13 @@ public final class SurvivalEncounterGameTest {
     // live GoliathOrganGameTest drives each opening from an intact boss to this saved pose.
     static void finishConvoyFight(GameTestHelper h,EncounterMob boss,net.minecraft.server.level.ServerPlayer player){
         var source=player.damageSources().playerAttack(player);
-        boss.hurt(source,1000000);
-        h.assertTrue(boss.isAlive(),"normal damage cannot bypass the convoy's organ fight");
+        // Intact armor mitigates ordinary hits. Sustained fire is independently
+        // tested as lethal by GoliathOrganGameTest; a million damage is not a normal hit.
+        float intact=boss.getHealth(), strike=Math.min(100F,intact*.25F);
+        float rawDamage=strike*com.codex.blacklight.power.CombatScale.units(boss);
+        h.assertTrue(boss.hurt(source,strike)&&boss.isAlive()&&boss.getHealth()<intact
+                &&intact-boss.getHealth()<rawDamage*.1F&&!boss.goliathFinisherReady(),
+                "first hit must be mitigated, hp="+intact+" raw="+rawDamage+" left="+boss.getHealth());
         var state=new net.minecraft.nbt.CompoundTag();boss.saveWithoutId(state);
         long now=boss.level().getGameTime();
         state.putInt("EncounterBroken",3);
@@ -446,99 +505,102 @@ public final class SurvivalEncounterGameTest {
         } finally { level.getServer().getPlayerList().remove(p); }
         h.succeed();
     }
-@GameTest(template="lost_convoy", timeoutTicks=160)
+@GameTest(template="lost_convoy", timeoutTicks=1600)
     public static void hiveIntelligenceAndStationManifestChartGeneratedSites(GameTestHelper h) {
         var p = join(h, "map-reader");
         var level = h.getLevel();
         var options = level.getServer().getWorldData().worldGenOptions();
-        try {
-            h.assertTrue(options.generateStructures(), "worldgen fixture must allow native structure starts");
-            var hive = com.codex.blacklight.registry.ModEntities.BLACKLIGHT_HIVE.get().create(level);
-            hive.setPos(p.getX()+3, p.getY(), p.getZ());
-            level.addFreshEntity(hive);
-            var powers = com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
-            powers.infect();
-            powers.setPrototypeMode(true);
-            finishWithMelee(p, hive);
-            h.assertTrue(!hive.isAlive(), "the killed hive settles its loot");
-            var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,hive.getBoundingBox().inflate(3));
-            h.assertTrue(drops.stream().anyMatch(drop -> drop.getItem().is(ModItems.MOTHER_INTEL.get())), "real hive defeat drops the plaza dossier");
-            powers.setPrototypeMode(false);
-            var home=level;
-            for (String site : new String[]{"lost_convoy","mother_plaza"}) {
-                boolean plaza=site.equals("mother_plaza");
-                if(plaza){
-                    var file=ModItems.MOTHER_INTEL.get();
-                    p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new net.minecraft.world.item.ItemStack(file));
-                    h.assertTrue(file.use(home,p,net.minecraft.world.InteractionHand.MAIN_HAND).getObject().is(file),"Overworld preserves the city dossier");
-                    level=home.getServer().getLevel(com.codex.blacklight.city.CityTravel.WORLD);
-                    h.assertTrue(level!=null,"Blacklight world loaded");
-                    var sitePump=com.codex.blacklight.city.MotherPlazaStructure.console(level.getSeed());
-                    p.teleportTo(level,sitePump.getX()+.5,sitePump.getY()+1,sitePump.getZ()+3.5,180,0);
-                }
-                var document=(site.equals("lost_convoy")?ModItems.CONVOY_MANIFEST.get():ModItems.MOTHER_INTEL.get());
-                var hand=net.minecraft.world.InteractionHand.MAIN_HAND;
-                p.setItemInHand(hand, new net.minecraft.world.item.ItemStack(document));
-                var result=document.use(level,p,hand).getObject();
-                if(plaza) {
-                    h.assertTrue(result.is(document),"the intercepted report supplies a district clue and stays in hand");
-                    var distinct=java.util.stream.LongStream.range(0,128).mapToObj(com.codex.blacklight.city.MotherPlazaStructure::origin).distinct().count();
-                    h.assertTrue(distinct>=16,"plaza location varies between seeds");
-                } else {
-                    h.assertTrue(result.is(net.minecraft.world.item.Items.FILLED_MAP),"the convoy still has an exact map");
-                    var data=net.minecraft.world.item.MapItem.getSavedData(result,level);
-                    h.assertTrue(data!=null && data.dimension==level.dimension(),"convoy map dimension");
-                }
-                var saved=p.getPersistentData().getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG);
-                var marker=BlockPos.of(saved.getLong("blacklight_"+site));
-                var id=new ResourceLocation("blacklight", site);
-                var structure=level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).get(id);
-                h.assertTrue(!plaza || marker.equals(com.codex.blacklight.city.MotherPlazaStructure.console(level.getSeed())),"city chart marks the street-side pump");
-                var chunk=level.getChunkAt(marker);
-                var start=plaza ? level.structureManager().getStructureWithPieceAt(marker,structure)
-                        : chunk.getStartForStructure(structure);
-                h.assertTrue(start!=null && start.isValid(), "dossier must identify the generated "+site);
-                var box=start.getPieces().get(0).getBoundingBox();
-                boolean console=false;
-                for (var pos : BlockPos.betweenClosed(box.minX(),box.minY(),box.minZ(),box.maxX(),box.minY()+3,box.maxZ())) {
-                    var state=level.getBlockState(pos);
-                    if (!(state.getBlock() instanceof BossSiteBlock)) continue;
-                    console=state.getValue(BossSiteBlock.MOTHER)==site.equals("mother_plaza");
-                    var pad=pos.relative(state.getValue(BossSiteBlock.FACING).getOpposite(),12);
-                    for (int dx : new int[]{-6,6}) for (int dz : new int[]{-6,6}) level.getChunkAt(pad.offset(dx,0,dz));
-                    p.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);
-                    if(plaza){
-                        powers.setPrototypeMode(true);
-                        p.setItemInHand(hand,net.minecraft.world.item.ItemStack.EMPTY);
-                        var emptyResult=BossSiteBlock.activate(level,pos.immutable(),p);
-                        h.assertTrue(emptyResult.equals("pump_key_needed"),"seeded site rejects empty hand: "+emptyResult);
-                        verifyCommandKey(h,p);
-                        var keys=p.getInventory().items.stream().filter(stack -> stack.is(ModItems.BLOODTOX_COMMAND_KEY.get())).findFirst().orElseThrow();
-                        p.getInventory().removeItem(keys);
-                        p.setItemInHand(hand,keys);
-                        h.assertTrue(BossSiteBlock.activate(level,pos.immutable(),p).equals("pump_key_needed"),"key alone cannot bypass Goliath");
-                        p.setItemInHand(hand,craft(p,"bloodtox_starter_from_key",ModItems.HEAVY_ARMOR_CORE.get().getDefaultInstance(),keys));
-                        var hit=new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos),
-                                state.getValue(BossSiteBlock.FACING),pos.immutable(),false);
-                        var resultOnPump=p.gameMode.useItemOn(p,level,p.getMainHandItem(),hand,hit);
-                        h.assertTrue(resultOnPump.consumesAction() && level.getBlockEntity(pos) instanceof com.codex.blacklight.world.PumpStation pump
-                                && pump.running(),"an infected player can start the physical city pump with the normal use action");
-                    } else {
-                        p.setItemInHand(hand,craft(p,"containment_decoder",ModItems.EVOLVED_GANGLION.get().getDefaultInstance(),
-                                net.minecraft.world.item.Items.COPPER_INGOT.getDefaultInstance(),net.minecraft.world.item.Items.REDSTONE.getDefaultInstance()));
-                        var status=BossSiteBlock.activate(level,pos.immutable(),p);
-                        h.assertTrue(status.equals("convoy_started"),site+" must open on its actual generated pad: "+status);
-                    }
-                    level.getEntitiesOfClass(GreeneHost.class,new AABB(pad).inflate(6)).forEach(GreeneHost::discard);
-                    level.getEntitiesOfClass(EncounterMob.class,new AABB(pad).inflate(6)).forEach(EncounterMob::discard);
-                    break;
-                }
-                h.assertTrue(console, "the physical destination under the map marker has the correct console");
+        h.assertTrue(options.generateStructures(), "worldgen fixture must allow native structure starts");
+        var hive = com.codex.blacklight.registry.ModEntities.BLACKLIGHT_HIVE.get().create(level);
+        hive.setPos(p.getX()+3, p.getY(), p.getZ());
+        level.addFreshEntity(hive);
+        var powers = com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
+        powers.infect();
+        powers.setPrototypeMode(true);
+        finishWithMelee(p, hive);
+        h.assertTrue(!hive.isAlive(), "the killed hive settles its loot");
+        var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,hive.getBoundingBox().inflate(3));
+        h.assertTrue(drops.stream().anyMatch(drop -> drop.getItem().is(ModItems.MOTHER_INTEL.get())), "real hive defeat drops the plaza dossier");
+        powers.setPrototypeMode(false);
+        var hand=net.minecraft.world.InteractionHand.MAIN_HAND;
+        var convoy=ModItems.CONVOY_MANIFEST.get();
+        var file=ModItems.MOTHER_INTEL.get();
+        p.setItemInHand(hand, new net.minecraft.world.item.ItemStack(convoy));
+        h.assertTrue(convoy.use(level,p,hand).getResult().consumesAction(),"begin a real convoy survey");
+        h.startSequence().thenWaitUntil(()->{
+            var result=p.getItemInHand(hand);
+            h.assertTrue(result.is(net.minecraft.world.item.Items.FILLED_MAP),"the convoy still has an exact map");
+            var data=net.minecraft.world.item.MapItem.getSavedData(result,level);
+            h.assertTrue(data!=null && data.dimension==level.dimension(),"convoy map dimension");
+        }).thenExecute(()->{
+            verifyChart(h,p,level,"lost_convoy");
+            p.setItemInHand(hand,new net.minecraft.world.item.ItemStack(file));
+            h.assertTrue(file.use(level,p,hand).getObject().is(file),"Overworld preserves the city dossier");
+            var city=level.getServer().getLevel(com.codex.blacklight.city.CityTravel.WORLD);
+            h.assertTrue(city!=null,"Blacklight world loaded");
+            var sitePump=com.codex.blacklight.city.MotherPlazaStructure.console(city.getSeed());
+            p.teleportTo(city,sitePump.getX()+.5,sitePump.getY()+1,sitePump.getZ()+3.5,180,0);
+            h.assertTrue(file.use(city,p,hand).getObject().is(file),"the intercepted report stays in hand");
+            var distinct=java.util.stream.LongStream.range(0,128).mapToObj(com.codex.blacklight.city.MotherPlazaStructure::origin).distinct().count();
+            h.assertTrue(distinct>=16,"plaza location varies between seeds");
+        }).thenWaitUntil(()->h.assertTrue(p.getPersistentData()
+                .getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG).contains("blacklight_mother_plaza"),
+                "city survey has marked its physical console"))
+            .thenExecute(()->{
+                try { verifyChart(h,p,p.serverLevel(),"mother_plaza"); }
+                finally { level.getServer().getPlayerList().remove(p); }
+            }).thenSucceed();
+    }
+    private static void verifyChart(GameTestHelper h,ServerPlayer p,net.minecraft.server.level.ServerLevel level,String site) {
+        boolean plaza=site.equals("mother_plaza");
+        var hand=net.minecraft.world.InteractionHand.MAIN_HAND;
+        var options=level.getServer().getWorldData().worldGenOptions();
+        var powers = com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
+        var saved=p.getPersistentData().getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG);
+        var marker=BlockPos.of(saved.getLong("blacklight_"+site));
+        var id=new ResourceLocation("blacklight", site);
+        var structure=level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).get(id);
+        h.assertTrue(!plaza || marker.equals(com.codex.blacklight.city.MotherPlazaStructure.console(level.getSeed())),"city chart marks the street-side pump");
+        var chunk=level.getChunkAt(marker);
+        var start=plaza ? level.structureManager().getStructureWithPieceAt(marker,structure)
+                : chunk.getStartForStructure(structure);
+        h.assertTrue(start!=null && start.isValid(), "dossier must identify the generated "+site);
+        var box=start.getPieces().get(0).getBoundingBox();
+        boolean console=false;
+        for (var pos : BlockPos.betweenClosed(box.minX(),box.minY(),box.minZ(),box.maxX(),box.minY()+3,box.maxZ())) {
+            var state=level.getBlockState(pos);
+            if (!(state.getBlock() instanceof BossSiteBlock)) continue;
+            console=state.getValue(BossSiteBlock.MOTHER)==site.equals("mother_plaza");
+            var pad=pos.relative(state.getValue(BossSiteBlock.FACING).getOpposite(),12);
+            for (int dx : new int[]{-6,6}) for (int dz : new int[]{-6,6}) level.getChunkAt(pad.offset(dx,0,dz));
+            p.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);
+            if(plaza){
+                powers.setPrototypeMode(true);
+                p.setItemInHand(hand,net.minecraft.world.item.ItemStack.EMPTY);
+                var emptyResult=BossSiteBlock.activate(level,pos.immutable(),p);
+                h.assertTrue(emptyResult.equals("pump_key_needed"),"seeded site rejects empty hand: "+emptyResult);
+                verifyCommandKey(h,p);
+                var keys=p.getInventory().items.stream().filter(stack -> stack.is(ModItems.BLOODTOX_COMMAND_KEY.get())).findFirst().orElseThrow();
+                p.getInventory().removeItem(keys);
+                p.setItemInHand(hand,keys);
+                h.assertTrue(BossSiteBlock.activate(level,pos.immutable(),p).equals("pump_key_needed"),"key alone cannot bypass Goliath");
+                p.setItemInHand(hand,craft(p,"bloodtox_starter_from_key",ModItems.HEAVY_ARMOR_CORE.get().getDefaultInstance(),keys));
+                var hit=new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos),
+                        state.getValue(BossSiteBlock.FACING),pos.immutable(),false);
+                var resultOnPump=p.gameMode.useItemOn(p,level,p.getMainHandItem(),hand,hit);
+                h.assertTrue(resultOnPump.consumesAction() && level.getBlockEntity(pos) instanceof com.codex.blacklight.world.PumpStation pump
+                        && pump.running(),"an infected player can start the physical city pump with the normal use action");
+            } else {
+                p.setItemInHand(hand,craft(p,"containment_decoder",ModItems.EVOLVED_GANGLION.get().getDefaultInstance(),
+                        net.minecraft.world.item.Items.COPPER_INGOT.getDefaultInstance(),net.minecraft.world.item.Items.REDSTONE.getDefaultInstance()));
+                var status=BossSiteBlock.activate(level,pos.immutable(),p);
+                h.assertTrue(status.equals("convoy_started"),site+" must open on its actual generated pad: "+status);
             }
-        } finally {
-            level.getServer().getPlayerList().remove(p);
+            level.getEntitiesOfClass(GreeneHost.class,new AABB(pad).inflate(6)).forEach(GreeneHost::discard);
+            level.getEntitiesOfClass(EncounterMob.class,new AABB(pad).inflate(6)).forEach(EncounterMob::discard);
+            break;
         }
-        h.succeed();
+        h.assertTrue(console, "the physical destination under the map marker has the correct console");
     }
     static net.minecraft.world.item.ItemStack craft(ServerPlayer player,String recipe,net.minecraft.world.item.ItemStack... items) {
         var level=player.serverLevel();

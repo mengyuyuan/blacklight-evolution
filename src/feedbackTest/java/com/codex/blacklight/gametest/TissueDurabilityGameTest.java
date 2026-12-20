@@ -20,7 +20,9 @@ public final class TissueDurabilityGameTest {
         var mob=ModEntities.INFECTED_HOST.get().create(h.getLevel());mob.inherit(EntityType.PIG.create(h.getLevel()));
         long seed=0;while(TissueCore.forSeed(seed)!=core)seed++;
         long identity=UUID.randomUUID().getMostSignificantBits();mob.setUUID(new UUID(identity,identity^seed));var pinned=new net.minecraft.nbt.CompoundTag();mob.saveWithoutId(pinned);pinned.getCompound("BlacklightHost").putString("NativeCore",core.key());mob.readAdditionalSaveData(pinned);
-        mob.setNoAi(true);mob.setPos(h.absolutePos(new BlockPos(5,25,5)).getCenter());
+        mob.setNoAi(true);// Keep the growth volume clear of the test template's barrier ceiling.
+        var center=h.absolutePos(new BlockPos(5,0,5));
+        mob.setPos((center.getX()&~15)+8.5,170,(center.getZ()&~15)+8.5);
         h.getLevel().addFreshEntity(mob);mob.advanceTissue(age);mob.setHealth(mob.getMaxHealth());return mob;
     }
     @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_durability")
@@ -34,6 +36,9 @@ public final class TissueDurabilityGameTest {
                 var mob=host(h,core,age);
                 try{
                     int hits=0;float initial=mob.getMaxHealth();
+                    if(age==816000)h.assertTrue(mob.tissueBodyScale()>=5,"an unobstructed ancient host must grow");
+                    // Compare normal body damage. The low strike/stagger case is separate.
+                    player.setPos(mob.getX(),mob.getY()+mob.getBbHeight()*.90-player.getEyeHeight(),mob.getZ()-mob.getBbWidth()*.5-1);
                     while(mob.isAlive()&&hits<100){
                         WeaponMove move=new WeaponMove[]{WeaponMove.CLAW_AUTO1,WeaponMove.CLAW_AUTO2,WeaponMove.CLAW_AUTO3}[hits%3];
                         mob.invulnerableTime=0;mob.hurt(mob.damageSources().playerAttack(player),move.damageFor(PowerForm.CLAWS));hits++;
@@ -45,6 +50,22 @@ public final class TissueDurabilityGameTest {
             }
         }
         var ordinary=EntityType.PIG.create(h.getLevel());h.assertTrue(ordinary.getMaxHealth()==10,"uninfected survival mobs retain vanilla health");ordinary.discard();
+        h.succeed();
+    }
+    @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_stagger")
+    public static void lowStrikesCanStaggerButDoNotBlockAdministrativeRemoval(GameTestHelper h){
+        var mob=host(h,TissueCore.MUSCLE,816000);
+        var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"StaggerQA"));
+        try{
+            h.assertTrue(mob.tissueBodyScale()>=5,"large host has leg and core zones");
+            player.setPos(mob.getX(),mob.getY()+mob.getBbHeight()*.10-player.getEyeHeight(),mob.getZ()-mob.getBbWidth()*.5-1);
+            var strike=mob.damageSources().playerAttack(player);
+            for(int i=0;i<10&&!mob.isColossusStaggered();i++){mob.invulnerableTime=0;mob.hurt(strike,10);}
+            h.assertTrue(mob.isAlive()&&mob.isColossusStaggered(),"low strikes trigger the real stagger window");
+            mob.invulnerableTime=0;
+            mob.hurt(mob.damageSources().genericKill(),Float.MAX_VALUE);
+            h.assertTrue(!mob.isAlive(),"administrative removal remains finite during stagger");
+        }finally{mob.discard();}
         h.succeed();
     }
     @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_durability")

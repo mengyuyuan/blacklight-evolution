@@ -21,6 +21,10 @@ public final class InfectionRules {
         return OutbreakData.scaleChance(chance, multiplier);
     }
 
+    static int capacityRetry(int cooldown, int retry) {
+        return Math.max(1, Math.min(cooldown, retry));
+    }
+
     public static double radius(){return value(GameplayBalanceConfig.VIAL_RADIUS);}
 
     public static float splashChance(double distance) {

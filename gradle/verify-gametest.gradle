@@ -1,0 +1,35 @@
+// A launcher can return zero after an early loading failure. Check the Minecraft
+// log from this invocation, including when running on a previously used directory.
+if (project.hasProperty('gameTestRunDirectory')) {
+    def runLog = new File(project.file(project.property('gameTestRunDirectory')), 'logs/latest.log')
+    def requested = project.findProperty('expectedGameTests')
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        long previous = 0L
+        doFirst {
+            previous = runLog.lastModified()
+        }
+        doLast {
+            if (!runLog.isFile() || previous == runLog.lastModified()) {
+                throw new GradleException("No fresh GameTest server log at ${runLog}")
+            }
+            int started = 0, running = 0, passed = 0
+            boolean failed = false
+            runLog.eachLine('UTF-8') { line ->
+                if (line.contains('GameTestServer')) {
+                    if (line.contains('Started game test server')) ++started
+                    def count = line =~ /([0-9]+) tests are now running/
+                    if (count.find()) running = count.group(1) as int
+                    def result = line =~ /All ([0-9]+) required tests passed/
+                    if (result.find()) passed = result.group(1) as int
+                    if (line.contains('required tests failed')) failed = true
+                }
+            }
+            if (started != 1 || running < 1 || passed < 1 || passed > running || failed
+                    || (requested != null && running != (requested as int))) {
+                throw new GradleException("Incomplete GameTest run: starts=${started}, tests=${running}, requiredPassed=${passed}, " +
+                        "expected=${requested ?: 'non-zero'}, failed=${failed}. See ${runLog}")
+            }
+            logger.lifecycle("Verified GameTest server: ${running} started, ${passed} required tests passed")
+        }
+    }
+}

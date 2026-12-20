@@ -131,7 +131,11 @@ public final class GoliathChargeGameTest {
     public static void handAlreadyAcrossWallBeforeActiveWindowCannotHurtThroughIt(GameTestHelper h){
         var s=scene(h);var replaced=new java.util.HashMap<net.minecraft.core.BlockPos,net.minecraft.world.level.block.state.BlockState>();
         h.runAfterDelay(25,()->h.assertTrue(s.actor.begin(EncounterMove.CHARGE,s.victim),"source charge starts"));
-        h.runAfterDelay(246,()->{
+        h.startSequence().thenWaitUntil(()->{
+            var state=s.actor.goliathChargeSnapshot();
+            h.assertTrue(state.phase()==11&&s.actor.moveAge(0)-state.phaseStartAge()>=16,
+                    "waiting for the real phase 11 pre-contact window");
+        }).thenExecute(()->{
             var snapshot=s.actor.goliathChargeSnapshot();float local=s.actor.moveAge(0)-snapshot.phaseStartAge();
             h.assertTrue(snapshot.phase()==11&&local>=16&&local<=18,"set wall during inactive recovery windup, before local tick18.6667");
             var origin=s.actor.position();float yaw=s.actor.getYRot(),sample=snapshot.phaseStartAge()+19;
@@ -152,8 +156,7 @@ public final class GoliathChargeGameTest {
                 replaced.put(at,h.getLevel().getBlockState(at));h.getLevel().setBlockAndUpdate(at,Blocks.STONE.defaultBlockState());
             }
             s.victim.setPos(wrist.to().add(0,-.45,0));s.victim.setHealth(1000);s.victim.invulnerableTime=0;s.victim.setDeltaMovement(Vec3.ZERO);
-        });
-        h.runAfterDelay(252,()->{
+        }).thenIdle(6).thenExecute(()->{
             h.assertTrue(s.actor.move()==EncounterMove.CHARGE&&s.actor.goliathChargeSnapshot().phase()==11,"cover result cannot be explained by cancelled or obstructed root movement");
             h.assertTrue(s.victim.getHealth()==1000,"chest-to-hand cover protects a target even when the active hand starts fully behind the wall");
             replaced.forEach((at,state)->h.getLevel().setBlockAndUpdate(at,state));s.actor.cancelAttack();end(h,s);

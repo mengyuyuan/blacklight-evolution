@@ -261,8 +261,9 @@ public final class ConsumeVictimPose {
             }
         }
         } finally {
-            var physical=SAVED.computeIfAbsent(model,ignored->new IdentityHashMap<>());
-            ImpactRagdoll.pose(model,entity,partial,physical);
+            // Always sample live motion history. Allocate restoration storage only
+            // when a weighted physical pose is actually about to change the model.
+            ImpactRagdoll.pose(model,entity,partial,null);
         }
     }
     /** Retain the planted bind legs, including all four ravager feet. */
@@ -545,6 +546,9 @@ public final class ConsumeVictimPose {
     }
     private static void limb(Map<ModelPart,PartPose> saved,ModelPart part,float x,float y,float z) {
         saved.putIfAbsent(part,part.storePose());part.xRot=x;part.yRot=y;part.zRot=z;
+    }
+    static Map<ModelPart,PartPose> physicalParts(EntityModel<?> model) {
+        return SAVED.computeIfAbsent(model,ignored->new IdentityHashMap<>());
     }
     public static void restore(EntityModel<?> model) {
         var saved=SAVED.remove(model);if(saved!=null)saved.forEach(ModelPart::loadPose);

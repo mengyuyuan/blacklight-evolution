@@ -90,46 +90,48 @@ public final class CombatImpactRenderer {
                 if(center.distanceToSqr(camera)>(64+bounds)*(64+bounds)||!e.getFrustum().isVisible(
                         new AABB(center.add(-bounds,-2,-bounds),center.add(bounds,2,bounds))))continue;
                 var out=buffers.getBuffer(p.ground()?type:sprayType);
-                if(p.slash()){
-                    int light=net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(center));
-                    ImpactSpray.flesh(stack,out,center,new Vec3(p.dx(),p.dy(),p.dz()),camera,
-                            com.codex.blacklight.infection.InfectedAttackStyle.TEAR,age,p.radius(),seed,false,light);
-                }else if(p.ground()){
-                    double front=b.speed*(age+.18);
-                    int alpha=(int)(210*Math.min(1,Math.max(0,(18-age)/7)));
-                    for(var crack:b.cracks){
-                        double shown=GroundPulse.reveal(front,crack.from,crack.to);
-                        if(shown<=0 || crack.footing!=null&&!crack.footing.supported(solid))continue;
-                        var end=shown>=1?crack.b:crack.a.lerp(crack.b,shown);
-                        var side=crack.side;
-                        quad(stack,out,alpha<<24|0x1d1512,crack.a.add(side),end.add(side),end.subtract(side),crack.a.subtract(side));
-                        // Heat travels with the crack tip, then cools to a dark scar.
-                        int hot=rich?(int)(184*GroundPulse.heat((front-crack.from)/b.speed)):0;
-                        if(hot>1){
-                            var inner=side.scale(.36);
-                            var a=crack.a.add(0,.003,0);var z=end.add(0,.003,0);
-                            quad(stack,out,hot<<24|0xc42729,a.add(inner),z.add(inner),z.subtract(inner),a.subtract(inner));
+                try(var spray=p.ground()?null:ShaderQuads.beginSpray(out)){
+                    if(p.slash()){
+                        int light=net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(center));
+                        ImpactSpray.flesh(stack,out,center,new Vec3(p.dx(),p.dy(),p.dz()),camera,
+                                com.codex.blacklight.infection.InfectedAttackStyle.TEAR,age,p.radius(),seed,false,light);
+                    }else if(p.ground()){
+                        double front=b.speed*(age+.18);
+                        int alpha=(int)(210*Math.min(1,Math.max(0,(18-age)/7)));
+                        for(var crack:b.cracks){
+                            double shown=GroundPulse.reveal(front,crack.from,crack.to);
+                            if(shown<=0 || crack.footing!=null&&!crack.footing.supported(solid))continue;
+                            var end=shown>=1?crack.b:crack.a.lerp(crack.b,shown);
+                            var side=crack.side;
+                            quad(stack,out,alpha<<24|0x1d1512,crack.a.add(side),end.add(side),end.subtract(side),crack.a.subtract(side));
+                            // Heat travels with the crack tip, then cools to a dark scar.
+                            int hot=rich?(int)(184*GroundPulse.heat((front-crack.from)/b.speed)):0;
+                            if(hot>1){
+                                var inner=side.scale(.36);
+                                var a=crack.a.add(0,.003,0);var z=end.add(0,.003,0);
+                                quad(stack,out,hot<<24|0xc42729,a.add(inner),z.add(inner),z.subtract(inner),a.subtract(inner));
+                            }
                         }
-                    }
-                    double reach=p.radius()*1.15;
-                    double progress=front/reach;
-                    if(progress<1){
-                        int segments=center.distanceToSqr(camera)>28*28?18:36;
-                        int opacity=(int)(82*(1-progress*progress));
-                        for(int i=0;i<segments;i++){
-                            double a=i*Math.PI*2/segments,c=a+Math.PI*1.72/segments;
-                            double r=front*(1+.035*Math.sin(i*3+seed));
-                            double inner=Math.max(0,r-.15-.27*progress);
-                            quad(stack,out,opacity<<24|0xc7b6a6,point(center,a,inner),point(center,a,r),point(center,c,r),point(center,c,inner));
+                        double reach=p.radius()*1.15;
+                        double progress=front/reach;
+                        if(progress<1){
+                            int segments=center.distanceToSqr(camera)>28*28?18:36;
+                            int opacity=(int)(82*(1-progress*progress));
+                            for(int i=0;i<segments;i++){
+                                double a=i*Math.PI*2/segments,c=a+Math.PI*1.72/segments;
+                                double r=front*(1+.035*Math.sin(i*3+seed));
+                                double inner=Math.max(0,r-.15-.27*progress);
+                                quad(stack,out,opacity<<24|0xc7b6a6,point(center,a,inner),point(center,a,r),point(center,c,r),point(center,c,inner));
+                            }
                         }
+                        if(rich&&age<3&&center.distanceToSqr(camera)<28*28){
+                            if(glows==null)glows=new ArrayList<>();
+                            glows.add(b);
+                        }
+                    }else{
+                        int light=net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(center));
+                        ImpactSpray.sparks(stack,out,center,new Vec3(p.dx(),p.dy(),p.dz()),camera,age,p.radius(),seed,light);
                     }
-                    if(rich&&age<3&&center.distanceToSqr(camera)<28*28){
-                        if(glows==null)glows=new ArrayList<>();
-                        glows.add(b);
-                    }
-                }else{
-                    int light=net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(center));
-                    ImpactSpray.sparks(stack,out,center,new Vec3(p.dx(),p.dy(),p.dz()),camera,age,p.radius(),seed,light);
                 }
             }
             buffers.endBatch(type);
