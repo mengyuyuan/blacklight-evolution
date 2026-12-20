@@ -34,7 +34,7 @@ public record MobileConsumeCarry(int ownerId,long sceneStart,long handoff,Vec3 l
     public Vec3 feet(Vec3 ownerFeet,float yaw,LivingEntity owner,LivingEntity prey,ConsumeVisual scene,double clock){
         double age=Math.max(0,clock-handoff);
         int finish=ConsumeSequence.completionTick(com.codex.blacklight.power.PowerForm.values()[scene.form()],false,scene.variant());
-        double remaining=1-ease(age/Math.max(1,scene.started()+scene.landingDelay()+finish-handoff));
+        double remaining=1-ease(age/Math.max(1,scene.started()+scene.landingDelay()+ConsumeGrip.finishTicks(scene.grip(),finish)-handoff));
         double side=(slot%2==0?-1:1)*(owner.getBbWidth()*.51+.065+Math.min(.12,prey.getBbWidth()*.15)*remaining);
         double fore=.15+.06*remaining+(slot/2)*.12;
         double height=owner.getBbHeight()*(.63+.065*remaining)-(slot%2)*.075-Math.min(2,slot/2)*.06;

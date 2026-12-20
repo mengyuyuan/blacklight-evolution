@@ -13,6 +13,14 @@ public final class InfectionRules {
     public static final float SPLASH_EDGE_CHANCE = 0.50F;
 
     private InfectionRules() {}
+    /** A zero master chance disables every contact route, including guaranteed rolls. */
+    static double contactChance(double base, double hostileFloor, double parasiteChance,
+                                boolean externalEnemy, boolean parasite, double multiplier) {
+        if (base <= 0.0D || multiplier <= 0.0D) return 0.0D;
+        double chance = parasite ? parasiteChance : externalEnemy ? Math.max(base, hostileFloor) : base;
+        return OutbreakData.scaleChance(chance, multiplier);
+    }
+
     public static double radius(){return value(GameplayBalanceConfig.VIAL_RADIUS);}
 
     public static float splashChance(double distance) {

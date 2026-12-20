@@ -13,15 +13,29 @@ public final class NativeConsumePose {
     private static final java.util.Map<LivingEntity,CarryBlend> CARRY_BLEND=new java.util.WeakHashMap<>();
     private static final class CarryBlend {String key="";long changed;BlacklightPose from,last;}
     private static BlacklightPose blendCarry(LivingEntity entity,ConsumeVisual visual,String key,BlacklightPose pose,float partial){
-        if(!ConsumeVisual.holding(visual.stage())){CARRY_BLEND.remove(entity);return pose;}
+        if(!ConsumeVisual.holding(visual.stage()) && visual.stage()!=ConsumeVisual.THROW){CARRY_BLEND.remove(entity);return pose;}
         var blend=CARRY_BLEND.computeIfAbsent(entity,ignored->new CarryBlend());
         String identity=visual.consumerId()+":"+visual.started()+":"+key;
         if(!blend.key.equals(identity)){blend.key=identity;blend.changed=entity.level().getGameTime();blend.from=blend.last;}
         if(blend.from!=null)pose=BlacklightPose.interpolatePose(blend.from,pose,Math.clamp((entity.level().getGameTime()-blend.changed+partial)/3F,0,1));
         blend.last=pose.copy();return pose;
     }
+    /** First-person wounds use the same pose even when the actor mesh is culled. */
+    public static BlacklightPose mountedActor(LivingEntity actor, LivingEntity victim, ConsumeVisual scene, float partial) {
+        if (scene.stage() == ConsumeVisual.HUNTER_CONSUME) {
+            return HunterPairPose.actor(actor, victim, scene, partial);
+        }
+        if (scene.stage() == ConsumeVisual.MOUNT_CONSUME && HeavyConsume.braced(victim)) {
+            return BracedConsumePose.sample(actor, victim, scene, partial);
+        }
+        return sample(actor, scene, "actor", partial);
+    }
+
     public static BlacklightPose sample(LivingEntity entity,ConsumeVisual visual,String role,float partial) {
-        if(!visual.consuming()&&!GrappleMotion.active(visual))return null;
+        if (role.equals("actor") && visual.heavyMove() != com.codex.blacklight.combat.HeavyConsumeMove.ORIGINAL)
+            return HeavyPairPose.sample(entity, null, visual, partial);
+        boolean paired = role.equals("victim") ? GrappleMotion.pairedReceiver(visual) : GrappleMotion.active(visual);
+        if(!visual.consuming()&&!paired)return null;
         var form=PowerForm.values()[Math.clamp(visual.form(),0,PowerForm.values().length-1)];
         boolean mounted=ConsumeSequence.mountedStage(visual.stage());
         String type=GrappleMotion.sceneKey(entity,visual);
@@ -43,7 +57,7 @@ public final class NativeConsumePose {
                 time=follow+(time-follow)*release;
             }
         }
-        time=com.codex.blacklight.client.renderer.ConsumeImpactResponse.poseSeconds(entity,visual,partial,time);
+        if (visual.stage()!=ConsumeVisual.HUNTER_CONSUME) time=com.codex.blacklight.client.renderer.ConsumeImpactResponse.poseSeconds(entity,visual,partial,time);
         BlacklightPose copy=new BlacklightPose();MotionLibrary.pose(key,time,false).getJointTransformData().forEach((name,transform)->copy.getJointTransformData().put(name,transform.copy()));
         if(mounted&&role.equals("victim")){
             // A giant reacts at the contact site; a small receiver's whole-body toss must not tow it.
@@ -54,7 +68,7 @@ public final class NativeConsumePose {
             });
             for(String joint:new String[]{"Root","Thigh_L","Thigh_R","Leg_L","Leg_R","Knee_L","Knee_R"})copy.orElseEmpty(joint).rotation().identity();
         }
-        if(role.equals("actor"))com.codex.blacklight.client.renderer.ConsumeBodyImpact.actor(entity,visual,copy,partial);
+        if(visual.stage()!=ConsumeVisual.HUNTER_CONSUME && role.equals("actor"))com.codex.blacklight.client.renderer.ConsumeBodyImpact.actor(entity,visual,copy,partial);
         return blendCarry(entity,visual,key,copy,partial);
     }
     public static boolean actor(LivingEntity entity,BlacklightPose pose,float partial) {
@@ -66,6 +80,10 @@ public final class NativeConsumePose {
         if(victims.isEmpty())return recovery(entity,pose,partial,true);
         var visual=victims.getFirst().getData(ModAttachments.CONSUME_VISUAL);
         if(GrappleMotion.greeneGrip(victims.getFirst(),visual))return false;
+        if (visual.stage()!=ConsumeVisual.HUNTER_CONSUME && ConsumeSequence.mountedStage(visual.stage()) && HeavyConsume.grounded(victims.getFirst())) {
+            BracedConsumePose.apply(entity, victims.getFirst(), visual, pose, partial);
+            return true;
+        }
         if(stage==ConsumeVisual.MOUNT||stage==ConsumeVisual.MOUNT_HOLD) {
             float age=entity.level().getGameTime()-visual.started()+partial;
             float stroke=stage==ConsumeVisual.MOUNT?(float)Math.sin(age*.55F)*.32F:0;
@@ -92,7 +110,9 @@ public final class NativeConsumePose {
             }
             return true;
         }
-        BlacklightPose sample=sample(entity,visual,"actor",partial);if(sample==null)return false;
+        BlacklightPose sample = visual.stage() == ConsumeVisual.HUNTER_CONSUME
+                ? HunterPairPose.actor(entity, victims.getFirst(), visual, partial) : sample(entity,visual,"actor",partial);
+        if (sample == null) return false;
         String carryKey=GrappleMotion.sceneKey(entity,visual);
         if(ConsumeVisual.holding(stage)&&!carryKey.equals("carry_air")&&!carryKey.equals("carry_sprint")) {
             var movement=entity.onGround()?com.codex.blacklight.animation.PlayerMotionController.locomotionPose(entity,partial):pose;
@@ -100,7 +120,6 @@ public final class NativeConsumePose {
             sample=com.codex.blacklight.animation.CarryPoseLayer.holdCreature(sample,movement,!entity.onGround(),true);
         }
         boolean hunter=victims.getFirst() instanceof com.codex.blacklight.entity.BlacklightHunter;
-        if(ConsumeSequence.mountedStage(stage)&&hunter)sample.orElseEmpty("Root").translation().set(0,0,0);
         if(stage==ConsumeVisual.MOUNT_CONSUME&&!hunter) {
             sample.orElseEmpty("Root").translation().set(0,0,0);
             var form=PowerForm.values()[Math.clamp(visual.form(),0,PowerForm.values().length-1)];
@@ -119,7 +138,9 @@ public final class NativeConsumePose {
             sample.orElseEmpty("Leg_R").rotation().rotationXYZ(1.5F,0,0);
         }
         float enter=PhaseEntryBlend.CONSUME_ACTOR.weight(entity,visual.started(),visual.stage(),partial,4F);
-        pose.getJointTransformData().putAll(BlacklightPose.interpolatePose(pose,sample,enter).getJointTransformData());
+        var from = stage == ConsumeVisual.HUNTER_CONSUME && enter < 1
+                ? BracedConsumePose.lastGrip(entity, victims.getFirst(), visual, pose) : pose;
+        pose.getJointTransformData().putAll(BlacklightPose.interpolatePose(from,sample,enter).getJointTransformData());
         if(stage==ConsumeVisual.MOUNT_CONSUME&&ConsumeSequence.bruteMount(victims.getFirst()))fitBruteRider(entity,victims.getFirst(),visual,pose,partial,true);
         else if(stage==ConsumeVisual.MOUNT_CONSUME)com.codex.blacklight.client.renderer.MountedBodyFit.apply(entity,victims.getFirst(),visual,pose,partial,facing(entity,visual.facing(),partial));
         return true;
@@ -135,10 +156,11 @@ public final class NativeConsumePose {
                 ||entity.getData(ModAttachments.WEAPON_VISUAL).spec()!=null)return false;
         float progress=visual.phaseProgress(entity.level().getGameTime(),partial);
         if(progress>=1)return false;
-        BlacklightPose sample=sample(entity,visual,"actor",partial);if(sample==null)return false;
+        BlacklightPose braced=visual.stage()==ConsumeVisual.MOUNT_CONSUME?BracedConsumePose.recovery(entity,visual):null;
+        BlacklightPose sample=braced!=null?braced:sample(entity,visual,"actor",partial);if(sample==null)return false;
         float remaining=visual.duration()*(1-progress),weight=Math.clamp(remaining/3F,0,1);
         boolean moving=entity.getDeltaMovement().horizontalDistance()>.018||!entity.onGround();
-        if(ConsumeSequence.mountedStage(visual.stage()))sample.orElseEmpty("Root").translation().set(0,0,0);
+        if(visual.stage()==ConsumeVisual.MOUNT_CONSUME)sample.orElseEmpty("Root").translation().set(0,0,0);
         // When moving, keep locomotion root and legs. The absorption torso/arms
         // continue on the original scene clock, then fade into the current gait.
         BlacklightPose blended=BlacklightPose.interpolatePose(pose,sample,weight);
@@ -156,14 +178,15 @@ public final class NativeConsumePose {
                     e->e.getData(ModAttachments.CONSUME_VISUAL).drivesActor(actor.getId())&&e.getData(ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.MOUNT_CONSUME);
             if(!matches.isEmpty()){
                 var target=matches.getFirst();
-                if(ConsumeSequence.bruteMount(target))return target.getData(ModAttachments.CONSUME_VISUAL).facing();
+                if(ConsumeSequence.bruteMount(target)||HeavyConsume.braced(target))return target.getData(ModAttachments.CONSUME_VISUAL).facing();
                 var aim=ConsumeSequence.contact(target).subtract(actor.getPosition(partial));
                 if(aim.horizontalDistanceSqr()>1e-9)return (float)Math.toDegrees(Math.atan2(-aim.x,aim.z));
             }
         }
-        if(ConsumeVisual.holding(actor.getData(ModAttachments.GRAB_STAGE)))
-            return net.minecraft.util.Mth.rotLerp(partial,actor.yRotO,actor.getYRot());
-        if(actor.getData(ModAttachments.GRAB_STAGE)!=ConsumeVisual.CONSUME&&actor.getData(ModAttachments.GRAB_STAGE)!=ConsumeVisual.AIR_THROW&&actor.getData(ModAttachments.GRAB_STAGE)!=ConsumeVisual.GRAB_ATTACK)return fallback;
+        int stage = actor.getData(ModAttachments.GRAB_STAGE);
+        if (ConsumeVisual.holding(stage)) return net.minecraft.util.Mth.rotLerp(partial,actor.yRotO,actor.getYRot());
+        if (stage != ConsumeVisual.CONSUME && stage != ConsumeVisual.AIR_THROW && stage != ConsumeVisual.GRAB_ATTACK
+                && stage != ConsumeVisual.HUNTER_CONSUME) return fallback;
         var victims=actor.level().getEntitiesOfClass(LivingEntity.class,actor.getBoundingBox().inflate(18),e->e.getData(ModAttachments.CONSUME_VISUAL).drivesActor(actor.getId()));
         return victims.isEmpty()?fallback:victims.getFirst().getData(ModAttachments.CONSUME_VISUAL).facing();
     }

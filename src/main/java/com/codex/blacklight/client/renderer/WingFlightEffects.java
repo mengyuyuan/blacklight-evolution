@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.client.animation.WingFlightVisuals;
+import com.codex.blacklight.client.animation.WingLandingMotion;
 import com.codex.blacklight.client.model.SovereignWingModel;
 import com.codex.blacklight.movement.WingFlightState;
 import com.codex.blacklight.movement.WingFlightSystem;
@@ -38,6 +39,8 @@ public final class WingFlightEffects {
     }
     private static final Map<Player,Track> TRACKS=new WeakHashMap<>();
     private static final ArrayDeque<Pulse> PULSES=new ArrayDeque<>();
+    private static final WingLandingMotion.Lens LENS=new WingLandingMotion.Lens();
+    private static Player lensPlayer;
     private static Object level;
     private static final org.joml.Matrix4f HEAD_BIND_INVERSE=new org.joml.Matrix4f(
             com.codex.blacklight.animation.BlacklightSkeleton.get().getBoundTransformFor(
@@ -56,7 +59,7 @@ public final class WingFlightEffects {
     }
     private static void world(){
         var current=Minecraft.getInstance().level;
-        if(level!=current){TRACKS.clear();PULSES.clear();level=current;}
+        if(level!=current){TRACKS.clear();PULSES.clear();LENS.reset();lensPlayer=null;level=current;}
     }
     public static void capture(Player player,PoseStack stack,com.codex.blacklight.client.model.WingSurface model,float partial){
         world();var mc=Minecraft.getInstance();
@@ -107,6 +110,7 @@ public final class WingFlightEffects {
             var track=TRACKS.computeIfAbsent(player,p->new Track());var state=player.getData(ModAttachments.WING_FLIGHT);
             var visual=WingFlightVisuals.sample(player,1);
             var velocity=player.isControlledByLocalInstance()?player.getDeltaMovement():player.position().subtract(player.xo,player.yo,player.zo);
+            var landing=WingLandingMotion.observe(player,state,velocity);
             var direction=velocity.lengthSqr()>.01?velocity.normalize():player.getLookAngle();
             double actualSpeed=velocity.length();
             if(track.sonic.update(now,actualSpeed,state.flying()&&actualSpeed<=24)){
@@ -120,7 +124,8 @@ public final class WingFlightEffects {
                 dust(player,.7);flap(player,.32F,.85F);
             }
             if(state.phase()==WingFlightState.LAND&&track.phase!=WingFlightState.LAND&&track.phase>=0){
-                pulse(now,player.position().add(0,.06,0),new Vec3(0,1,0),.45F,true);dust(player,.4);
+                pulse(now,player.position().add(0,.06,0),new Vec3(0,1,0),landing.pulse,true);
+                dust(player,landing.dust);
             }
             // First hard push and the high-speed threshold have different bursts.
             if(state.flying()&&visual.thrust()>.60F&&track.thrust<=.60F&&visual.speed()>.35F){
@@ -151,15 +156,24 @@ public final class WingFlightEffects {
         p.level().playLocalSound(p.getX(),p.getY(),p.getZ(),SoundEvents.ENDER_DRAGON_FLAP,SoundSource.PLAYERS,volume,pitch,false);
     }
     @SubscribeEvent(priority=EventPriority.LOWEST) public static void fov(ViewportEvent.ComputeFov event){
-        if(!event.usedConfiguredFov()||com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView())return;
-        if(com.codex.blacklight.client.camera.HydraCinematicCamera.active())return;
+        if(!event.usedConfiguredFov())return;
         var mc=Minecraft.getInstance();
-        if(mc.player==null||mc.level==null||mc.getCameraEntity()!=mc.player||mc.player.isScoping()||!WingFlightSystem.flying(mc.player))return;
-        var v=WingFlightVisuals.sample(mc.player,(float)event.getPartialTick());
-        var track=TRACKS.get(mc.player);double shock=0;
-        if(track!=null){double age=(mc.level.getGameTime()+event.getPartialTick()-track.shockBorn)/7;
-            if(age>=0&&age<1)shock=Math.sin(Math.PI*age)*2.4;}
-        event.setFOV(event.getFOV()+(v.flow()*4+v.thrust()*v.flow()+v.streamline()*7+shock)*mc.options.fovEffectScale().get());
+        if(mc.player!=lensPlayer){LENS.reset();lensPlayer=mc.player;}
+        if(mc.player==null||mc.level==null||mc.getCameraEntity()!=mc.player||mc.player.isScoping()
+                ||com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()
+                ||com.codex.blacklight.client.camera.HydraCinematicCamera.active()){LENS.reset();return;}
+        double now=mc.level.getGameTime()+event.getPartialTick();
+        boolean flying=WingFlightSystem.flying(mc.player);
+        double added=0;
+        if(flying){
+            var v=WingFlightVisuals.sample(mc.player,(float)event.getPartialTick());
+            var track=TRACKS.get(mc.player);
+            double age=track==null?-1:(now-track.shockBorn)/7;
+            double shock=age>=0&&age<1?Math.sin(Math.PI*age)*2.4:0;
+            added=v.flow()*4+v.thrust()*v.flow()+v.streamline()*7+shock;
+        }
+        double extra=LENS.sample(now,flying,added);
+        if(extra>0)event.setFOV(event.getFOV()+extra*com.codex.blacklight.client.PresentationSettings.fov()*mc.options.fovEffectScale().get());
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;

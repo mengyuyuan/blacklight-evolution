@@ -28,7 +28,8 @@ public final class GoddessExecutionCamera {
     }
     public static boolean active(){
         var mc=Minecraft.getInstance();
-        return actor!=null && mc.level==actor.level() && mc.player!=null && mc.getCameraEntity()==mc.player
+        return com.codex.blacklight.client.PresentationSettings.execution() && !mc.options.getCameraType().isFirstPerson()
+                && actor!=null && mc.level==actor.level() && mc.player!=null && mc.getCameraEntity()==mc.player
                 && mc.player.isAlive() && !mc.player.isSpectator() && !actor.isRemoved() && actor.goddess.action()==GoddessEncounter.Action.EXTRACTING
                 && (!finalHead() || actor.goddess.age(0)<RETURNED);
     }
@@ -278,6 +279,7 @@ public final class GoddessExecutionCamera {
         if(active()){event.setYaw(shownYaw);event.setPitch(shownPitch);event.setRoll(shownRoll);}
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
-    public static void fov(ViewportEvent.ComputeFov event){if(active() && fov>0 && event.usedConfiguredFov())event.setFOV(fov+(event.getFOV()-fov)*returnWeight);}
+    public static void fov(ViewportEvent.ComputeFov event){if(active() && fov>0 && event.usedConfiguredFov())event.setFOV(
+            com.codex.blacklight.config.CameraPreset.lens(event.getFOV(),fov+(event.getFOV()-fov)*returnWeight,com.codex.blacklight.client.PresentationSettings.fov()));}
     private GoddessExecutionCamera(){}
 }

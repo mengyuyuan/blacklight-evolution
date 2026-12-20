@@ -69,6 +69,9 @@ public final class ModItems {
     public static final DeferredItem<com.codex.blacklight.item.HiveTissueItem> LIVING_HIVE_TISSUE = ITEMS.registerItem("living_hive_tissue",com.codex.blacklight.item.HiveTissueItem::new,new Item.Properties().stacksTo(16).rarity(Rarity.RARE));
     public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> HYDRA_SPAWN_EGG = ITEMS.registerItem("blacklight_hydra_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final DeferredItem<BlockItem> TISSUE_ATTACHMENT = ITEMS.registerSimpleBlockItem(ModBlocks.TISSUE_ATTACHMENT);
+    public static final DeferredItem<BlockItem> TERRAIN_INHIBITOR = ITEMS.registerSimpleBlockItem(ModBlocks.TERRAIN_INHIBITOR);
+    public static final DeferredItem<BlockItem> INHIBITOR_TANK = ITEMS.registerSimpleBlockItem(ModBlocks.INHIBITOR_TANK);
+    public static final DeferredItem<BlockItem> INHIBITOR_CONDUIT = ITEMS.registerSimpleBlockItem(ModBlocks.INHIBITOR_CONDUIT);
     public static final DeferredItem<BlockItem> BUILDING_CORE = ITEMS.registerSimpleBlockItem(ModBlocks.BUILDING_CORE);
     public static final DeferredItem<BlockItem> HIVE_FLESH = ITEMS.registerSimpleBlockItem(ModBlocks.HIVE_FLESH);
     public static final DeferredItem<BlockItem> HIVE_CARAPACE = ITEMS.registerSimpleBlockItem(ModBlocks.HIVE_CARAPACE);
@@ -112,6 +115,9 @@ public final class ModItems {
                         // Spawn eggs have a single home in EncounterEntities' creatures and bosses tab.
                         output.accept(BLACKLIGHT_SAMPLE.get()); output.accept(APEX_GENE_SAMPLE.get()); output.accept(SUPREME_PARASITE_SYRINGE.get());
                         output.accept(MILITARY_CIRCUIT.get()); output.accept(FIELD_SCANNER.get());
+                        output.accept(TERRAIN_INHIBITOR.get());
+                        output.accept(INHIBITOR_TANK.get());
+                        output.accept(INHIBITOR_CONDUIT.get());
                         output.accept(LIVING_HIVE_TISSUE.get());
                         output.accept(TEMPLE_BUD.get());
                         output.accept(PULSE_HEART.get());

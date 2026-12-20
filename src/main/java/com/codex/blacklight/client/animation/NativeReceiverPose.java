@@ -17,6 +17,9 @@ import java.util.*;
 /** Receiver animation, not a generic bend added over the walk cycle. */
 public final class NativeReceiverPose {
     private NativeReceiverPose() {}
+
+    private record Grip(int owner, long tick, float[] row) {}
+    private static final Map<LivingEntity, Grip> LAST_GRIP = new WeakHashMap<>();
     public static boolean available(LivingEntity entity,float partial){
         if(entity instanceof BlacklightHunter h&&h.isConsumeRemains())return ReceiverMotions.clip("hunter_consume")!=null;
         var v=entity.getData(ModAttachments.CONSUME_VISUAL);
@@ -45,6 +48,18 @@ public final class NativeReceiverPose {
             key=ReceiverMotions.hitKey(entity,hit.kind(),hit.motion());progress=hit.progress(entity.level().getGameTime(),partial);
         }
         float[] row=ReceiverMotions.sample(key,progress);if(row==null)return false;
+        if (visual.active() && entity instanceof BlacklightHunter) {
+            if (visual.stage() == ConsumeVisual.MOUNT_HOLD) {
+                LAST_GRIP.put(entity, new Grip(visual.consumerId(), entity.level().getGameTime(), row));
+            } else if (visual.stage() == ConsumeVisual.HUNTER_CONSUME && weight < 1) {
+                // Interpolate out of the actual closed grip, never through the bind pose.
+                var held = LAST_GRIP.get(entity);
+                if (held != null && held.owner == visual.consumerId() && Math.abs(held.tick - visual.started()) <= 5) {
+                    row = ReceiverMotions.interpolate(held.row, row, weight);
+                    weight = 1;
+                }
+            }
+        }
         applyRow(model,row,weight);
         var root=model.getAnimationProcessor().getBone("root");
         if(root!=null){root.setPosX(0);root.setPosZ(0);root.setPosY(row[1]*entity.getBbHeight()*16*weight);}

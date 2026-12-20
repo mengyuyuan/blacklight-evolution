@@ -9,7 +9,6 @@ import com.codex.blacklight.client.renderer.ConsumeStrikeEffects;
 import com.codex.blacklight.client.renderer.ContactTerrainDebris;
 import com.codex.blacklight.client.renderer.AuthoredInfectionParts;
 import com.codex.blacklight.client.renderer.GreeneMoltRenderer;
-import com.codex.blacklight.client.renderer.InfectedWoundTextures;
 import com.codex.blacklight.client.renderer.TerrainRipple;
 import com.codex.blacklight.client.renderer.WallRunStreamlineRenderer;
 import com.codex.blacklight.client.renderer.WhipTetherRenderer;
@@ -28,8 +27,7 @@ public final class ClientSessionCleanup {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         clearAll();
-        AuthoredInfectionParts.reload();
-        InfectedWoundTextures.reload();
+        AuthoredInfectionParts.endSession();
     }
 
     @SubscribeEvent

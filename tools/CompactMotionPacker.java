@@ -41,7 +41,7 @@ public final class CompactMotionPacker {
         for(var file:files){
             String name=file.getFileName().toString();if(!name.matches("[a-z0-9_-]+\\.(json|data)")||Files.isSymbolicLink(file))throw new IOException("Invalid source motion "+name);
             byte[] raw=Files.readAllBytes(file);if(raw.length>8*1024*1024)throw new IOException("Oversized motion "+name);
-            byte[] transformed=CompactJson.encode(raw);var bytes=new ByteArrayOutputStream();var options=new LZMA2Options(6);options.setDictSize(2*1024*1024);
+            byte[] transformed=CompactJson.encode(raw);var bytes=new ByteArrayOutputStream();var options=new LZMA2Options(6);options.setDictSize(2*1024*1024);options.setPb(0);options.setLcLp(1,0);
             try(var packed=new XZOutputStream(bytes,options)){packed.write(transformed);}byte[] packed=bytes.toByteArray();
             byte[] restored=CompactJson.decode(CompactStreams.read(new ByteArrayInputStream(packed),raw.length*8+64),raw.length);
             if(!Arrays.equals(restored,raw))throw new IOException("Motion bytes changed: "+name);

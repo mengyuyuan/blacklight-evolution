@@ -25,6 +25,7 @@ public final class EvolvedCombatFx {
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||host.isInvisible()||host.isMetamorphosing())return;
         var mc=Minecraft.getInstance();var camera=mc.gameRenderer.getMainCamera().getPosition();
         var a=pose.last().pose().transformPosition(new Vector3f(inner));var b=pose.last().pose().transformPosition(new Vector3f(tip));
+        var detail=CombatDetail.at(host.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
         var state=STATES.computeIfAbsent(host,k->new Arm[]{new Arm(),new Arm()})[side];
         double now=host.level().getGameTime()+partial;String action=host.evolvedAction();float age=host.evolvedActionElapsed(partial);
         state.inner=new Vec3(a.x,a.y,a.z).add(camera);state.tip=new Vec3(b.x,b.y,b.z).add(camera);state.at=now;
@@ -34,10 +35,10 @@ public final class EvolvedCombatFx {
         if(!EvolvedAttack.trail(action,age,side))return;
         long start=Math.round(now-age);
         if(!samples.isEmpty()){
-            var old=samples.getLast();if(now-old.time<.08)return;
+            var old=samples.getLast();if(now>=old.time&&now-old.time<detail.sampleStep&&old.start==start&&old.action.equals(action))return;
             if(now<old.time||now-old.time>1.5||!old.action.equals(action)||old.start!=start||old.tip.distanceToSqr(state.tip)>16)samples.clear();
         }
-        samples.add(new Sample(now,start,action,state.inner,state.tip));while(samples.size()>40)samples.removeFirst();
+        samples.add(new Sample(now,start,action,state.inner,state.tip));while(samples.size()>detail.samples)samples.removeFirst();
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
@@ -51,14 +52,15 @@ public final class EvolvedCombatFx {
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var entry:STATES.entrySet()){
                 if(entry.getKey().isInvisible())continue;
+                var detail=CombatDetail.at(entry.getKey().distanceToSqr(camera));
                 for(var arm:entry.getValue()){
                     while(!arm.trail.isEmpty()&&now-arm.trail.getFirst().time>3.2)arm.trail.removeFirst();
                     Sample previous=null;
                     for(var sample:arm.trail){
                         if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0004){
-                            ribbon(out,pose,previous,sample,now,.18,.72,0x67171e,120);
+                            if(detail!=CombatDetail.DISTANT)ribbon(out,pose,previous,sample,now,.18,.72,0x67171e,120);
                             ribbon(out,pose,previous,sample,now,.52,1,0xcab7af,150);
-                            ribbon(out,pose,previous,sample,now,.88,1,0xffe3d0,195);
+                            if(detail==CombatDetail.NEAR)ribbon(out,pose,previous,sample,now,.88,1,0xffe3d0,195);
                         }previous=sample;
                     }
                     if(now-arm.at>1||arm.inner==null)continue;
@@ -66,8 +68,8 @@ public final class EvolvedCombatFx {
                     var axis=arm.tip.subtract(arm.inner);if(axis.lengthSqr()<.001)continue;
                     var right=axis.normalize().cross(new Vec3(0,1,0));if(right.lengthSqr()<.01)right=axis.normalize().cross(new Vec3(1,0,0));right=right.normalize();var up=axis.normalize().cross(right);
                     Vec3 before=null;double phase=now*.35;
-                    for(int i=0;i<=10;i++){
-                        double t=i/10D,radius=.018+.02*Math.sin(Math.PI*t);var point=arm.inner.lerp(arm.tip,.12+t*.73).add(right.scale(Math.cos(t*9+phase)*radius)).add(up.scale(Math.sin(t*9+phase)*radius));
+                    for(int i=0;i<=detail.coil;i++){
+                        double t=i/(double)detail.coil,radius=.018+.02*Math.sin(Math.PI*t);var point=arm.inner.lerp(arm.tip,.12+t*.73).add(right.scale(Math.cos(t*9+phase)*radius)).add(up.scale(Math.sin(t*9+phase)*radius));
                         if(before!=null)ConsumedMobVisuals.tube(pose,out,LightTexture.FULL_BRIGHT,before,point,.009*amount,((int)(amount*185)<<24)|0xd72d32);
                         before=point;
                     }

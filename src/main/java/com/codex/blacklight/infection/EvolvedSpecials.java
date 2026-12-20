@@ -20,6 +20,8 @@ public final class EvolvedSpecials {
     private final Set<Integer> emitted=new HashSet<>();
     private final List<Integer> patients=new ArrayList<>();
     public EvolvedSpecials(BlacklightInfectedHost host){this.host=host;}
+    boolean airReady(){return cooldown==0;}
+    void coolIdle(){if(cooldown>0)cooldown--;}
     public void interrupt(){emitted.clear();patients.clear();direction=Vec3.ZERO;cooldown=Math.max(cooldown,35);}
     public CompoundTag save(){var t=new CompoundTag();t.putInt("Shield",shield);t.putInt("Broken",broken);var active=EvolvedSpecialMove.resolve(host.evolvedAction());t.putInt("Cooldown",Math.max(cooldown,active==null?0:active.cooldown));return t;}
     public void load(CompoundTag tag){shield=tag.contains("Shield")?Math.clamp(tag.getInt("Shield"),0,20):20;broken=Math.clamp(tag.getInt("Broken"),0,100);cooldown=Math.clamp(tag.getInt("Cooldown"),0,240);}

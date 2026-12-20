@@ -12,8 +12,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
-/** Vanilla destruction and loot remain intact. Coalesce its redundant feedback
- * and merge only this job's newly created, nearby drops through vanilla merging. */
+/** Coalesce redundant feedback and merge only this job's new, nearby drops. */
 @EventBusSubscriber(modid="blacklight")
 public final class BulletdiveBreakEffects {
     private static final ThreadLocal<BulletdiveBreakEffects> ACTIVE=new ThreadLocal<>();
@@ -24,11 +23,14 @@ public final class BulletdiveBreakEffects {
     private static Object server;
     private static int feedbackTick, feedbackCount;
     private Level level;
-    public boolean destroy(ServerLevel level,net.minecraft.core.BlockPos pos,net.minecraft.server.level.ServerPlayer owner) {
+    public boolean destroy(ServerLevel level,BlockPos pos,net.minecraft.server.level.ServerPlayer owner) {
+        return destroy(level,pos,owner,true);
+    }
+    boolean destroy(ServerLevel level,BlockPos pos,net.minecraft.server.level.ServerPlayer owner,boolean dropBlock) {
         var prior=ACTIVE.get();this.level=level;spawned.clear();newItems=0;
         refreshIndex(level.getServer().getTickCount());ACTIVE.set(this);
         boolean broken;
-        try {broken=level.destroyBlock(pos,true,owner);}
+        try {broken=level.destroyBlock(pos,dropBlock,owner);}
         finally {if(prior==null)ACTIVE.remove();else ACTIVE.set(prior);}
         // Surviving entities have been added. Preserve all loot events and counts;
         // only empty shells merged during join are canceled below.

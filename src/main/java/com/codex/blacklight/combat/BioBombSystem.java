@@ -72,7 +72,6 @@ public final class BioBombSystem {
     }
 
     private static final Map<UUID, ActiveBomb> ACTIVE = new HashMap<>();
-    private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
 
     private BioBombSystem() {}
 
@@ -80,15 +79,41 @@ public final class BioBombSystem {
         return entity != null && ACTIVE.containsKey(entity.getUUID());
     }
 
-    public static boolean canImplant(ServerPlayer player, LivingEntity victim) {
-        if (player == null || victim == null || !player.isAlive() || player.isSpectator()) return false;
-        var state = player.getData(ModAttachments.PLAYER_STATE);
-        if (!HellerWeaponRules.canUseBioBomb(state)) return false;
-        long now = player.level().getGameTime();
-        Long cdUntil = COOLDOWNS.get(player.getUUID());
-        if (cdUntil != null && now < cdUntil) return false;
+    private static void startCooldown(ServerPlayer player, long now) {
+        long until = now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE));
+        player.setData(ModAttachments.BIO_BOMB_READY_AT, until);
+    }
+
+    public static int remainingTicks(Player player) {
+        return remainingTicks(player.level().getGameTime(), ModAttachments.peekData(player, ModAttachments.BIO_BOMB_READY_AT, 0L));
+    }
+
+    static int remainingTicks(long now, long until) {
+        return (int)Math.max(0L, Math.min(HellerWeaponRules.BIO_BOMB_COOLDOWN_TICKS, until - now));
+    }
+
+    static void reject(ServerPlayer player) {
+        int remaining = remainingTicks(player);
+        player.displayClientMessage(remaining > 0
+                ? Component.translatable("hud.blacklight.bio_bomb_cooldown", (remaining + 19) / 20)
+                : Component.translatable("message.blacklight.bio_bomb_unavailable"), true);
+    }
+
+    private static boolean ready(Player player) {
+        return player != null && player.isAlive() && !player.isSpectator() && remainingTicks(player) == 0
+                && HellerWeaponRules.canUseBioBomb(player.getData(ModAttachments.PLAYER_STATE));
+    }
+
+    /** UI is a prediction. Every server entry checks current ownership, PvP rules and cooldown again. */
+    public static boolean canImplant(Player player, LivingEntity victim) {
+        return ready(player) && eligibleHost(player, victim);
+    }
+
+    private static boolean eligibleHost(Player player, LivingEntity victim) {
+        if (victim == null || victim == player) return false;
         if (!victim.isAlive() || victim.isRemoved() || victim.level() != player.level()) return false;
-        if (ACTIVE.containsKey(victim.getUUID())) return false;
+        if (player.level().isClientSide ? ModAttachments.peekData(victim, ModAttachments.BIO_BOMB_HOST, 0L) != 0L
+                : ACTIVE.containsKey(victim.getUUID())) return false;
         if (CombatTargeting.anchoredBody(victim) || (victim instanceof BlacklightInfectedHost host && host.giantBoss())) {
             return false;
         }
@@ -114,8 +139,8 @@ public final class BioBombSystem {
         }
     }
 
-    public static LivingEntity findStealthTarget(ServerPlayer player) {
-        if (player == null || !player.isAlive() || player.isSpectator()) return null;
+    public static LivingEntity findStealthTarget(Player player) {
+        if (!ready(player)) return null;
         double range = HellerWeaponRules.BIO_BOMB_STEALTH_RANGE;
         double maxSq = range * range;
         Vec3 eye = player.getEyePosition();
@@ -123,7 +148,7 @@ public final class BioBombSystem {
         LivingEntity best = null;
         double bestDistSq = maxSq;
         for (LivingEntity e : player.level().getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(range + 0.5))) {
-            if (e == player || !canImplant(player, e) || ConsumeSystem.grappleProtected(e)) continue;
+            if (!eligibleHost(player, e) || ConsumeSystem.grappleProtected(e)) continue;
             Vec3 center = e.getBoundingBox().getCenter();
             Vec3 rel = center.subtract(eye);
             double dSq = rel.lengthSqr();
@@ -147,7 +172,7 @@ public final class BioBombSystem {
         int fuse = HellerWeaponRules.BIO_BOMB_HELD_MAX_TICKS;
         ACTIVE.put(victim.getUUID(), new ActiveBomb(serverLevel, player.getUUID(), victim.getId(), now,
                 fuse, true, false, panicDir));
-        COOLDOWNS.put(player.getUUID(), now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE)));
+        startCooldown(player, now);
         player.setData(ModAttachments.BIO_BOMB_CONTACT, (now << 32) | (victim.getId() & 0xffffffffL));
 
         victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, fuse, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
@@ -169,11 +194,12 @@ public final class BioBombSystem {
         bomb.held = false;
         bomb.thrown = true;
         long now = bomb.level.getGameTime();
+        long implantedAt = bomb.startTick;
         bomb.startTick = now;
         bomb.fuseTicks = HellerWeaponRules.BIO_BOMB_FUSE_TICKS;
         if (!bomb.convulsing) {
             victim.setData(ModAttachments.BIO_BOMB_HOST,
-                    HellerWeaponRules.packBioBombHost(now, bomb.fuseTicks, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
+                    HellerWeaponRules.packBioBombHost(now, bomb.fuseTicks, HellerWeaponRules.BIO_BOMB_STAGE_ARMED, implantedAt));
         }
     }
 
@@ -189,11 +215,12 @@ public final class BioBombSystem {
         bomb.held = false;
         bomb.thrown = false;
         long now = bomb.level.getGameTime();
+        long implantedAt = bomb.startTick;
         bomb.startTick = now;
         bomb.fuseTicks = HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS;
         if (!bomb.convulsing) {
             victim.setData(ModAttachments.BIO_BOMB_HOST,
-                    HellerWeaponRules.packBioBombHost(now, bomb.fuseTicks, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
+                    HellerWeaponRules.packBioBombHost(now, bomb.fuseTicks, HellerWeaponRules.BIO_BOMB_STAGE_ARMED, implantedAt));
         }
         if (player != null) {
             Vec3 flatLook = new Vec3(player.getLookAngle().x, 0.0, player.getLookAngle().z);
@@ -222,7 +249,7 @@ public final class BioBombSystem {
         Vec3 look = player.getLookAngle().normalize();
         ACTIVE.put(victim.getUUID(), new ActiveBomb(serverLevel, player.getUUID(), victim.getId(), now,
                 HellerWeaponRules.BIO_BOMB_FUSE_TICKS, false, true, new Vec3(look.x, 0, look.z)));
-        COOLDOWNS.put(player.getUUID(), now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE)));
+        startCooldown(player, now);
 
         victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, HellerWeaponRules.BIO_BOMB_FUSE_TICKS, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
         victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, HellerWeaponRules.BIO_BOMB_FUSE_TICKS, 1, false, false));
@@ -253,7 +280,7 @@ public final class BioBombSystem {
         Vec3 panicDir = flatLook.lengthSqr() > 1e-4 ? flatLook.normalize() : new Vec3(0, 0, 1);
         ACTIVE.put(victim.getUUID(), new ActiveBomb(serverLevel, player.getUUID(), victim.getId(), now,
                 HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS, false, false, panicDir));
-        COOLDOWNS.put(player.getUUID(), now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE)));
+        startCooldown(player, now);
         player.setData(ModAttachments.BIO_BOMB_CONTACT, (now << 32) | (victim.getId() & 0xffffffffL));
 
         victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
@@ -405,7 +432,6 @@ public final class BioBombSystem {
     @SubscribeEvent
     public static void stop(ServerStoppingEvent event) {
         ACTIVE.clear();
-        COOLDOWNS.clear();
     }
 
     private static void detonate(ActiveBomb bomb, LivingEntity victim) {

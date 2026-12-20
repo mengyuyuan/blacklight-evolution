@@ -33,10 +33,14 @@ class MultiplayerRulesAndSurgeTest {
                     .formatted(MultiplayerRules.healthPercent(0.375));
             assertTrue(threshold.contains("37.5%"));
             assertFalse(lang.get("upgrade.blacklight.bio_bomb.desc").getAsString().contains("%"));
+            var bindings = com.codex.blacklight.client.screen.SkillTutorial.forSkill("bio_bomb").bindings();
+            org.junit.jupiter.api.Assertions.assertArrayEquals(
+                    new String[]{"key.blacklight.grab", "key.blacklight.disguise", "key.attack"}, bindings);
             for (String section : new String[]{"controls", "steps"}) {
                 String tutorial = lang.get("tutorial.blacklight.bio_bomb." + section).getAsString()
-                        .formatted("GrabKey", "DisguiseKey");
+                        .formatted("GrabKey", "DisguiseKey", "ThrowKey");
                 assertTrue(tutorial.contains("GrabKey") && tutorial.contains("DisguiseKey"));
+                assertTrue(tutorial.contains("ThrowKey"));
             }
         }
     }

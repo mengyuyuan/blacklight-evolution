@@ -74,6 +74,10 @@ public final class BlacklightNeoMod {
             com.codex.blacklight.power.BiomassRules.initialize();
             com.codex.blacklight.power.PrototypeMetabolism.initialize();
             com.codex.blacklight.animation.MotionLibrary.requireInstalled();
+            // Only immutable classpath data and local math. No level, actor or GL access.
+            java.util.concurrent.CompletableFuture.runAsync(
+                    ()->com.codex.blacklight.combat.StalkerContact.prepare(),net.minecraft.Util.backgroundExecutor())
+                    .exceptionally(error->{LOGGER.warn("Cannot prepare stalker contact samples",error);return null;});
             var health=(net.minecraft.world.entity.ai.attributes.RangedAttribute)net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH.value();
             ((com.codex.blacklight.mixin.HealthAttributeLimitAccessor)health).blacklight$setMaximum(Math.max(health.getMaxValue(),1e24));
         }));

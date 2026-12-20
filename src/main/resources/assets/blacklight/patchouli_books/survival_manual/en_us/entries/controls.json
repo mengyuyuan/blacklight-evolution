@@ -1,0 +1,28 @@
+{
+  "name": "Find your controls",
+  "category": "blacklight:powers",
+  "sortnum": 1,
+  "icon": "blacklight:survival_manual",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Field guide$()$(br2)Use the survival manual and open Keys for current bindings. Bind opens settings. Drills has gameplay clips with a timeline and slow motion.$(br2)Guide in Upgrades takes you to the current skill."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/wheel.png"
+      ],
+      "border": true,
+      "text": "Weapons above, utilities below."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Controls and identity$()$(br2)Tab switches wheel pages. Edit normal inputs in Controls and captured moves in the identity collection.$(br2)Sneak and use the manual for your field log."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:survival_manual"
+    }
+  ]
+}

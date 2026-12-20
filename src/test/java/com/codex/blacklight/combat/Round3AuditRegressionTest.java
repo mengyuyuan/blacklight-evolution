@@ -66,7 +66,10 @@ class Round3AuditRegressionTest {
 
     @Test
     void buildingCoreLangAndLocatingKeysExistInBothLocales() throws Exception {
-        assertEquals(7, BuildingInfectionSystem.PlacementReject.values().length);
+        assertEquals(java.util.Set.of("SANCTUARY", "CITY_SPREAD_OFF", "NEAR_AUTHORED_HIVE", "NEAR_COLONY",
+                        "NEAR_CLEARED", "COLONY_LIMIT", "CLEARED_LIMIT", "TERRAIN_INHIBITOR"),
+                java.util.Arrays.stream(BuildingInfectionSystem.PlacementReject.values())
+                        .map(Enum::name).collect(java.util.stream.Collectors.toSet()));
         for (String locale : List.of("zh_cn", "en_us")) {
             JsonObject lang = JsonParser.parseString(
                     readResourceOrFile("assets/blacklight/lang/" + locale + ".json")).getAsJsonObject();
@@ -211,8 +214,17 @@ class Round3AuditRegressionTest {
         String cleanup = Files.readString(
                 Path.of("src/main/java/com/codex/blacklight/client/ClientSessionCleanup.java"), StandardCharsets.UTF_8);
         assertTrue(cleanup.contains("PrototypeChaseCamera.clearClientState()")
-                && cleanup.contains("ShaderPackCompat.clearClientState()")
-                && cleanup.contains("InfectedWoundTextures.reload()"));
+                && cleanup.contains("ShaderPackCompat.clearClientState()"));
+        String logout = cleanup.substring(cleanup.indexOf("public static void logout("),
+                cleanup.indexOf("public static void unload("));
+        assertTrue(logout.contains("clearAll()") && logout.contains("AuthoredInfectionParts.endSession()"));
+        String parts = Files.readString(
+                Path.of("src/main/java/com/codex/blacklight/client/renderer/AuthoredInfectionParts.java"),
+                StandardCharsets.UTF_8);
+        String endSession = parts.substring(parts.indexOf("public static void endSession()"),
+                parts.indexOf("public static void reload()"));
+        assertTrue(endSession.contains("InfectedWoundTextures.reload()")
+                && endSession.contains("AnatomicalTissue.reload()"));
 
         String dof = Files.readString(
                 Path.of("src/main/java/com/codex/blacklight/client/camera/SourceCameraDepthOfField.java"), StandardCharsets.UTF_8);

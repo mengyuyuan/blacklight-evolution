@@ -166,61 +166,127 @@ public final class TissueEvolution {
     }
     private static float softCap(float v){return v<=1F?v:1F+.28F*(float)Math.log1p(v-1F);}
     public static V develop(Bone b,V p,State s,boolean groundSupport) {
-        V grown=developNative(b,p,s,groundSupport);
-        if(!s.aggregate.active())return grown;
-        TissueAggregate.Form agg=s.aggregate;
-        if((b.role()==0||b.role()==1)&&s.muscle+s.carapace>.9F){
-            agg=new TissueAggregate.Form(agg.amount()*.34F,agg.radial(),agg.quadruped(),agg.upright(),agg.handedness());
-        }
-        return TissueAggregate.develop(b,grown,agg,groundSupport);
+        return s.active()?new GrowthField(b,s,groundSupport).point(p):p;
     }
-    private static V developNative(Bone b,V p,State s,boolean groundSupport) {
-        if(!s.active())return p;
-        Box box=b.box();V c=box.centre(),d=p.sub(c),right=b.right(),up=b.up(),forward=b.forward();
-        float m=softCap(s.muscle),cCap=softCap(s.carapace),cr=softCap(s.crest),j=softCap(s.jaw),gr=softCap(s.grasp);
-        if(b.role()==0) {
-            // Separable, per-axis growth: each displacement depends only on its
-            // own coordinate, so every native/authored cuboid stays a cuboid.
-            // A sin(t) bulge along the trunk bent the blocks into an arch.
-            V along=axis(box);
-            boolean upright=Math.abs(along.dot(up))>.65F;
-            V dorsal=upright?forward.mul(-1):up;
-            float side=d.dot(right),back=d.dot(dorsal);
-            float crest=back>0?.20F*cr:0;
-            return p.add(right.mul(side*(.26F*m+.10F*cCap)))
-                    .add(dorsal.mul(back*(.18F*m+.15F*cCap+crest)));
+
+    /**
+     * One local deformation for the vertices of a single bone. All axes, hinge
+     * planes and growth coefficients are constant during this draw. Keep each
+     * multiply and add in model order so seams shared with the organs still meet.
+     */
+    public static final class GrowthField {
+        private final Bone bone;
+        private final boolean support;
+        private final TissueAggregate.Form aggregate;
+        private final V centre;
+        private V dorsal,hinge,along,across,thickness;
+        private float sideGain,backGain,crestGain,frontGain,heightGain;
+        private float length,sign,width,depth,reach,floor;
+        private boolean planted,fit;
+        private final int role;
+
+        public GrowthField(Bone bone,State state,boolean groundSupport) {
+            this.bone=bone;
+            this.support=groundSupport;
+            this.role=state.active()?bone.role():-1;
+            var form=state.aggregate;
+            if(form.active()&&(role==0||role==1)&&state.muscle+state.carapace>.9F){
+                form=new TissueAggregate.Form(form.amount()*.34F,form.radial(),form.quadruped(),form.upright(),form.handedness());
+            }
+            aggregate=form;
+            Box box=bone.box();
+            centre=box.centre();
+            V up=bone.up(),forward=bone.forward(),right=bone.right();
+            float m=softCap(state.muscle),carapace=softCap(state.carapace),grasp=softCap(state.grasp);
+            if(role==0){
+                dorsal=Math.abs(axis(box).dot(up))>.65F?forward.mul(-1):up;
+                sideGain=.26F*m+.10F*carapace;
+                backGain=.18F*m+.15F*carapace;
+                crestGain=.20F*softCap(state.crest);
+            }else if(role==1){
+                float jaw=softCap(state.jaw);
+                hinge=centre.sub(forward.mul(span(box,forward)*.4F));
+                frontGain=.48F*jaw+.04F*grasp;
+                sideGain=.16F*jaw+.09F*carapace;
+                heightGain=.08F*jaw+.08F*carapace;
+                floor=centre.dot(up)-span(box,up)*.5F;
+            }else if(role>=2&&role<=5){
+                fit=bone.clearances()!=null&&!bone.clearances().isEmpty();
+                along=axis(box);
+                length=span(box,along);
+                sign=Math.abs(box.low().dot(along))>Math.abs(box.high().dot(along))?-1:1;
+                width=1+.26F*m+.06F*grasp;
+                depth=1+.26F*m+.05F*carapace;
+                V cross=right.sub(along.mul(right.dot(along)));
+                if(cross.length()<.1F)cross=forward.sub(along.mul(forward.dot(along)));
+                across=cross.unit();
+                thickness=along.cross(across).unit();
+                planted=support&&along.mul(sign).dot(up)<-.65F;
+                floor=centre.dot(up)-span(box,up)*.5F;
+                reach=sign*length*.22F*grasp;
+            }
         }
-        if(b.role()==1) {
-            float depth=span(box,forward);V hinge=c.sub(forward.mul(depth*.4F));
-            float front=Math.max(0,p.sub(hinge).dot(forward));
-            // Constant cross-section scale: a blocky skull, not a tapered wedge.
-            return p.add(forward.mul(front*(.48F*j+.04F*gr)))
-                    .add(right.mul(d.dot(right)*(.16F*j+.09F*cCap)))
-                    // Vertical growth rises from the neck plane; the cervical root stays buried.
-                    .add(up.mul(Math.max(0,p.dot(up)-(c.dot(up)-span(box,up)*.5F))*(.08F*j+.08F*cCap)));
+
+        private static float dot(float x,float y,float z,V axis){
+            return x*axis.x()+y*axis.y()+z*axis.z();
         }
-        if(b.role()<2||b.role()>5)return p;
-        V along=axis(box);float length=span(box,along);
-        float raw=d.dot(along)/length+.5F,t=Math.clamp(raw,0,1);
-        float sign=Math.abs(box.low().dot(along))>Math.abs(box.high().dot(along))?-1:1;
-        float distal=sign>0?t:1-t;
-        V section=c.add(along.mul(d.dot(along))),radial=p.sub(section);
-        // Flat girth: a sin(t) belly turned square legs into barrels.
-        float width=1+.26F*m+.06F*gr;
-        float depth=1+.26F*m+.05F*cCap;
-        V across=right.sub(along.mul(right.dot(along)));
-        if(across.length()<.1F)across=forward.sub(along.mul(forward.dot(along)));
-        across=across.unit();V thickness=along.cross(across).unit();
-        V result=section.add(across.mul(radial.dot(across)*width)).add(thickness.mul(radial.dot(thickness)*depth));
-        // The foot plane remains planted; horizontal grasping limbs may reach out.
-        boolean planted=groundSupport&&along.mul(sign).dot(up)<-.65F;
-        float beyond=Math.max(0,sign>0?raw-1:-raw);
-        if(!planted)result=result.add(along.mul(sign*length*.22F*gr*beyond));
-        else {
-            float floor=c.dot(up)-span(box,up)*.5F;
-            result=result.add(up.mul(Math.max(0,floor-result.dot(up))));
+
+        public V point(V p){return map(p.x(),p.y(),p.z(),null,0);}
+
+        public void apply(float[] positions,int length){
+            for(int i=0;i<length;i+=3)map(positions[i],positions[i+1],positions[i+2],positions,i);
         }
-        return TissueSilhouette.fit(b,result);
+
+        private V map(float x,float y,float z,float[] dest,int offset) {
+            float dx=x-centre.x(),dy=y-centre.y(),dz=z-centre.z();
+            if(role==0){
+                // Separable trunk growth keeps native cuboids rectangular.
+                V right=bone.right();
+                float side=dot(dx,dy,dz,right)*sideGain;
+                float back=dot(dx,dy,dz,dorsal);
+                float lift=back*(backGain+(back>0?crestGain:0));
+                x=x+right.x()*side+dorsal.x()*lift;
+                y=y+right.y()*side+dorsal.y()*lift;
+                z=z+right.z()*side+dorsal.z()*lift;
+            }else if(role==1){
+                V forward=bone.forward(),right=bone.right(),up=bone.up();
+                float front=Math.max(0,dot(x-hinge.x(),y-hinge.y(),z-hinge.z(),forward))*frontGain;
+                float side=dot(dx,dy,dz,right)*sideGain;
+                float lift=Math.max(0,dot(x,y,z,up)-floor)*heightGain;
+                x=x+forward.x()*front+right.x()*side+up.x()*lift;
+                y=y+forward.y()*front+right.y()*side+up.y()*lift;
+                z=z+forward.z()*front+right.z()*side+up.z()*lift;
+            }else if(role>=2&&role<=5){
+                float axial=dot(dx,dy,dz,along);
+                float sx=centre.x()+along.x()*axial;
+                float sy=centre.y()+along.y()*axial;
+                float sz=centre.z()+along.z()*axial;
+                float w=dot(x-sx,y-sy,z-sz,across)*width;
+                float d=dot(x-sx,y-sy,z-sz,thickness)*depth;
+                x=sx+across.x()*w+thickness.x()*d;
+                y=sy+across.y()*w+thickness.y()*d;
+                z=sz+across.z()*w+thickness.z()*d;
+                V extension=planted?bone.up():along;
+                float delta;
+                if(planted)delta=Math.max(0,floor-dot(x,y,z,extension));
+                else{
+                    float raw=axial/length+.5F;
+                    delta=reach*Math.max(0,sign>0?raw-1:-raw);
+                }
+                x+=extension.x()*delta;
+                y+=extension.y()*delta;
+                z+=extension.z()*delta;
+            }
+            if(aggregate.active()){
+                V p=fit?TissueSilhouette.fit(bone,centre,x,y,z,null,0):new V(x,y,z);
+                V result=TissueAggregate.develop(bone,p,aggregate,support);
+                if(dest==null)return result;
+                x=result.x();y=result.y();z=result.z();
+            }else if(fit)return TissueSilhouette.fit(bone,centre,x,y,z,dest,offset);
+            else if(dest==null)return new V(x,y,z);
+            dest[offset]=x;dest[offset+1]=y;dest[offset+2]=z;
+            return null;
+        }
     }
     /** Hard organs grow from the same developed attachment. Length never outruns its cross-section. */
     public static void organ(float[] vertices,Bone bone,String name,State s) {
@@ -230,35 +296,48 @@ public final class TissueEvolution {
         if(!s.active())return;
         boolean follows=name.startsWith("tissue_")||name.equals("tendril_gland")||name.startsWith("scapular_plate")
                 ||name.startsWith("costal_arch")||bone.role()==1;
-        V root=centre(vertices,0),socket=develop(bone,root,s,groundSupport);
+        GrowthField field=new GrowthField(bone,s,groundSupport);
+        boolean gland=name.equals("tendril_gland");
         int rings=vertices.length/24;
+        if(follows&&!gland){
+            field.apply(vertices,rings*24);
+            return;
+        }
+        V root=centre(vertices,0),socket=field.point(root);
+        float body=follows?0:.18F*s.muscle+.12F*s.carapace;
+        float reach=1+Math.min(body*.9F,.18F*s.grasp+.14F*s.crest);
         for(int ring=0;ring<rings;ring++) {
             V section=centre(vertices,ring);
-            float body=follows?0:.18F*s.muscle+.12F*s.carapace;
-            float reach=1+Math.min(body*.9F,.18F*s.grasp+.14F*s.crest);
-            V mapped=follows?develop(bone,section,s,groundSupport):socket.add(section.sub(root).mul(reach));
+            V mapped=follows?field.point(section):socket.add(section.sub(root).mul(reach));
             for(int i=ring*24;i<ring*24+24;i+=3) {
-                V point=new V(vertices[i],vertices[i+1],vertices[i+2]);
-                V result=follows?develop(bone,point,s,groundSupport):mapped.add(point.sub(section).mul(1+body));
-                if(!follows&&bone.role()>=2&&bone.role()<=5) {
-                    V direction=axis(bone.box());
-                    float sign=Math.abs(bone.box().low().dot(direction))>Math.abs(bone.box().high().dot(direction))?-1:1;
-                    if(groundSupport&&direction.mul(sign).dot(bone.up())<-.65F) {
-                        float floor=bone.box().centre().dot(bone.up())-span(bone.box(),bone.up())*.5F;
-                        result=result.add(bone.up().mul(Math.max(0,floor-result.dot(bone.up()))));
-                    }
+                if(follows){
+                    field.map(vertices[i],vertices[i+1],vertices[i+2],vertices,i);
+                    continue;
                 }
-                vertices[i]=result.x();vertices[i+1]=result.y();vertices[i+2]=result.z();
+                float x=mapped.x()+(vertices[i]-section.x())*(1+body);
+                float y=mapped.y()+(vertices[i+1]-section.y())*(1+body);
+                float z=mapped.z()+(vertices[i+2]-section.z())*(1+body);
+                if(field.planted){
+                    V up=bone.up();
+                    float shift=Math.max(0,field.floor-GrowthField.dot(x,y,z,up));
+                    x+=up.x()*shift;
+                    y+=up.y()*shift;
+                    z+=up.z()*shift;
+                }
+                vertices[i]=x;vertices[i+1]=y;vertices[i+2]=z;
             }
-            if(name.equals("tendril_gland")) {
+            if(gland) {
                 V correction=mapped.sub(centre(vertices,ring));
                 for(int i=ring*24;i<ring*24+24;i+=3){vertices[i]+=correction.x();vertices[i+1]+=correction.y();vertices[i+2]+=correction.z();}
             }
         }
     }
     private static V centre(float[] vertices,int ring) {
-        V sum=new V(0,0,0);for(int i=ring*24;i<ring*24+24;i+=3)sum=sum.add(new V(vertices[i],vertices[i+1],vertices[i+2]));
-        return sum.mul(.125F);
+        float x=0,y=0,z=0;
+        for(int i=ring*24;i<ring*24+24;i+=3){
+            x+=vertices[i];y+=vertices[i+1];z+=vertices[i+2];
+        }
+        return new V(x*.125F,y*.125F,z*.125F);
     }
     private static V axis(Box b){return b.span(0)>b.span(1)&&b.span(0)>b.span(2)?new V(1,0,0):b.span(1)>b.span(2)?new V(0,1,0):new V(0,0,1);}
     // Native ears/fins may be planes. A zero-depth head frame must not turn

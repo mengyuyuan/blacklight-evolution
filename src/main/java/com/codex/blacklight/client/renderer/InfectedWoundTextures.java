@@ -22,14 +22,42 @@ public final class InfectedWoundTextures {
         final ResourceLocation baseId,glowId;
         DynamicTexture baseTex,glowTex;
         boolean hasGlow;
+        private final Skin plain,emissive;
         int epoch;
         long lastUsedFrame;
         Slot(int index){
             this.index=index;
             this.baseId=ResourceLocation.fromNamespaceAndPath("blacklight","dynamic/infected_wound_"+index);
             this.glowId=ResourceLocation.fromNamespaceAndPath("blacklight","dynamic/infected_glow_"+index);
+            plain=new Skin(baseId,null);
+            emissive=new Skin(baseId,glowId);
         }
-        Skin skin(){return new Skin(baseId,hasGlow?glowId:null);}
+        Skin skin(){return hasGlow?emissive:plain;}
+    }
+    // Immutable source pixels only. Several species stages and wound variants
+    // frequently need the same PNG on their first frame. Render-thread owned,
+    // at most 24 * 16,384 RGBA pixels (1.5 MiB), separate from live GL slots.
+    private static final Map<ResourceLocation,NativeImage> ORIGINALS=new LinkedHashMap<>(24,.75F,true);
+    static boolean keepSource(int width,int height){
+        return width>0&&height>0&&(long)width*height<=16384L;
+    }
+    private static NativeImage sourcePixels(Minecraft mc,ResourceLocation texture) throws java.io.IOException {
+        var cached=ORIGINALS.get(texture);
+        if(cached!=null)return cached;
+        var resource=mc.getResourceManager().getResource(texture);
+        if(resource.isEmpty())return null;
+        NativeImage image;
+        try(var in=resource.get().open()){image=NativeImage.read(in);}
+        if(keepSource(image.getWidth(),image.getHeight())){
+            if(ORIGINALS.size()>=24){
+                var entries=ORIGINALS.values().iterator();
+                var old=entries.next();
+                entries.remove();
+                old.close();
+            }
+            ORIGINALS.put(texture,image);
+        }
+        return image;
     }
     private static final Map<Key,Slot> CACHE=new LinkedHashMap<>(POOL_SIZE,.75F,true);
     private static final Deque<Slot> FREE=new ArrayDeque<>(POOL_SIZE);
@@ -58,6 +86,33 @@ public final class InfectedWoundTextures {
     public static ResourceLocation get(ResourceLocation source,String species,List<AuthoredInfectionParts.Wound> wounds){
         return blight(source,species,wounds,0,0).texture();
     }
+    // All small infections start on the first atlas tier. Avoid warming large resource packs.
+    static void prepare(ResourceLocation texture,String species){
+        try{
+            var source=sourcePixels(Minecraft.getInstance(),texture);
+            if(source==null)return;
+            if(ORIGINALS.get(texture)!=source){source.close();return;}
+            if((long)source.getWidth()*source.getHeight()>4096)return;
+            String id="minecraft:"+species;
+            var wounds=AuthoredInfectionParts.preparedWounds(id);
+            int early=level(TissueGrowth.MATURITY_TICKS);
+            int mature=level((TissueGrowth.MATURITY_TICKS+TissueGrowth.HYPERTROPHY_TICKS)/2);
+            for(int variant=0;variant<4;variant++){
+                blight(texture,id,List.of(),1,variant);
+                blight(texture,id,List.of(),early,variant);
+                // A host can enter either the distant atlas or the raised-edge
+                // renderer first. Both share the same original pixels.
+                blight(texture,id,List.of(),mature,variant);
+                blight(texture,id,wounds,mature,variant);
+                // Full evolution uses a distinct key even at the same age. A newly
+                // infected host may already have a wound before its skin darkens.
+                blight(texture,id,wounds,LEVELS+1,variant);
+                if(!wounds.isEmpty())blight(texture,id,wounds,0,variant);
+            }
+        }catch(java.io.IOException|RuntimeException unavailable){
+            BlacklightNeoMod.LOGGER.debug("Cannot prepare wound source {}",texture,unavailable);
+        }
+    }
     public static int level(long age){
         float coverage=.45F*TissueGrowth.progress(age)+.55F*TissueGrowth.overgrowth(age)*.5F;
         return Math.max(0,Math.min(LEVELS,Math.round(coverage*LEVELS)));
@@ -69,9 +124,15 @@ public final class InfectedWoundTextures {
         Key key=new Key(source,species,List.copyOf(wounds),level,variant);
         Slot existing=CACHE.get(key);
         if(existing!=null){existing.lastUsedFrame=frameSeq;recordCapture(existing);return existing.skin();}
-        var mc=Minecraft.getInstance();var resource=mc.getResourceManager().getResource(source);
-        if(resource.isEmpty())return new Skin(source,null);
-        try(var stream=resource.get().open();var original=NativeImage.read(stream)){
+        var mc=Minecraft.getInstance();
+        NativeImage original;
+        try{original=sourcePixels(mc,source);}
+        catch(Exception error){
+            BlacklightNeoMod.LOGGER.warn("Cannot read infection source {}",source,error);
+            return new Skin(source,null);
+        }
+        if(original==null)return new Skin(source,null);
+        try(var owned=ORIGINALS.get(source)==original?null:original){
             int width=original.getWidth(),height=original.getHeight();
             NativeImage image=new NativeImage(width,height,false);
             NativeImage glow=new NativeImage(width,height,true);
@@ -145,6 +206,8 @@ public final class InfectedWoundTextures {
         slot.epoch++;
     }
     public static void reload(){
+        ORIGINALS.values().forEach(NativeImage::close);
+        ORIGINALS.clear();
         var slots=new java.util.ArrayList<>(CACHE.values());
         CACHE.clear();
         for(var slot:slots){try{releaseSlot(slot);}finally{FREE.addLast(slot);}}

@@ -1,9 +1,17 @@
 package com.codex.blacklight.client.model;
 
 import com.codex.blacklight.animation.*;
+import com.codex.blacklight.client.tuning.MercerAppearance;
 import com.codex.blacklight.client.animation.BlacklightRenderPose;
 import com.codex.blacklight.client.renderer.BlacklightBoneRendering;
 import com.codex.blacklight.client.renderer.ConsumeAnatomy;
+import com.codex.blacklight.client.renderer.layer.JacketLayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import com.codex.blacklight.combat.ConsumeGrip;
+import com.codex.blacklight.combat.ConsumeGiverEffect;
+import com.codex.blacklight.combat.ConsumeVisual;
+import com.codex.blacklight.registry.ModAttachments;
 import com.mojang.blaze3d.vertex.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,13 +46,14 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         final int anatomy;
         final BakedVertex[] vertices;
         final BakedVertex[] bridgeVertices;
+        final BakedVertex[] wrist;
         SkinPiece(String bone, ModelPart visibility, float x, float y, float z,
                   float w, float h, float d, float u, float v, float from, float to, float inflation, int anatomy,
-                  BakedVertex[] vertices, BakedVertex[] bridgeVertices) {
+                  BakedVertex[] vertices, BakedVertex[] bridgeVertices, BakedVertex[] wrist) {
             this.bone = bone; this.visibility = visibility;
             this.x = x; this.y = y; this.z = z; this.w = w; this.h = h; this.d = d;
             this.u = u; this.v = v; this.from = from; this.to = to; this.inflation = inflation;
-            this.anatomy = anatomy; this.vertices = vertices; this.bridgeVertices = bridgeVertices;
+            this.anatomy = anatomy; this.vertices = vertices; this.bridgeVertices = bridgeVertices; this.wrist = wrist;
         }
     }
     private final List<SkinPiece> pieces = new ArrayList<>();
@@ -65,6 +74,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     private final Vector3f vertexPoint=new Vector3f(), vertexOther=new Vector3f(), vertexPosition=new Vector3f(), vertexNormal=new Vector3f(), vertexFirstNormal=new Vector3f();
     public BlacklightPlayerModel(ModelPart root, boolean slim) {
         super(root, slim);
+        slimJacket=slim;
         var skeleton = PlayerMotionController.skeleton();
         headBone = skeleton.searchJointByName("Head").getId();
         chestBone = skeleton.searchJointByName("Chest").getId();
@@ -99,7 +109,9 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         BakedVertex[] verts = bakeCube(bone, x, y, z, w, h, d, u, v, from, to, inflation, anatomy);
         BakedVertex[] bridge = (from == 0 && (anatomy == ConsumeAnatomy.RIGHT_ARM || anatomy == ConsumeAnatomy.LEFT_ARM))
                 ? bakeCube(bone, x, y, z, w, h, d, u, v, 0, 2, inflation, anatomy) : null;
-        pieces.add(new SkinPiece(bone,visibility,x,y,z,w,h,d,u,v,from,to,inflation,anatomy,verts,bridge));
+        BakedVertex[] wrist=from>0 && (visibility==leftArm || visibility==rightArm)
+                ?bakeCube(bone,x,y,z,w,h,d,u,v,8,to,inflation,anatomy):null;
+        pieces.add(new SkinPiece(bone,visibility,x,y,z,w,h,d,u,v,from,to,inflation,anatomy,verts,bridge,wrist));
     }
     private void split(String upper,String lower,ModelPart visible,float x,float y,float z,float w,float h,float d,float u,float v,float inflation,int anatomy) {
         add(upper,visible,x,y,z,w,h,d,u,v,0,h/2,inflation,anatomy);
@@ -116,7 +128,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         super.setupAnim(player,swing,amount,age,yaw,pitch);
         resetNativeVisibility(player);
         float partial=renderPartial;
-        pose(BlacklightRenderPose.sample(player,partial));
+        pose(MercerAppearance.fitting(player)?MercerAppearance.samplePreview():BlacklightRenderPose.sample(player,partial));
         footSkinWeight=0;
         if(player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower()==com.codex.blacklight.power.PowerForm.BACKSPINES){
             footSkinWeight=com.codex.blacklight.client.renderer.RoofPerformance.projectPlayer(player,partial,matrices);
@@ -131,9 +143,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                         :net.minecraft.util.Mth.clamp((1.36F-clock.seconds())/.045F,0,1);
             }
         }
-        mercerFrame=MercerPlayerMesh.active(player)?MercerPlayerMesh.get().sample(player,partial,matrices):null;
-        var ysmFrame=com.codex.blacklight.client.compat.YsmAppearanceBridge.frame(player);
-        if(ysmFrame!=null)mercerFrame=ysmFrame;
+        mercerFrame=com.codex.blacklight.client.compat.YsmAppearanceBridge.frame(player);
         // Ordinary equipment layers copy ModelPart transforms. Project the same
         // authored pose into their native frame so equipment follows the body.
         project(head,headBone);project(hat,headBone);project(body,chestBone);project(jacket,chestBone);
@@ -149,14 +159,34 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         var state=player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
         var form=state.getActivePower();
         rightBiological=leftBiological=false;
+        leftCovered=rightCovered=false;
         if(state.isPrototypeMode()) {
             var morph=com.codex.blacklight.client.renderer.WeaponMorphTracker.sample(player,partial);
+            leftCovered=HoodedJacket.coversForearm(morph.coverage(true));
+            rightCovered=HoodedJacket.coversForearm(morph.coverage(false));
             rightBiological=morph.coverage(false)>=.72F;
             leftBiological=morph.coverage(true)>=.72F;
             if(rightBiological){rightArm.visible=false;rightSleeve.visible=false;}
             if(leftBiological){leftArm.visible=false;leftSleeve.visible=false;}
             if(armor.covers(player,"right_arm",partial))rightBiological=false;
             if(armor.covers(player,"left_arm",partial))leftBiological=false;
+        }
+        jacketFit=HoodedJacket.Fit.NONE;
+        legwear=HoodedJacket.Legwear.NONE;
+        int choice=mercerFrame==null?MercerAppearance.jacketChoice(player):0;
+        if(choice!=0){
+            var chest=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+            boolean elytra=chest.is(net.minecraft.world.item.Items.ELYTRA);
+            boolean cloak=player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
+                    && player.getSkin().capeTexture()!=null;
+            legwear=HoodedJacket.Legwear.of(choice,
+                    !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty(),
+                    !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty());
+            jacketFit=HoodedJacket.Fit.of(com.codex.blacklight.client.tuning.JacketPreference.jacketCut(choice),!head.visible || armor.regionGrowth(player,"head",partial)>.12F
+                    || !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty(),
+                    !body.visible || !chest.isEmpty()&&!elytra,elytra || cloak);
+            if(jacketFit.body){jacket.visible=false;leftSleeve.visible=false;rightSleeve.visible=false;}
+            if(jacketFit.up)hat.visible=false;
         }
         if(authoredParts==null)authoredParts=new NativeModelPartState(head,hat,body,jacket,
                 rightArm,rightSleeve,leftArm,leftSleeve,rightLeg,rightPants,leftLeg,leftPants);
@@ -230,17 +260,24 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                         skinMatrices,skinNormals,rightBiological,leftBiological);
                 return;
             }
-            for(var piece:pieces) {
-                BakedVertex[] verts=piece.vertices;
-                if(!piece.visibility.visible) {
-                    boolean bridge=piece.anatomy==ConsumeAnatomy.RIGHT_ARM?rightBiological:piece.anatomy==ConsumeAnatomy.LEFT_ARM&&leftBiological;
-                    if(!bridge||piece.from!=0||piece.bridgeVertices==null)continue;
-                    // The shoulder band shares its top vertices with the chest.
-                    // Its lower vertices overlap the biological shoulder cap.
-                    verts=piece.bridgeVertices;
+            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                for(var piece:pieces) {
+                    BakedVertex[] verts=piece.vertices;
+                    if(!piece.visibility.visible) {
+                        boolean bridge=piece.anatomy==ConsumeAnatomy.RIGHT_ARM?rightBiological:piece.anatomy==ConsumeAnatomy.LEFT_ARM&&leftBiological;
+                        if(!bridge||piece.from!=0||piece.bridgeVertices==null)continue;
+                        // The shoulder band shares its top vertices with the chest.
+                        // Its lower vertices overlap the biological shoulder cap.
+                        verts=piece.bridgeVertices;
+                    }else if(jacketFit.body && (piece.visibility==leftArm && leftCovered || piece.visibility==rightArm && rightCovered)){
+                        // A sharply bent arm can fold the underlying skin through the sleeve.
+                        // Keep only the hand and its overlap at the wrist until the forearm opens.
+                        if(piece.wrist==null)continue;
+                        verts=piece.wrist;
+                    }
+                    if(out instanceof ConsumeAnatomy.Consumer anatomy)anatomy.anatomy(piece.anatomy);
+                    renderBaked(verts,stack,out,light,overlay,color,0,0,group);
                 }
-                if(out instanceof ConsumeAnatomy.Consumer anatomy)anatomy.anatomy(piece.anatomy);
-                renderBaked(verts,stack,out,light,overlay,color);
             }
         }finally{stack.popPose();}
     }
@@ -259,16 +296,32 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         float y0=(y+from-(from==0?a:0))/16,y1=(y+to+(to==h?a:0))/16;
         float row=v+d;
         boolean neck = bone.equals("neck");
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1}},-1,0,0,u,row+from,u+d,row+to);
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}},0,0,-1,u+d,row+from,u+d+w,row+to);
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}},1,0,0,u+d+w,row+from,u+2*d+w,row+to);
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1}},0,0,1,u+2*d+w,row+from,u+2*d+2*w,row+to);
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z1},{x1,y0,z1},{x1,y0,z0},{x0,y0,z0}},0,-1,0,u+d,v,u+d+w,v+d);
-        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}},0,1,0,u+d+w,v,u+d+2*w,v+d);
+        boolean hood=anatomy==ConsumeAnatomy.HEAD && bone.equals("jacket");
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1}},-1,0,0,u,row+from,u+d,row+to);
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}},0,0,-1,u+d,row+from,u+d+w,row+to);
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}},1,0,0,u+d+w,row+from,u+2*d+w,row+to);
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1}},0,0,1,u+2*d+w,row+from,u+2*d+2*w,row+to);
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x0,y0,z1},{x1,y0,z1},{x1,y0,z0},{x0,y0,z0}},0,-1,0,u+d,v,u+d+w,v+d);
+        bakeFace(out,anatomy,neck,hood,y,from,to,new float[][]{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}},0,1,0,u+d+w,v,u+d+2*w,v+d);
         return out.toArray(BakedVertex[]::new);
     }
-    private void bakeFace(List<BakedVertex> out, int anatomy, boolean neck, float pieceY, float from, float to,
+    private void bakeFace(List<BakedVertex> out, int anatomy, boolean neck, boolean hood, float pieceY, float from, float to,
                           float[][] points, float nx, float ny, float nz, float u0, float v0, float u1, float v1) {
+        if(hood){
+            // Split at the central fold before shaping. The skin and helmet keep their vanilla geometry.
+            if(points[0][0]*points[1][0]<0){
+                float[] top={0,points[0][1],points[0][2]},bottom={0,points[3][1],points[3][2]};
+                float mid=(u0+u1)*.5F;
+                bakeFace(out,anatomy,neck,true,pieceY,from,to,new float[][]{points[0],top.clone(),bottom.clone(),points[3]},nx,ny,nz,u0,v0,mid,v1);
+                bakeFace(out,anatomy,neck,true,pieceY,from,to,new float[][]{top,points[1],points[2],bottom},nx,ny,nz,mid,v0,u1,v1);
+                return;
+            }
+            for(var point:points)HoodedJacket.drape(point);
+            var normal=new Vector3f(points[1]).sub(new Vector3f(points[0]))
+                    .cross(new Vector3f(points[3]).sub(new Vector3f(points[0]))).normalize();
+            if(normal.dot(nx,ny,nz)<0)normal.negate();
+            nx=normal.x;ny=normal.y;nz=normal.z;
+        }
         int columns=1;
         int rows=anatomy==ConsumeAnatomy.HEAD&&!neck?1:Math.max(1,(int)Math.ceil(Math.abs(points[3][1]-points[0][1])*16));
         for(int row=0;row<rows;row++)for(int column=0;column<columns;column++) {
@@ -303,7 +356,97 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         out.add(new BakedVertex(-p.x,1.501F-p.y,p.z,-nx,-ny,nz,textureU/64,textureV/64,
                 first,second,weight.secondWeight(),legJoint,kneeJoint,footFactor));
     }
-    private void renderBaked(BakedVertex[] verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color) {
+    // Match the back face's exact rows and bone weights. A small offset keeps the
+    // print above the leather but below the seams. Transparent margins clear the hood.
+    private BakedVertex[] bakeBackPrint(){
+        var p=HoodedJacket.SHELL;
+        float x0=p.x()/16,x1=(p.x()+p.w())/16,y0=p.y()/16,y1=(p.y()+p.h())/16;
+        float z=(p.z()+p.d()+.08F)/16;
+        var vertices=new ArrayList<BakedVertex>();
+        bakeFace(vertices,p.anatomy(),false,false,p.y(),0,p.h(),
+                new float[][]{{x1,y0,z},{x0,y0,z},{x0,y1,z},{x1,y1,z}},0,0,1,0,0,64,64);
+        return vertices.toArray(BakedVertex[]::new);
+    }
+    private BakedVertex[] backPrint;
+    private record JacketPiece(HoodedJacket.Panel panel,BakedVertex[] vertices){}
+    private final boolean slimJacket;
+    private boolean leftCovered,rightCovered;
+    private java.util.List<JacketPiece> jacketParts;
+    private HoodedJacket.Fit jacketFit=HoodedJacket.Fit.NONE;
+    private HoodedJacket.Legwear legwear=HoodedJacket.Legwear.NONE;
+    public boolean hasClothing(AbstractClientPlayer player){
+        return player==renderedPlayer && (jacketFit!=HoodedJacket.Fit.NONE || legwear!=HoodedJacket.Legwear.NONE);
+    }
+    public void renderJacket(AbstractClientPlayer player,PoseStack stack,MultiBufferSource buffers,int light){
+        if(player!=renderedPlayer || matrices==null || skinMatrices==null || mercerFrame!=null)return;
+        if(jacketParts==null){
+            jacketParts=new ArrayList<>();
+            for(var p:HoodedJacket.panels(slimJacket)){
+                var vertices=bakeCube("jacket",p.x(),p.y(),p.z(),p.w(),p.h(),p.d(),0,0,0,p.h(),0,p.anatomy());
+                jacketParts.add(new JacketPiece(p,vertices));
+            }
+        }
+        var camera=net.minecraft.client.Minecraft.getInstance().getCameraEntity();
+        boolean far=camera!=null && player.distanceToSqr(camera)>32*32 && !MercerAppearance.fitting(player);
+        var fabric=far||MercerAppearance.fitting(player)?com.codex.blacklight.client.animation.TravelInertia.Frame.REST
+                :com.codex.blacklight.animation.PlayerMotionController.inertia(player,renderPartial);
+        var stage=ModAttachments.peekData(player,ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);
+        var morph=com.codex.blacklight.client.renderer.WeaponMorphTracker.sample(player,renderPartial);
+        float leftGrowth=morph.coverage(true),rightGrowth=morph.coverage(false);
+        boolean shield=stage==ConsumeVisual.NONE && com.codex.blacklight.power.UtilityPowerSystem.visualWeight(
+                player,com.codex.blacklight.power.PowerForm.SHIELD,renderPartial)>.35F;
+        boolean dual=shield&&com.codex.blacklight.power.ShieldGuard.dual(player);
+        boolean wings=com.codex.blacklight.movement.WingFlightSystem.equipped(player);
+        float flare=HoodedJacket.flare(0,0,0,stage!=ConsumeVisual.NONE);
+        if(wings&&com.codex.blacklight.movement.WingFlightSystem.flying(player))flare=Math.max(flare,.79F);
+        if(far)flare=0;
+        else if(MercerAppearance.fitting(player))flare=MercerAppearance.previewFlare();
+        var scene=ModAttachments.peekData(player,ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);
+        float flow=0;
+        if(scene.active()&&scene.consumerId()==player.getId()){
+            float start=ConsumeGiverEffect.exteriorStart(scene);
+            if(Float.isFinite(start))flow=(scene.elapsed(player.level().getGameTime(),renderPartial)/20F-start)/1.42F;
+        }
+        stack.pushPose();
+        try{
+            BlacklightBoneRendering.skeletonFrame(stack);
+            var out=buffers.getBuffer(RenderType.entityCutout(JacketLayer.FABRIC));
+            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                for(var piece:jacketParts){
+                    var p=piece.panel();
+                    if(p.anatomy()==ConsumeAnatomy.LEFT_LEG || p.anatomy()==ConsumeAnatomy.RIGHT_LEG){
+                        if(!legwear.accepts(p,far) || !(p.anatomy()==ConsumeAnatomy.LEFT_LEG?leftLeg:rightLeg).visible)continue;
+                    }else if(!jacketFit.accepts(p,far))continue;
+                    if(p.anatomy()==ConsumeAnatomy.BODY&&!body.visible || p.anatomy()==ConsumeAnatomy.HEAD&&!head.visible)continue;
+                    if(p.anatomy()==ConsumeAnatomy.LEFT_ARM && (!leftArm.visible || leftBiological))continue;
+                    if(p.anatomy()==ConsumeAnatomy.RIGHT_ARM && (!rightArm.visible || rightBiological))continue;
+                    boolean left=p.anatomy()==ConsumeAnatomy.LEFT_ARM;
+                    if(!HoodedJacket.show(p,left?leftGrowth:rightGrowth,left?shield:dual,wings))continue;
+                    if(out instanceof ConsumeAnatomy.Consumer c)c.anatomy(p.anatomy());
+                    float seam=Math.signum(-p.x()-p.w()*.5F);
+                    float spread=p.anatomy()==ConsumeAnatomy.BODY?Math.max(flare,fabric.panel(seam,p.z()<-2.45F)):0;
+                    int color=HoodedJacket.weave(p,flow,ConsumeGrip.lead(scene.grip()));
+                    renderBaked(piece.vertices(),stack,out,light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,color,
+                            spread,p.z()<-2.45F?seam:0,group);
+                }
+            }
+            if(body.visible && jacketFit.showBackPrint(far) && MercerAppearance.dragonAvailable()){
+                if(backPrint==null)backPrint=bakeBackPrint();
+                var ink=buffers.getBuffer(RenderType.entityCutout(JacketLayer.DRAGON));
+                if(ink instanceof ConsumeAnatomy.Consumer c)c.anatomy(ConsumeAnatomy.BODY);
+                renderBaked(backPrint,stack,ink,light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                        0xffffffff,Math.max(flare,fabric.panel(0,false)),0);
+            }
+        }finally{stack.popPose();}
+    }
+    private void renderBaked(BakedVertex[] verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color,
+                             float spread,float flap) {
+        try(var page=verts.length%4==0?com.codex.blacklight.client.renderer.ShaderQuads.begin(out):null){
+            renderBaked(verts,stack,out,light,overlay,color,spread,flap,page);
+        }
+    }
+    private void renderBaked(BakedVertex[] verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color,
+                             float spread,float flap,com.codex.blacklight.client.renderer.ShaderQuads page) {
         var pose=stack.last().pose();
         for(var v:verts) {
             int first=v.first,second=v.second;
@@ -311,15 +454,27 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             if(footSkinWeight>0&&v.footFactor>0){
                 first=v.legJoint;second=v.kneeJoint;secondWeight=v.footFactor*footSkinWeight;
             }
-            var position=skinMatrices[first].transformPosition(vertexPosition.set(v.px,v.py,v.pz))
-                    .lerp(skinMatrices[second].transformPosition(vertexOther.set(v.px,v.py,v.pz)),secondWeight);
+            float x=v.px,y=v.py,z=v.pz;
+            if(spread>0){
+                float open=spread*HoodedJacket.hem((1.501F-y)*16);
+                x+=open*flap*.052F;
+                y+=open*.046F;
+                z+=open*(z<0?-.046F:.061F);
+            }
+            var position=skinMatrices[first].transformPosition(vertexPosition.set(x,y,z));
             var firstNormal=skinNormals[first].transform(vertexFirstNormal.set(v.nx,v.ny,v.nz));
-            var normal=vertexNormal.set(firstNormal).lerp(skinNormals[second].transform(vertexOther.set(v.nx,v.ny,v.nz)),secondWeight);
-            if(normal.lengthSquared()<1e-8F)normal.set(firstNormal);
+            var normal=vertexNormal.set(firstNormal);
+            if(first!=second&&secondWeight!=0){
+                position.lerp(skinMatrices[second].transformPosition(vertexOther.set(x,y,z)),secondWeight);
+                normal.lerp(skinNormals[second].transform(vertexOther.set(v.nx,v.ny,v.nz)),secondWeight);
+                if(normal.lengthSquared()<1e-8F)normal.set(firstNormal);
+            }
             normal.normalize();
             pose.transformPosition(position);
             stack.last().transformNormal(normal,normal);
-            out.addVertex(position.x,position.y,position.z).setColor(color).setUv(v.u,v.v).setOverlay(overlay).setLight(light).setNormal(normal.x,normal.y,normal.z);
+            // Position and normal are already in the entity render frame.
+            if(page!=null)page.vertex(position.x,position.y,position.z,color,v.u,v.v,overlay,light,normal.x,normal.y,normal.z);
+            else out.addVertex(position.x,position.y,position.z).setColor(color).setUv(v.u,v.v).setOverlay(overlay).setLight(light).setNormal(normal.x,normal.y,normal.z);
         }
     }
 }

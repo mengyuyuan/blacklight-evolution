@@ -93,7 +93,7 @@ public final class TissueEcology {
         var m=MINDS.get(h);long now=h.level().getGameTime();
         return m!=null&&now<m.until&&m.travelling(h,now);
     }
-    private static boolean protectedPrey(Mob mob){
+    static boolean protectedPrey(Mob mob){
         return owned(mob)||claimed(mob)||mob.getPersistentData().getBoolean("BlacklightNaturalInfectionProtected")
                 ||mob.hasCustomName()&&InfectionEcologyConfig.value(InfectionEcologyConfig.PROTECT_NAMED)
                 ||mob instanceof AbstractVillager&&!mob.getTags().contains("BlacklightCityPopulation")
@@ -161,7 +161,7 @@ public final class TissueEcology {
         return !(prey instanceof HiveTendril)&&!prey.isBaby()&&!prey.isInvulnerable()&&!prey.isSpectator()
                 &&(!"water".equals(h.family())||prey.isInWater())
                 &&!prey.isMultipartEntity()&&!protectedPrey(prey)&&!prey.isAlliedTo(h)
-                &&NativeInfectionCombat.validTarget(h,prey)&&h.isWithinRestriction(prey.blockPosition());
+                &&NativeInfectionCombat.validTarget(h,prey)&&InfectedAirTargets.permits(h,prey)&&h.isWithinRestriction(prey.blockPosition());
     }
     static boolean visible(Mob observer,Mob target){
         return observer.hasLineOfSight(target)&&TissueSensory.visuallyOpen(observer,target);
@@ -337,6 +337,7 @@ public final class TissueEcology {
         var pack=new ArrayList<BlacklightInfectedHost>();
         BlacklightInfectedHost leader=null,guard=null,intruder=null;
         Mob best=null,rival=null;
+        boolean localThreat=false;
         TissueCore signal=null;
         Role rivalry=Role.IDLE;
         double top=Double.NEGATIVE_INFINITY;
@@ -381,8 +382,15 @@ public final class TissueEcology {
             double score=TissuePack.hunt(h.distanceTo(mob),hp,hunters,hungry,local)
                     +style.preference(hunters,hp,local,mob.getBbWidth(),mob.getDeltaMovement().lengthSqr()>.01)
                     +(detected==null?0:5);
-            if(score>top){top=score;best=mob;signal=detected;}
+            if(!Double.isFinite(score))continue;
+            boolean threatensHome=local&&(mob.getTarget()==h||mob.getTarget() instanceof BlacklightInfectedHost
+                    ||mob.getTarget() instanceof com.codex.blacklight.entity.BlacklightHive);
+            if(threatensHome&&!localThreat||threatensHome==localThreat&&score>top){
+                top=score;best=mob;signal=detected;localThreat=threatensHome;
+            }
         }
+        // Do not abandon a rooted nest for unrelated distant prey.
+        if(intruder!=null&&!localThreat&&best!=null&&!near(m,best))best=null;
         if(best!=null){
             boolean seen=TissueSensory.visuallyOpen(h,best);
             if(signal!=null&&!TissueSensory.focus(h,best,signal)&&!seen)return;

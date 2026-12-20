@@ -90,7 +90,9 @@ public final class ClientCarryPlacement {
                     net.minecraft.util.Mth.lerp(partial,owner.xRotO,owner.getXRot()),owner,victim,visual,partial)
                 :ConsumePlacementTrack.anchor(visual.origin(),visual.facing(),victim,form,visual.motionProgress(victim.level().getGameTime(),partial),visual.variant()).orElse(current);
         float motion=visual.motionProgress(victim.level().getGameTime(),partial);
-        if(visual.stage()==ConsumeVisual.CONSUME)
+        if(visual.stage()==ConsumeVisual.CONSUME && visual.grip()!=0)
+            goal=com.codex.blacklight.combat.ConsumeGrip.anchor(owner.getPosition(partial),visual.facing(),victim.getBbWidth(),victim.getBbHeight(),visual.grip(),visual.progress(victim.level().getGameTime(),partial));
+        else if(visual.stage()==ConsumeVisual.CONSUME)
             goal=ConsumePlacementTrack.pairedGoal(goal,owner.getPosition(partial),ConsumePlacementTrack.actorAnchor(visual.origin(),visual.facing(),form,motion,false,visual.variant()));
         int gate=com.codex.blacklight.combat.ConsumeVisual.groundGate(visual.form(),visual.variant());
         if(visual.stage()==ConsumeVisual.CONSUME && gate>=0 && visual.elapsed(victim.level().getGameTime(),partial)>=gate){
@@ -102,6 +104,10 @@ public final class ClientCarryPlacement {
         // receiver's 3-tick interpolation by up to ~4 blocks, so the teleport guard stays wider there.
         Vec3 delta=goal.subtract(current);double limit=visual.stage()==ConsumeVisual.CONSUME?Math.max(10,correctionLimit(owner)):correctionLimit(owner);
         if(limit<=0||delta.lengthSqr()>limit*limit)return Vec3.ZERO;
+        if(visual.grip()!=0){
+            var corrected=victim.getBoundingBox().move(goal.subtract(victim.position())).deflate(.015);
+            if(victim.level().getBlockCollisions(victim,corrected).iterator().hasNext())return Vec3.ZERO;
+        }
         var hit=victim.level().clip(new net.minecraft.world.level.ClipContext(current.add(0,victim.getBbHeight()*.5,0),goal.add(0,victim.getBbHeight()*.5,0),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,victim));
         if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS)return Vec3.ZERO;
         // Blend from the frame this client first drew the phase, not the server's start tick:

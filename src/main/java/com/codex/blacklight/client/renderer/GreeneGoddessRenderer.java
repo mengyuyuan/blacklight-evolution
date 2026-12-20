@@ -7,7 +7,7 @@ import com.mojang.math.Axis;
 import com.codex.blacklight.combat.GoddessRig;
 import org.joml.Matrix4f;
 import java.io.*;
-import java.util.zip.GZIPInputStream;
+import com.codex.blacklight.util.PackedGeometry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.*;
@@ -75,19 +75,27 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
 
     private void load() {
         var manager=Minecraft.getInstance().getResourceManager();
-        try (var in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(manager.open(mesh))))) {
-            if(in.readInt()!=0x47464d31) throw new IOException("Unknown Greene mesh version");
-            var parts=new Group[in.readInt()];
-            frames=in.readInt();
-            fps=in.readInt();
+        try {
+            var in = java.nio.ByteBuffer.wrap(PackedGeometry.read(manager.open(mesh)));
+            if(in.getInt()!=0x47464d31) throw new IOException("Unknown Greene mesh version");
+            int groupsCount = in.getInt();
+            frames = in.getInt();
+            fps = in.getInt();
+            if (groupsCount < 1 || frames < 1 || fps < 1
+                    || 4L + frames * 28L > in.remaining() / groupsCount)
+                throw new IOException("Invalid body animation dimensions");
+            var parts = new Group[groupsCount];
             for(int p=0;p<parts.length;p++) {
-                int count=in.readInt();
+                int count = in.getInt();
+                if (count < 0 || count * 36L + frames * 28L > in.remaining())
+                    throw new IOException("Invalid body group size");
                 float[] transforms=new float[frames*7], vertices=new float[count*8];
                 int[] colors=new int[count];
-                for(int i=0;i<transforms.length;i++) transforms[i]=in.readFloat();
+                in.asFloatBuffer().get(transforms);
+                in.position(in.position() + transforms.length * Float.BYTES);
                 for(int i=0;i<count;i++) {
-                    for(int c=0;c<8;c++) vertices[8*i+c]=in.readFloat();
-                    colors[i]=in.readInt();
+                    for(int c=0;c<8;c++) vertices[8*i+c]=in.getFloat();
+                    colors[i]=in.getInt();
                 }
                 int skinIndex=-1;
                 if(p>=35 && vertices.length>0){
@@ -105,7 +113,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
                 for(int stage=0;stage<3;stage++)flows[stage]=GoddessLimbFlow.bind(parts,stage);
             }
             java.util.Arrays.sort(parts,java.util.Comparator.comparingInt(Group::skin));groups=parts;
-        } catch(IOException e) { throw new IllegalStateException("Cannot load the Greene full-body mesh",e); }
+        } catch(IOException | java.nio.BufferUnderflowException e) { throw new IllegalStateException("Cannot load the Greene full-body mesh",e); }
     }
     private Group[] expandedColony(Group[] original){
         var expanded=java.util.Arrays.copyOf(original,GreeneColonies.JOINTS);

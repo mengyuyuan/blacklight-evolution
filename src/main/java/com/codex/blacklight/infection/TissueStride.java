@@ -8,7 +8,27 @@ public final class TissueStride {
 
     @FunctionalInterface
     public interface Cell {
+        default TissueFootfall.Axis strideAxis(){return TissueFootfall.Axis.FORWARD;}
         void box(float x,float y,float z,float dx,float dy,float dz,float pitch,float yaw,float roll,int rgb);
+    }
+
+    public record Step(float travel,float lift) {}
+    /** In support the foot travels backwards five model pixels per cycle, exactly
+     * cancelling the displacement integrated by TissueFootfall on either axis. */
+    public static Step step(float phase,float stride){
+        float walk=Math.max(0F,Math.min(1F,stride));
+        double cycle=phase/TURN;
+        float t=(float)(cycle-Math.floor(cycle));
+
+        // Two feet offset by half a turn share 20% of a cycle in support.
+        // The return curve matches the constant ground velocity at both ends.
+        float travel=1F-t/.30F,clearance=0;
+        if(t>.60F){
+            float u=(t-.60F)/.40F;
+            travel=-1F+2F*u*u*(3F-2F*u)-(4F/3F)*u*(1F-u)*(1F-2F*u);
+            clearance=16F*u*u*(1F-u)*(1F-u)*walk;
+        }
+        return new Step(travel*walk*1.5F,clearance);
     }
 
     /** Phase already includes the caller's left/right and fore/hind offsets.
@@ -30,20 +50,13 @@ public final class TissueStride {
         float sign=side<0?-1F:1F;
         float kneeSign=bend<0?-1F:bend>0?1F:fore?-1F:1F;
         float walk=Math.max(0F,Math.min(1F,stride));
-        double cycle=phase/TURN;
-        float t=(float)(cycle-Math.floor(cycle));
-
-        // Two feet offset by half a turn share 20% of a cycle in support.
-        // The return curve matches the constant ground velocity at both ends.
-        float travel=1F-t/.30F,clearance=0;
-        if(t>.60F){
-            float u=(t-.60F)/.40F;
-            travel=-1F+2F*u*u*(3F-2F*u)-(4F/3F)*u*(1F-u)*(1F-2F*u);
-            clearance=16F*u*u*(1F-u)*(1F-u)*walk;
-        }
+        Step contact=step(phase,walk);
+        float clearance=contact.lift();
         float sole=clearance*(fore?1.08F:.94F);
         float ankle=1.04F*m;
-        float ax=footX+sign*.115F*m*clearance,ay=ankle+sole,az=footZ+travel*walk*1.50F;
+        var axis=out.strideAxis();
+        float offset=contact.travel();
+        float ax=footX+axis.x()*offset+sign*.115F*m*clearance,ay=ankle+sole,az=footZ+axis.z()*offset;
         float dx=ax-x,drop=y-ay,dz=az-z;
         float sagittal=hypot(drop,dz),distance=hypot(sagittal,dx);
         if(drop<=0F)return;

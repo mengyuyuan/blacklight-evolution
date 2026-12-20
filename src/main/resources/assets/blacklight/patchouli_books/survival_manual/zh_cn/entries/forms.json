@@ -5,12 +5,28 @@
   "icon": "blacklight:hive_bone",
   "pages": [
     {
-      "type": "patchouli:text",
-      "text": "按住能力轮盘键（默认 Z）选形态，轮盘内换页可找防御和感知。利爪适合贴身扑击，鞭拳够远，锤拳擅长下砸，肌肉强化提升投掷，刀锋适合追击。锁定（默认 Tab）后再瞄准部位出招。"
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/wing.png"
+      ],
+      "border": true,
+      "text": "展翼后先爬升再前飞。"
     },
     {
       "type": "patchouli:text",
-      "text": "在升级页学移动能力。在空旷地练蓄跳、墙跑、滑翔，再练空中右键重击。学了子弹俯冲后，在滑翔中按住右键蓄势。君主之翼提供另一条飞行路线，按当前绑定和面板提示练起降。"
+      "text": "$(l)移动$()$(br2)在开阔地蓄力跳。跳起后松开跳跃，下降时再次按住进入滑翔。若已解锁君主之翼，可在辅助轮盘选择。跳跃爬升，潜行下降，前推加疾跑加速。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/fall.png"
+      ],
+      "border": true,
+      "text": "先滑翔，再发动俯冲。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)子弹俯冲$()$(br2)滑翔或飞翼飞行中按住使用蓄力，松开发动。普通落体不能直接接俯冲。$(br2)落差影响破坏范围。练习前可去设置关闭方块破坏。$(br2)$(l:blacklight:drills)查看武器连段$(/l)"
     }
   ]
 }

@@ -8,11 +8,96 @@ import java.security.*;
 /** Lossless JSON token transform. Restores the original UTF-8 bytes, not a reserialized JSON tree. */
 public final class CompactJson {
     private static final int MAGIC=0x424a4332; // BJC2
+    private static final int BJC3 = 0x424a4333;
+    private static final double SCALE = 100_000_000.0;
     private CompactJson(){}
+
+    // The profile is mostly 4x4 transforms. Predict the next component from previous
+    // frames or from this frame's axes. Predictions need not hold for scaled or
+    // non-rigid poses: only the cost changes, never a bit of the reconstructed value.
+    private static final class Predictor {
+        private final double[] last = new double[16], older = new double[16];
+        private int cursor;
+
+        private double estimate(int slot, int mode) {
+            if (mode == 0) return last[slot];
+            if (mode == 1) return 2 * last[slot] - older[slot];
+            double a = last[0], b = last[1], c = last[2];
+            double d = last[4], e = last[5], f = last[6];
+            double sign = mode == 2 ? 1 : -1;
+            return switch (slot) {
+                case 2 -> sign * Math.sqrt(Math.max(0, 1 - a * a - b * b));
+                case 5 -> {
+                    double q = b * b + c * c;
+                    yield q == 0 ? 0 : (sign * c * Math.sqrt(Math.max(0, q - d * d)) - a * b * d) / q;
+                }
+                case 6 -> sign * Math.sqrt(Math.max(0, 1 - d * d - e * e));
+                case 8 -> b * f - c * e;
+                case 9 -> c * d - a * f;
+                case 10 -> a * e - b * d;
+                default -> 0;
+            };
+        }
+
+        private static long key(double value, boolean fixed) {
+            return fixed ? Math.round(value * SCALE) : Double.doubleToLongBits(value);
+        }
+
+        private void remember(int slot, double value) {
+            older[slot] = last[slot];
+            last[slot] = value;
+            cursor = (slot + 1) & 15;
+        }
+
+        int encode(double value, int style, boolean first, ByteArrayOutputStream bytes) {
+            int slot = first ? 0 : cursor;
+            boolean fixed = Math.abs(value) < 40_000_000
+                    && Double.doubleToLongBits(Math.round(value * SCALE) / SCALE) == Double.doubleToLongBits(value);
+            long target = key(value, fixed);
+            int modes = switch (slot) {
+                case 2, 5, 6 -> 4;
+                case 8, 9, 10 -> 3;
+                default -> 2;
+            };
+            long best = 0;
+            int predictor = 0, bits = 65;
+            for (int mode = 0; mode < modes && bits != 0; mode++) {
+                long delta = target - key(estimate(slot, mode), fixed);
+                long code = (delta << 1) ^ (delta >> 63);
+                int cost = 64 - Long.numberOfLeadingZeros(code);
+                if (mode != 0 && cost + 2 >= bits) continue;
+                predictor = mode;
+                best = code;
+                bits = cost;
+            }
+            int width = (bits + 7) / 8;
+            for (int j = 0; j < width; j++) {
+                bytes.write((int) best);
+                best >>>= 8;
+            }
+            remember(slot, value);
+            return 1 + width + 9 * (predictor + 4 * (fixed ? style + 3 : style));
+        }
+
+        double decode(int tag, boolean first, InputStream bytes) throws IOException {
+            int slot = first ? 0 : cursor;
+            int width = (tag - 1) % 9, kind = (tag - 1) / 9;
+            if (kind >= 24 || width > bytes.available()) throw new IOException("Invalid JSON residual");
+            long code = 0;
+            for (int i = 0; i < width; i++) code |= (long) bytes.read() << (8 * i);
+            boolean fixed = kind >= 12;
+            long actual = key(estimate(slot, kind & 3), fixed) + ((code >>> 1) ^ -(code & 1));
+            double number = fixed ? actual / SCALE : Double.longBitsToDouble(actual);
+            remember(slot, number);
+            return number;
+        }
+    }
+
     public static byte[] encode(byte[] source)throws IOException{
         var skeleton=new ByteArrayOutputStream(source.length);
         var tags=new ByteArrayOutputStream();var words=new ByteArrayOutputStream();var raw=new ByteArrayOutputStream();
-        var values=new DataOutputStream(words);var literals=new DataOutputStream(raw);long[] history=new long[16];int number=0;
+        var predictor = new Predictor();
+        var literals = new DataOutputStream(raw);
         boolean quoted=false,escaped=false;
         for(int at=0;at<source.length;){
             int b=source[at]&255;
@@ -27,23 +112,45 @@ public final class CompactJson {
                 int begin=at++;
                 while(at<source.length&&numeric(source[at]&255))at++;
                 String token=new String(source,begin,at-begin,StandardCharsets.US_ASCII);
-                try{
-                    double value=Double.parseDouble(token);int style=-1;
-                    if(Double.isFinite(value))for(int candidate=0;candidate<3;candidate++)if(token.equals(format(value,candidate))){style=candidate;break;}
-                    if(style>=0){
-                        tags.write(style+1);long bits=Double.doubleToRawLongBits(value);int atHistory=number++&15;
-                        values.writeLong(bits^history[atHistory]);history[atHistory]=bits;
-                    }else{tags.write(0);byte[] bytes=token.getBytes(StandardCharsets.US_ASCII);literals.writeInt(bytes.length);literals.write(bytes);}
-                }catch(NumberFormatException e){tags.write(0);byte[] bytes=token.getBytes(StandardCharsets.US_ASCII);literals.writeInt(bytes.length);literals.write(bytes);}
+                double value;
+                try {
+                    value = Double.parseDouble(token);
+                } catch (NumberFormatException notNumeric) {
+                    value = Double.NaN;
+                }
+                int style = -1;
+                // Java 17 and 21 can choose different shortest spellings at binary
+                // boundaries and for very large integral doubles. Keep these literal.
+                double magnitude = Math.abs(value);
+                boolean boundary = magnitude > 0 && magnitude < 0.001
+                        && (magnitude < Double.MIN_NORMAL
+                        || (Double.doubleToRawLongBits(value) & 0x000f_ffff_ffff_ffffL) == 0);
+                if (magnitude < 1e15 && !boundary) {
+                    for (int candidate = 0; candidate < 3; candidate++) {
+                        if (token.equals(format(value, candidate))) {
+                            style = candidate;
+                            break;
+                        }
+                    }
+                }
+                boolean first = begin > 0 && source[begin - 1] == '[';
+                if (style >= 0) {
+                    tags.write(predictor.encode(value, style, first, words));
+                } else {
+                    // A literal still occupies its matrix slot. Keep both histories aligned.
+                    predictor.remember(first ? 0 : predictor.cursor, 0);
+                    tags.write(0);
+                    literals.writeInt(at - begin);
+                    literals.write(source, begin, at - begin);
+                }
                 skeleton.write(0);
             }else{skeleton.write(b);at++;}
         }
         if(quoted)throw new IOException("Unterminated JSON string");
         var result=new ByteArrayOutputStream();var out=new DataOutputStream(result);
-        out.writeInt(MAGIC);out.writeInt(source.length);out.writeInt(skeleton.size());out.writeInt(tags.size());out.writeInt(number);out.writeInt(raw.size());
+        out.writeInt(BJC3);out.writeInt(source.length);out.writeInt(skeleton.size());out.writeInt(tags.size());out.writeInt(words.size());out.writeInt(raw.size());
         out.write(sha(source));skeleton.writeTo(out);tags.writeTo(out);
-        byte[] binary=words.toByteArray();
-        for(int lane=0;lane<8;lane++)for(int i=lane;i<binary.length;i+=8)out.writeByte(binary[i]);
+        words.writeTo(out);
         raw.writeTo(out);out.flush();
         return result.toByteArray();
     }
@@ -64,22 +171,35 @@ public final class CompactJson {
     public static byte[] decode(byte[] packed,int maximumBytes)throws IOException{
         if(maximumBytes<0)throw new IOException("Invalid JSON size limit");
         try(var in=new DataInputStream(new ByteArrayInputStream(packed))){
-            if(in.readInt()!=MAGIC)throw new IOException("Unsupported compact JSON");
-            int length=in.readInt(),skeletonLength=in.readInt(),tagCount=in.readInt(),valueCount=in.readInt(),rawLength=in.readInt();
-            if(length<0||length>maximumBytes||skeletonLength<0||skeletonLength>length||tagCount<0||tagCount>skeletonLength
-                    ||valueCount<0||valueCount>tagCount||rawLength<0
-                    ||56L+skeletonLength+tagCount+8L*valueCount+rawLength!=packed.length)throw new IOException("Invalid compact JSON bounds");
-            byte[] expected=in.readNBytes(32),skeleton=in.readNBytes(skeletonLength),tags=in.readNBytes(tagCount);
-            int plane=56+skeletonLength+tagCount,rawOffset=plane+8*valueCount,tagAt=0,valueAt=0;
+            int version = in.readInt();
+            boolean modern = version == BJC3;
+            if (!modern && version != MAGIC) throw new IOException("Unsupported compact JSON");
+            int length = in.readInt(), skeletonLength = in.readInt(), tagCount = in.readInt();
+            int valueCount = in.readInt(), rawLength = in.readInt();
+            long wordBytes = modern ? valueCount : 8L * valueCount;
+            if (length < 0 || length > maximumBytes || skeletonLength < 0 || skeletonLength > length
+                    || tagCount < 0 || tagCount > skeletonLength || valueCount < 0 || wordBytes > 8L * tagCount
+                    || rawLength < 0 || 56L + skeletonLength + tagCount + wordBytes + rawLength != packed.length)
+                throw new IOException("Invalid compact JSON bounds");
+            byte[] expected = in.readNBytes(32), skeleton = in.readNBytes(skeletonLength), tags = in.readNBytes(tagCount);
+            int plane = 56 + skeletonLength + tagCount, rawOffset = plane + (int) wordBytes, tagAt = 0, valueAt = 0;
+            var residuals = new ByteArrayInputStream(packed, plane, (int) wordBytes);
+            var predictor = new Predictor();
             var literal=new DataInputStream(new ByteArrayInputStream(packed,rawOffset,rawLength));long[] history=new long[16];
             var out=new ByteArrayOutputStream(length);
-            for(byte next:skeleton){
+            for (int i = 0; i < skeleton.length; i++) {
+                byte next = skeleton[i];
                 if(next!=0){if(out.size()==length)throw new IOException("Compact JSON overflow");out.write(next);continue;}
                 if(tagAt==tags.length)throw new IOException("Missing compact JSON tag");
                 int tag=tags[tagAt++]&255;byte[] value;
                 if(tag==0){
                     int size=literal.readInt();if(size<1||size>length-out.size()||size>literal.available())throw new IOException("Invalid raw JSON number");
                     value=literal.readNBytes(size);
+                    if (modern) predictor.remember(i > 0 && skeleton[i - 1] == '[' ? 0 : predictor.cursor, 0);
+                } else if (modern) {
+                    double number = predictor.decode(tag, i > 0 && skeleton[i - 1] == '[', residuals);
+                    if (!Double.isFinite(number)) throw new IOException("Non-finite compact JSON number");
+                    value = format(number, ((tag - 1) / 36) % 3).getBytes(StandardCharsets.US_ASCII);
                 }else{
                     if(tag>3||valueAt==valueCount)throw new IOException("Invalid compact JSON number tag");
                     long delta=0;for(int lane=0;lane<8;lane++)delta=(delta<<8)|(packed[plane+lane*valueCount+valueAt]&255L);
@@ -89,7 +209,7 @@ public final class CompactJson {
                 }
                 if(value.length>length-out.size())throw new IOException("Compact JSON overflow");out.write(value);
             }
-            if(tagAt!=tagCount||valueAt!=valueCount||literal.available()!=0||out.size()!=length)throw new IOException("Truncated compact JSON");
+            if(tagAt!=tagCount||(modern ? residuals.available()!=0 : valueAt!=valueCount)||literal.available()!=0||out.size()!=length)throw new IOException("Truncated compact JSON");
             byte[] result=out.toByteArray();if(!MessageDigest.isEqual(expected,sha(result)))throw new IOException("Compact JSON identity mismatch");
             return result;
         }

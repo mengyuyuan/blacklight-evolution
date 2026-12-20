@@ -20,6 +20,14 @@ final class ConsumePresentation {
         return (1+.49*crest*ease(flow/.08))*(1-.64*release);
     }
 
+    // A shorter second contraction follows the main bolus. At rest both are dark.
+    static double bolus(double s,double flow) {
+        double p=1.06-1.34*flow;
+        double head=1-ease(Math.abs(s-p)/.18);
+        double tail=1-ease(Math.abs(s-p-.24)/.095);
+        return (head+.47*tail)*ease(flow/.075)*ease((1-flow)/.14);
+    }
+
     static double bridgeScale(double elapsed,double s,double flow) {
         return ease(elapsed/.075)*(1-flow)*transfer(s,flow);
     }

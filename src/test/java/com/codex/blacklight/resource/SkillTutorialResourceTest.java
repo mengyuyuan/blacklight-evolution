@@ -3,7 +3,7 @@ package com.codex.blacklight.resource;
 import com.codex.blacklight.client.screen.SkillTutorial;
 import com.codex.blacklight.power.*;
 import com.google.gson.*;
-import javax.imageio.ImageIO;
+import com.codex.blacklight.util.TutorialFrames;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -33,13 +33,16 @@ class SkillTutorialResourceTest {
             }
             assertTrue(manifest.has(tutorial.family()),id);
             if(!checked.add(tutorial.family()))continue;
-            try(var stream=resource("tutorials/"+tutorial.family()+".gif");var input=ImageIO.createImageInputStream(stream)){
-                var reader=ImageIO.getImageReadersByFormatName("gif").next();
-                try{reader.setInput(input);int n=reader.getNumImages(true);
-                    assertTrue(n>1&&n<=180);assertEquals(320,reader.getWidth(0));assertEquals(180,reader.getHeight(0));
-                    assertEquals(manifest.getAsJsonObject(tutorial.family()).get("frames").getAsInt(),n);
-                    assertTrue(reader.read(n-1).getWidth()>0);
-                }finally{reader.dispose();}
+            var metadata = manifest.getAsJsonObject(tutorial.family());
+            try (var stream = resource("tutorials/" + tutorial.family() + ".blt")) {
+                var clip = TutorialFrames.unpack(stream.readNBytes(TutorialFrames.MAX_BYTES + 1), () -> false);
+                int count = clip.pixels().size();
+                assertTrue(count > 1 && count <= 180);
+                assertEquals(320, clip.width());
+                assertEquals(180, clip.height());
+                assertEquals(metadata.get("frames").getAsInt(), count);
+                assertEquals(metadata.get("duration_ms").getAsInt(), clip.duration());
+                assertEquals(320 * 180, clip.pixels().get(count - 1).length);
             }
         }
     }

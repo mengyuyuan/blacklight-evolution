@@ -28,7 +28,14 @@ public final class TissueVitalMotion {
             float expansion=bone.role()==1?breath*.45F*band:(breath+pulse+stored)*band;
             return v.add(right.mul(relative.dot(right)*expansion)).add(front.mul(relative.dot(front)*expansion*.6F));
         }
-        public void apply(float[] vertices){for(int i=0;i<vertices.length;i+=3){var v=point(new V(vertices[i],vertices[i+1],vertices[i+2]));vertices[i]=v.x();vertices[i+1]=v.y();vertices[i+2]=v.z();}}
+        public void apply(float[] vertices){apply(vertices,vertices.length);}
+        /** Applies to the live prefix of a renderer-owned workspace. */
+        public void apply(float[] vertices,int length){
+            for(int i=0;i<length;i+=3){
+                var v=point(new V(vertices[i],vertices[i+1],vertices[i+2]));
+                vertices[i]=v.x();vertices[i+1]=v.y();vertices[i+2]=v.z();
+            }
+        }
     }
     public static Field field(Bone bone,TissueVitals.Profile p,CompoundTag state,float time){return bone==null||!p.active()||bone.role()!=0&&bone.role()!=1?null:new Field(bone,p,state,time);}
     /** Movable vent lips and internal sacs share the surface clock; their first ring stays buried. */

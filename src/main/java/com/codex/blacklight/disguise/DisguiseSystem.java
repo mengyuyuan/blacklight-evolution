@@ -98,7 +98,7 @@ public final class DisguiseSystem {
         MorphBodyManager.removeBody(p, true);
         p.setData(ModAttachments.DISGUISE_IDENTITY, identity);
         p.syncData(ModAttachments.DISGUISE_IDENTITY);
-        MorphSkillExecutor.clearCooldowns(p);
+        MorphSkillExecutor.clearSlots(p);
         DisguiseAwareness.newIdentity(p);
         var state = p.getData(ModAttachments.PLAYER_STATE);
         state.captureIdentity(identity.type());
@@ -119,7 +119,8 @@ public final class DisguiseSystem {
                 p.setData(ModAttachments.DISGUISE_IDENTITY,identity);
                 p.syncData(ModAttachments.DISGUISE_IDENTITY);
                 if (skillsChanged) {
-                    MorphSkillExecutor.clearCooldowns(p);
+                    MorphSkillExecutor.clearSlots(p);
+                    MorphSkillExecutor.restoreSlots(p,identity);
                 }
             }
             int skillCount=identity.profile().skills().size();
@@ -145,7 +146,7 @@ public final class DisguiseSystem {
         boolean seen=active(p)&&!witnesses(p).isEmpty();
         p.setData(ModAttachments.DISGUISE_IDENTITY,identity);
         p.syncData(ModAttachments.DISGUISE_IDENTITY);
-        MorphSkillExecutor.clearCooldowns(p);
+        MorphSkillExecutor.clearSlots(p);
         DisguiseAwareness.newIdentity(p);
         var state=p.getData(ModAttachments.PLAYER_STATE);state.captureIdentity(identity.type());
         if(seen)DisguiseAwareness.expose(p,true);
@@ -218,7 +219,7 @@ public final class DisguiseSystem {
             if (p.getData(ModAttachments.DISGUISE_MORPH).started() >= 0) {
                 p.setData(ModAttachments.DISGUISE_MORPH, DisguiseMorph.EMPTY);
             }
-            MorphSkillExecutor.clearCooldowns(p);
+            MorphSkillExecutor.clearSlots(p);
             p.setData(ModAttachments.PLAYER_STATE, state);
             syncAlert(p);
         }
@@ -258,7 +259,7 @@ public final class DisguiseSystem {
         DisguiseAwareness.rememberIdentity(p,old.type());
         p.setData(ModAttachments.DISGUISE_IDENTITY,identity);
         p.syncData(ModAttachments.DISGUISE_IDENTITY);
-        MorphSkillExecutor.clearCooldowns(p);
+        MorphSkillExecutor.clearSlots(p);
         var s=p.getData(ModAttachments.PLAYER_STATE);s.captureIdentity(identity.type());s.setDisguised(false);
         p.setData(ModAttachments.PLAYER_STATE,s);
         DisguiseAwareness.restoreIdentity(p,identity.type());
@@ -311,7 +312,7 @@ public final class DisguiseSystem {
         if(changed){
             s.setDisguised(false);DisguiseAwareness.advanceEpoch(p);
             p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);
-            MorphSkillExecutor.clearCooldowns(p);
+            MorphSkillExecutor.clearSlots(p);
             MorphBodyManager.removeBody(p, true);
             message(p,seen?"disguise_exposed":"disguise_power_body");
         }
@@ -497,7 +498,7 @@ public final class DisguiseSystem {
                     }
                 }
                 s.setDisguised(m.entering());DisguiseAwareness.advanceEpoch(p);
-                MorphSkillExecutor.clearCooldowns(p);
+                MorphSkillExecutor.clearSlots(p);
                 if (!m.entering()) MorphBodyManager.removeBody(p, true);
                 if(seen){DisguiseAwareness.expose(p,false);DisguiseAwareness.expose(p,true);}
                 p.setData(ModAttachments.PLAYER_STATE,s);syncAlert(p);

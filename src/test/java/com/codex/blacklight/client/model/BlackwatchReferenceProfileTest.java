@@ -102,4 +102,21 @@ class BlackwatchReferenceProfileTest {
             }
         }
     }
+
+    @Test void boundChannelsAreImmutableAndKeepLoopAndSingleShotClocks(){
+        var profile=BlackwatchReferenceProfile.load();
+        var walk=profile.bind("walk","Two Hand Carry","rotation");
+        var shot=profile.bind("shoot_standing","Two Hand Carry","position");
+        assertEquals(walk.at(0),walk.at(profile.duration("walk")));
+        assertEquals(walk.at(0),walk.at(Double.NaN));
+        assertEquals(walk.at(0),walk.at(-125));
+        assertEquals(shot.at(profile.duration("shoot_standing")),shot.at(999));
+        var atStart=walk.at(0);
+        var copy=profile.sample("walk","Two Hand Carry","rotation",0);
+        assertEquals(copy[0],atStart.x());
+        copy[0]+=999;
+        assertEquals(atStart.x(),profile.sample("walk","Two Hand Carry","rotation",0)[0]);
+        var absent=profile.bind("none","none","none").at(1);
+        assertEquals(0,absent.x());assertEquals(0,absent.y());assertEquals(0,absent.z());
+    }
 }

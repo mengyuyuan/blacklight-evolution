@@ -6,6 +6,15 @@ package com.codex.blacklight.infection;
 public final class TissueFootfall {
     private static final double TURN=Math.PI*2;
     private float previous,phase,oldStrength,strength;
+    // An axis, not a heading angle: backing up already reverses the phase.
+    public record Axis(float x,float z) {
+        public static final Axis FORWARD=new Axis(0,1);
+    }
+    private float x,oldX,z=1,oldZ=1;
+    public Axis axis(float partial,float xScale,float zScale){
+        float ratio=xScale>0&&zScale>0?zScale/xScale:1;
+        return new Axis((oldX+(x-oldX)*partial)*ratio,oldZ+(z-oldZ)*partial);
+    }
     public static float unit(int kind,float height){
         return Math.max(.1F,height)/switch(kind){
             case TissueCranium.HUMAN -> 18.7F;
@@ -29,10 +38,10 @@ public final class TissueFootfall {
 
     public void advance(double forward,double lateral,float unit){
         if(Math.abs(phase)>256)phase=(float)(phase%TURN);
-        previous=phase;oldStrength=strength;
+        previous=phase;oldStrength=strength;oldX=x;oldZ=z;
         double dist=Math.hypot(forward,lateral);
         if(!Double.isFinite(dist)||!(unit>0)||dist>Math.max(2,unit*6)){
-            previous=phase=oldStrength=strength=0;return;
+            previous=phase=oldStrength=strength=oldX=x=0;oldZ=z=1;return;
         }
         double local=dist/unit;
         // Take shorter steps at a creep. Limit the frequency during knockback.
@@ -43,7 +52,14 @@ public final class TissueFootfall {
         strength+=Math.max(-.32F,Math.min(.48F,target-strength));
         if(local<.00001)return;
         double step=TURN*local/(5*Math.max(.24F,strength));
-        phase+=(float)Math.copySign(Math.min(1.48,step),forward<-.4*dist?-1:1);
+        // Pick the nearest orientation of the stride axis on a lateral reversal.
+        // A/D then reverses foot travel without swapping planted feet.
+        boolean reverse=forward<-.4*dist
+                ||Math.abs(forward)<=.4*dist&&oldStrength>0&&lateral*x+forward*z<-.25*dist;
+        double signed=reverse?-dist:dist;
+        x=(float)(lateral/signed);z=(float)(forward/signed);
+        if(oldStrength==0){oldX=x;oldZ=z;}
+        phase+=(float)Math.copySign(Math.min(1.48,step),signed);
     }
     public float phase(float partial){return previous+(phase-previous)*partial;}
     public float strength(float partial){return oldStrength+(strength-oldStrength)*partial;}

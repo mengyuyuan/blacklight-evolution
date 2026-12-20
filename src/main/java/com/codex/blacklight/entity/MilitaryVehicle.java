@@ -429,6 +429,10 @@ public final class MilitaryVehicle extends Entity {
     }
     /** Server-resolved surface contact; absent contact uses the actual articulated hull. */
     public boolean hurtAt(DamageSource source,float amount,Vec3 contact,Vec3 incoming,VehicleFeedbackMotion.Impact kind){
+        return hurtAt(source,amount,contact,incoming,kind,null);
+    }
+    public boolean hurtAt(DamageSource source,float amount,Vec3 contact,Vec3 incoming,
+                          VehicleFeedbackMotion.Impact kind,PlateImpact strike){
         if (level().isClientSide || destroyed || isRemoved() || isInvulnerableTo(source) || !Float.isFinite(amount) || amount <= 0) return false;
         for(Entity passenger:getPassengers())if(passenger instanceof Player victim){
             if(victim.isCreative()||victim.isSpectator())return false;
@@ -436,14 +440,15 @@ public final class MilitaryVehicle extends Entity {
                     ||level() instanceof net.minecraft.server.level.ServerLevel server&&!server.getServer().isPvpAllowed()))return false;
         }
         mechanicalHealth = Math.max(0, mechanicalHealth-amount); markHurt(); lastHurt=level().getGameTime();
-        hitFeedback(source,amount,contact,incoming,kind);
+        hitFeedback(source,amount,contact,incoming,kind,strike);
         if (mechanicalHealth == 0) destroyOnce(); else syncVehicleState();
         return true;
     }
     private long lastHurt=-100;
     /** Legacy receipt window retained for integrations; the hull renderer uses metallic contact feedback. */
     public boolean hurtFlash(float partial){return level().getGameTime()+partial-entityData.get(STATE).getLong("HurtAt")<8;}
-    private void hitFeedback(DamageSource source,float amount,Vec3 contact,Vec3 incoming,VehicleFeedbackMotion.Impact kind){
+    private void hitFeedback(DamageSource source,float amount,Vec3 contact,Vec3 incoming,
+                             VehicleFeedbackMotion.Impact kind,PlateImpact strike){
         if(!(level() instanceof net.minecraft.server.level.ServerLevel server))return;
         var direct=source.getDirectEntity();var from=direct!=null&&direct!=source.getEntity()?direct.position():source.getSourcePosition();
         if(from==null||!Double.isFinite(from.lengthSqr()))from=position().add(0,definition.height()+1,0);
@@ -458,7 +463,8 @@ public final class MilitaryVehicle extends Entity {
         if(source.getEntity()!=null||source.getSourcePosition()!=null){
             Vec3 p=contact.subtract(position()).yRot((float)Math.toRadians(-getYRot()));
             Vec3 push=incoming.yRot((float)Math.toRadians(-getYRot()));
-            dents=VehicleDeformation.add(dents,VehicleDeformation.contact(chassisId(),p,push,turretYaw,gunPitch,amount,maxHealth()));
+            var panel=VehicleDeformation.contact(chassisId(),p,push,turretYaw,gunPitch,amount,maxHealth());
+            dents=VehicleDeformation.add(dents,strike==null ? panel : strike.press(panel));
         }
         double strength=VehicleFeedbackMotion.strength(amount,maxHealth(),kind);
         // A grazing bullet cannot erase the heavy impulse that just rocked this hull.
@@ -468,7 +474,10 @@ public final class MilitaryVehicle extends Entity {
             var local=contact.subtract(position()).yRot((float)Math.toRadians(-getYRot()));
             impactLever=new Vec3(local.x/(definition.width()*.5),0,local.z/(definition.length()*.5));
         }
-        com.codex.blacklight.firearms.GunplayEffects.vehicleImpact(this,contact,incoming.scale(-1),(float)strength,kind==VehicleFeedbackMotion.Impact.BULLET);
+        // Weapon strikes carry their own plate contact and sound. Keep the real
+        // deformation and suspension impulse, without a second cannon flash.
+        if (kind != VehicleFeedbackMotion.Impact.WEAPON)
+            com.codex.blacklight.firearms.GunplayEffects.vehicleImpact(this,contact,incoming.scale(-1),(float)strength,kind==VehicleFeedbackMotion.Impact.BULLET);
         if(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
             FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.vehicle_hull",getDisplayName(),
                     (int)Math.ceil(mechanicalHealth),(int)maxHealth()));

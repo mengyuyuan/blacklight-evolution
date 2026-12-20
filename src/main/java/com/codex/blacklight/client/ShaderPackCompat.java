@@ -105,12 +105,22 @@ public final class ShaderPackCompat {
         if(active())DEFERRED.add(pass);else pass.run();
     }
 
+    private static long renderFrame;
+    public static long renderFrame(){return renderFrame;}
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void nextRenderFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event){
+        renderFrame++;
+    }
+
     public static void clearClientState(){
+        renderFrame++;
         DEFERRED.clear();
+        com.codex.blacklight.client.renderer.BattleFrames.clear();
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void beginFrame(RenderLevelStageEvent event){
+        com.codex.blacklight.client.renderer.BattleFrames.stage(event);
         // A hidden HUD (F1) skips the GUI event; never replay a stale frame.
         if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){
             DEFERRED.clear();

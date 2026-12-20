@@ -1,4 +1,5 @@
 package com.codex.blacklight.client.animation;
+import com.codex.blacklight.combat.HeavyConsume;
 import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.world.entity.LivingEntity;
 import software.bernie.geckolib.model.GeoModel;
@@ -13,11 +14,20 @@ public final class NativeGeckoConsume {
             return true;
         }
         boolean large=com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage());
-        var projection=com.codex.blacklight.combat.ConsumePlacementTrack.projection(com.codex.blacklight.combat.GrappleMotion.sceneKey(entity,visual),com.codex.blacklight.combat.GrappleMotion.receiverProgress(entity,visual,partial));
+        if(large && HeavyConsume.brood(entity))return false;
+        java.util.Optional<double[]> projection=large && HeavyConsume.braced(entity)
+                ? java.util.Optional.empty() : com.codex.blacklight.combat.ConsumePlacementTrack.projection(com.codex.blacklight.combat.GrappleMotion.sceneKey(entity,visual),com.codex.blacklight.combat.GrappleMotion.receiverProgress(entity,visual,partial));
         var bones=model.getAnimationProcessor().getRegisteredBones();
         if(bones.isEmpty())return false;
         var root=model.getAnimationProcessor().getBone("root");
         if(root!=null){var bind=root.getInitialSnapshot();root.updateRotation(bind.getRotX(),bind.getRotY(),bind.getRotZ());}
+        if (visual.stage() == com.codex.blacklight.combat.ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(entity)) {
+            int joints = HeavyGeckoPose.apply(model, entity, visual, partial);
+            if (joints > 0) {
+                ReceiverPoseDiagnostics.record(entity, model, visual.heavyMove().name(), joints);
+                return true;
+            }
+        }
         var worlds=new java.util.IdentityHashMap<software.bernie.geckolib.cache.object.GeoBone,org.joml.Quaternionf>();
         int bound=0;
         if(projection.isPresent()){

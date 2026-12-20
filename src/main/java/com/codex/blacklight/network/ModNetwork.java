@@ -20,7 +20,7 @@ public final class ModNetwork {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         // Configurable ecology, consume variants and military payloads share one negotiated layout.
-        event.registrar("standalone-100-evolution-ledger")
+        event.registrar("standalone-101-jacket")
                 .playToClient(ContactEffectsPayload.TYPE,ContactEffectsPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.ContactEffectsPresentation.accept(payload)))
                 .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player&&canAct(player))com.codex.blacklight.combat.ContextActionSystem.request(player);}))
                 .playToClient(RagdollImpactPayload.TYPE,RagdollImpactPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.animation.ImpactRagdoll.accept(payload)))
@@ -43,6 +43,14 @@ public final class ModNetwork {
                 .playToClient(TerrainGrabPreviewPayload.TYPE,TerrainGrabPreviewPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.ClientTerrainGrab.accept(payload)))
                 .playToServer(BlockThrowAimPayload.TYPE,BlockThrowAimPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer p){var held=com.codex.blacklight.combat.BlockThrowSystem.held(p);if(held!=null)held.acceptAim(p,new net.minecraft.world.phys.Vec3(payload.x(),payload.y(),payload.z()),payload.assist());}
+                }))
+                .playToServer(JacketPayload.TYPE,JacketPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
+                    if(!(context.player() instanceof ServerPlayer player) || !JacketPayload.valid(payload.choice()))return;
+                    var key=com.codex.blacklight.registry.ModAttachments.PUBLIC_JACKET;
+                    if(com.codex.blacklight.registry.ModAttachments.peekData(player,key,0)==payload.choice())return;
+                    // Withdrawing a public choice must work even after a burst of settings changes.
+                    if(payload.choice()==0 || allowSettingsPacket(player))
+                        player.setData(key,payload.choice());
                 }))
                 .playToServer(WingSpeedPayload.TYPE,WingSpeedPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())&&allowSettingsPacket(player)){

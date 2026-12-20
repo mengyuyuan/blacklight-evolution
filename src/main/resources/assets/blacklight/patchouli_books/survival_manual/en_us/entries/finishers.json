@@ -1,0 +1,32 @@
+{
+  "name": "Finishers and bombs",
+  "category": "blacklight:powers",
+  "sortnum": 3,
+  "icon": "blacklight:tissue_fiber",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/giant.png"
+      ],
+      "border": true,
+      "text": "Weaken, secure, consume."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Large targets$()$(br2)Weaken the target, approach and grab. Press use once attached. Hammer, claws and tendrils have distinct finishers.$(br2)Some bosses require extra steps. Check your objectives and server rules."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/bomb.png"
+      ],
+      "border": true,
+      "text": "Throw the host. Stay clear."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Bio-bomb$()$(br2)Learn the skill and grab ordinary prey. Tap disguise to implant. Hold attack to charge the throw and release promptly.$(br2)Keep allies and builds away from the blast."
+    }
+  ]
+}

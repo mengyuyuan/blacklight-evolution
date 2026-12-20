@@ -41,9 +41,10 @@ public final class BioBombReaction {
         float t=elapsed/fuse;
         float bend,head,lift,spread,twist;
         if (stage==HellerWeaponRules.BIO_BOMB_STAGE_ARMED) {
-            float onset=pulse(elapsed,2.8F,2.8F);
-            float beat=(float)Math.sin(elapsed*.38F + t*t*4F);
-            float tension=smooth(elapsed/5F)*(.46F+.54F*t);
+            float age=now-HellerWeaponRules.bioBombImplantedAt(host)+partial;
+            float onset=pulse(age,2.8F,2.8F);
+            float beat=(float)Math.sin(age*.38F + t*t*4F);
+            float tension=smooth(age/5F)*(.46F+.54F*t);
             float flinch=onset*.8F+tension*(.64F+.36F*beat);
             bend=.18F*flinch;
             head=.22F*flinch-.06F*tension;
@@ -75,14 +76,16 @@ public final class BioBombReaction {
                 ACTIVE.put(model,reaction);
                 float side=cast.left()?-1:1;
                 float w=cast.weight();
-                reaction.rotate(human.body,w*.14F,side*cast.yaw()*w,0);
-                reaction.rotate(human.head,-w*.09F,-side*cast.yaw()*w,0);
+                if(!cast.paired()){
+                    reaction.rotate(human.body,w*.14F,side*cast.yaw()*w,0);
+                    reaction.rotate(human.head,-w*.09F,-side*cast.yaw()*w,0);
+                }
                 var arm=cast.left()?human.leftArm:human.rightArm;
                 float x=(-1.54F-cast.pitch()-arm.xRot)*w;
                 float y=(-side*cast.yaw()-arm.yRot)*w;
                 reaction.rotate(arm,x,y,-arm.zRot*w);
                 if (human instanceof PlayerModel<?> skin) {
-                    reaction.rotate(skin.jacket,w*.14F,side*cast.yaw()*w,0);
+                    if(!cast.paired())reaction.rotate(skin.jacket,w*.14F,side*cast.yaw()*w,0);
                     var sleeve=cast.left()?skin.leftSleeve:skin.rightSleeve;
                     reaction.rotate(sleeve,x,y,-sleeve.zRot*w);
                 }

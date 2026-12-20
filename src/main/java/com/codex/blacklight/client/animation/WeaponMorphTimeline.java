@@ -4,20 +4,49 @@ import com.codex.blacklight.power.PowerForm;
 
 /** Continuous material amounts survive a retarget; no rendered-frame history or wall clock. */
 public final class WeaponMorphTimeline {
-    private final float[] initial=new float[PowerForm.values().length];
+    /** The sleeve stays occupied while an outgoing silhouette collapses into the arm.
+     * On each arm at most one form can own the outer surface, even after an interrupt. */
+    public record Limb(PowerForm form,float growth,float coverage) {
+        static final Limb EMPTY=new Limb(PowerForm.NONE,0,0);
+        static Limb full(PowerForm form,boolean left){
+            return WeaponMorphTiming.arm(form,left)?new Limb(form,1,1):EMPTY;
+        }
+        public float lining(){
+            // The interior must be solid before the player skin is hidden.
+            return smooth((coverage-.12F)/.57F)*smooth((1-growth)/.22F);
+        }
+        Limb toward(PowerForm next,boolean left,float t){
+            if(t<=0)return this;
+            if(t>=1)return full(next,left);
+            if(!WeaponMorphTiming.arm(next,left)){
+                float keep=1-smooth(t/.72F);
+                return keep<=0?EMPTY:new Limb(form,growth*keep,coverage*keep);
+            }
+            float blend=smooth(t),coat=coverage+(1-coverage)*blend;
+            if(form==next)return new Limb(form,growth+(1-growth)*blend,coat);
+            // A partly folded shape needs less time to withdraw. A switch at the
+            // crossover can go directly into regrowth, without an extra pause.
+            float fold=.44F*growth;
+            if(t<fold)return new Limb(form,growth*(1-smooth(t/fold)),coat);
+            return new Limb(next,smooth((t-fold)/(1-fold)),coat);
+        }
+    }
+    private Limb right,left;
+    private float shoulder;
     private PowerForm target,from;
     private double onset,retargetedAt;
     private float duration,initialFlow;
     private boolean longTransform;
     public WeaponMorphTimeline(PowerForm initialForm,double now) {
         target=from=initialForm;onset=now;duration=0;
-        if(WeaponMorphTiming.hasMorph(initialForm))initial[initialForm.ordinal()]=1;
+        right=Limb.full(initialForm,false);left=Limb.full(initialForm,true);
+        shoulder=initialForm==PowerForm.BACKSPINES?1:0;
     }
     public void retarget(PowerForm next,double now,double requestedOnset,float ticks,boolean longTransform) {
         float carriedFlow=flow(now);
-        var previous=weights(now);System.arraycopy(previous,0,initial,0,initial.length);
-        from=PowerForm.NONE;float largest=0;
-        for(var form:PowerForm.values())if(previous[form.ordinal()]>largest){from=form;largest=previous[form.ordinal()];}
+        right=arm(false,now);left=arm(true,now);shoulder=shoulder(now);
+        var largest=right.growth()>=left.growth()?right:left;
+        from=shoulder>largest.growth()?PowerForm.BACKSPINES:largest.growth()>0?largest.form():PowerForm.NONE;
         target=next;retargetedAt=now;onset=Math.max(now,requestedOnset);duration=Math.max(1,ticks);this.longTransform=longTransform;initialFlow=carriedFlow;
     }
     public float phase(double now){return duration<=0?1:clamp((float)((now-onset)/duration));}
@@ -33,14 +62,19 @@ public final class WeaponMorphTimeline {
         float carried=initialFlow*(1-smooth((float)((now-retargetedAt)/Math.min(6,duration))));
         return Math.max(4*phase*(1-phase),carried);
     }
+    public Limb arm(boolean isLeft,double now){
+        return (isLeft?left:right).toward(target,isLeft,phase(now));
+    }
+    public float shoulder(double now){
+        float t=phase(now);
+        return target==PowerForm.BACKSPINES?shoulder+(1-shoulder)*smooth(t):shoulder*(1-smooth(t/.72F));
+    }
     public float[] weights(double now) {
-        float phase=phase(now),in=smooth(phase),out=smooth(phase/.72F);
-        var result=new float[initial.length];
-        for(var form:PowerForm.values()) {
-            if(!WeaponMorphTiming.hasMorph(form))continue;
-            float start=initial[form.ordinal()];
-            result[form.ordinal()]=form==target?start+(1-start)*in:start*(1-out);
-        }
+        float[] result=new float[PowerForm.values().length];
+        var a=arm(false,now);var b=arm(true,now);
+        result[a.form().ordinal()]=a.growth();
+        result[b.form().ordinal()]=Math.max(result[b.form().ordinal()],b.growth());
+        result[PowerForm.BACKSPINES.ordinal()]=shoulder(now);
         return result;
     }
     private static float smooth(float value){float t=clamp(value);return t*t*(3-2*t);}

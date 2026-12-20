@@ -73,6 +73,8 @@ public class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> exte
         ConsumeFracture fragments=!shadow&&ConsumeFracture.visible(entity,partial)?new ConsumeFracture(entity,partial,stack,buffer,ConsumeAbsorptionFx.destination(entity,partial,placement)):null;
         if(visual.active())ConsumeVictimPose.body(entity,stack,partial);
         else if(!(entity instanceof com.codex.blacklight.entity.BlacklightHive)&&!(entity instanceof com.codex.blacklight.entity.EncounterMob mob&&mob.sourcePoseCommitted())&&!com.codex.blacklight.client.animation.NativeReceiverPose.available(entity,partial))com.codex.blacklight.client.animation.HitBodyPose.apply(entity,stack,partial);
+        if(fragments==null&&entity instanceof com.codex.blacklight.entity.BlacklightMutant)
+            buffer=BattleFrames.actor(buffer,getTextureLocation(entity));
         var previousPart=highlightedPart;
         highlightedPart=entity instanceof com.codex.blacklight.entity.EncounterMob mob
                 &&mob.kind()==com.codex.blacklight.entity.EncounterKind.GOLIATH &&ClientTargetLock.entityTarget()==mob

@@ -10,7 +10,10 @@ import net.minecraft.world.phys.Vec3;
 /** Bounded, persistent plastic dents in the authored bone's rest coordinates. */
 public final class VehicleDeformation {
     public static final int LIMIT=16;
-    public record Dent(String bone,Vec3 point,Vec3 inward,double radius,double depth) {
+    public record Dent(String bone,Vec3 point,Vec3 inward,double radius,double depth,PlateImpact imprint) {
+        public Dent(String bone,Vec3 point,Vec3 inward,double radius,double depth) {
+            this(bone,point,inward,radius,depth,null);
+        }
         public Dent {
             if(bone==null||!bone.matches("[a-z0-9_]{1,64}")||!finite(point)||point.lengthSqr()>1024
                     ||!finite(inward)||inward.lengthSqr()<.9||inward.lengthSqr()>1.1
@@ -22,7 +25,11 @@ public final class VehicleDeformation {
     private record Bone(String parent,Vec3 pivot) {}
     private record Skin(String bone,Vec3 low,Vec3 high) {}
     private record Geometry(Map<String,Bone> bones,List<Skin> skin) {}
-    private static final Map<String,Geometry> MODELS=load();
+    // Helicopters read their own damage bones. They never need the ground
+    // chassis table, which is expensive to parse on the first airborne patrol.
+    private static final class Chassis {
+        static final Map<String,Geometry> MODELS=load();
+    }
     private VehicleDeformation(){}
     private static boolean finite(Vec3 v){return v!=null&&Double.isFinite(v.lengthSqr());}
     private static Vec3 vector(JsonArray a){return new Vec3(a.get(0).getAsDouble(),a.get(1).getAsDouble(),a.get(2).getAsDouble()).scale(1/16.0);}
@@ -56,14 +63,14 @@ public final class VehicleDeformation {
         return p;
     }
     public static Vec3 toBody(String chassis,String bone,Vec3 p,double yaw,double pitch){
-        var geometry=MODELS.get(chassis);
+        var geometry=Chassis.MODELS.get(chassis);
         for(String current=bone;current!=null;current=geometry.bones.get(current).parent){
             p=rotate(p,current,yaw,pitch,false).add(geometry.bones.get(current).pivot);
         }
         return p;
     }
     public static Vec3 toBone(String chassis,String bone,Vec3 p,double yaw,double pitch){
-        var geometry=MODELS.get(chassis);var chain=new ArrayDeque<String>();
+        var geometry=Chassis.MODELS.get(chassis);var chain=new ArrayDeque<String>();
         for(String current=bone;current!=null;current=geometry.bones.get(current).parent)chain.addFirst(current);
         for(String current:chain)p=rotate(p.subtract(geometry.bones.get(current).pivot),current,yaw,pitch,true);
         return p;
@@ -72,7 +79,7 @@ public final class VehicleDeformation {
     public static Dent contact(String chassis,Vec3 bodyPoint,Vec3 push,double yaw,double pitch,double damage,double maxHealth){
         if(!finite(bodyPoint)||!finite(push)||push.lengthSqr()<1e-8||!Double.isFinite(damage)||damage<=0||!Double.isFinite(maxHealth)||maxHealth<=0)return null;
         Skin best=null,rayBest=null;Vec3 center=null,normal=null,rayCenter=null,rayNormal=null;double score=Double.POSITIVE_INFINITY,rayScore=Double.POSITIVE_INFINITY;
-        for(var skin:MODELS.get(chassis).skin){
+        for(var skin:Chassis.MODELS.get(chassis).skin){
             Vec3 p=toBone(chassis,skin.bone,bodyPoint,yaw,pitch);
             Vec3 direction=toBone(chassis,skin.bone,bodyPoint.add(push.normalize()),yaw,pitch).subtract(p).normalize();
             // Search exposed faces, rather than moving an interior point to an arbitrary nearest edge.
@@ -108,9 +115,10 @@ public final class VehicleDeformation {
         var result=new ArrayList<>(before);
         for(int i=0;i<result.size();i++){
             var d=result.get(i);
-            if(d.bone.equals(hit.bone)&&d.inward.dot(hit.inward)>.85&&d.point.distanceTo(hit.point)<Math.min(d.radius,hit.radius)*.4){
+            if(d.bone.equals(hit.bone) && PlateImpact.sameCut(d.imprint,hit.imprint)
+                    && d.inward.dot(hit.inward)>.85 && d.point.distanceTo(hit.point)<Math.min(d.radius,hit.radius)*.4){
                 double radius=Math.max(d.radius,hit.radius);
-                result.set(i,new Dent(d.bone,d.point.lerp(hit.point,.2),d.inward,radius,Math.min(Math.min(.6,radius*.55),d.depth+hit.depth*.65)));
+                result.set(i,new Dent(d.bone,d.point.lerp(hit.point,.2),d.inward,radius,Math.min(Math.min(.6,radius*.55),d.depth+hit.depth*.65), hit.imprint));
                 return List.copyOf(result);
             }
         }
@@ -124,27 +132,43 @@ public final class VehicleDeformation {
         return (1-r2)*(1-r2)*(1-a*a)*(1-a*a);
     }
     public static Vec3 offset(List<Dent> dents,Vec3 p){
-        Vec3 shift=Vec3.ZERO;for(var d:dents)shift=shift.add(d.inward.scale(d.depth*weight(d,p)));
+        Vec3 shift=Vec3.ZERO;
+        for(var d:dents){
+            double depth = d.imprint == null ? d.depth * weight(d,p)
+                    : new PlateImpact.Field(d, Double.POSITIVE_INFINITY).displacement(p.x,p.y,p.z);
+            shift=shift.add(d.inward.scale(depth));
+        }
         double length=shift.length();return length>.6?shift.scale(.6/length):shift;
     }
     public static List<Dent> repair(List<Dent> dents,double fraction){
         if(fraction>=.999)return List.of();
-        return dents.stream().filter(d->d.depth*(1-fraction)>.005).map(d->new Dent(d.bone,d.point,d.inward,d.radius,d.depth*(1-fraction))).toList();
+        return dents.stream().filter(d->d.depth*(1-fraction)>.005).map(d->new Dent(d.bone,d.point,d.inward,d.radius,d.depth*(1-fraction),d.imprint)).toList();
     }
     public static ListTag write(List<Dent> dents){
         var list=new ListTag();for(var d:dents){var t=new CompoundTag();t.putString("Bone",d.bone);
             t.putDouble("X",d.point.x);t.putDouble("Y",d.point.y);t.putDouble("Z",d.point.z);
             t.putDouble("NX",d.inward.x);t.putDouble("NY",d.inward.y);t.putDouble("NZ",d.inward.z);
-            t.putDouble("Radius",d.radius);t.putDouble("Depth",d.depth);list.add(t);}return list;
+            t.putDouble("Radius",d.radius);t.putDouble("Depth",d.depth);
+            if(d.imprint!=null){
+                t.putString("Tool",d.imprint.tool().name());
+                t.putLong("Stroke",d.imprint.token());
+                t.putFloat("Impulse",d.imprint.force());
+            }
+            list.add(t);}return list;
     }
     public static List<Dent> read(String chassis,ListTag list){
-        return read(list,bone->MODELS.get(chassis).skin.stream().anyMatch(s->s.bone.equals(bone)));
+        return read(list,bone->Chassis.MODELS.get(chassis).skin.stream().anyMatch(s->s.bone.equals(bone)));
     }
     public static List<Dent> read(ListTag list,java.util.function.Predicate<String> knownBone){
         var result=new ArrayList<Dent>();for(int i=0;i<Math.min(LIMIT,list.size());i++)try{
             var t=list.getCompound(i);String bone=t.getString("Bone");
             if(!knownBone.test(bone))continue;
-            result.add(new Dent(bone,new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z")),new Vec3(t.getDouble("NX"),t.getDouble("NY"),t.getDouble("NZ")),t.getDouble("Radius"),t.getDouble("Depth")));
+            PlateImpact imprint=null;
+            if(t.contains("Tool"))try{
+                imprint=new PlateImpact(com.codex.blacklight.combat.HullImpact.valueOf(t.getString("Tool")),
+                        t.getLong("Stroke"),t.getFloat("Impulse"));
+            }catch(IllegalArgumentException ignored){ /* keep the base dent from a newer save */ }
+            result.add(new Dent(bone,new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z")),new Vec3(t.getDouble("NX"),t.getDouble("NY"),t.getDouble("NZ")),t.getDouble("Radius"),t.getDouble("Depth"),imprint));
         }catch(IllegalArgumentException ignored){}return List.copyOf(result);
     }
 }

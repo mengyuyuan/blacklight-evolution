@@ -58,6 +58,8 @@ public final class TissueRebody {
         };
     }
     private final TissueSkeleton.Rig out;
+    private MorphPosture.Motion movement=MorphPosture.Motion.REST;
+    public TissueRebody moving(MorphPosture.Motion motion){movement=motion;return this;}
     private final TissueLineage f;
     private final Pattern type;
     private final Mode mode;
@@ -106,7 +108,7 @@ public final class TissueRebody {
     public void draw(float yaw,float pitch){
         if(type==Pattern.NEWT||type==Pattern.BURROWER){lowWalker(yaw,pitch,0);return;}
         switch(type){
-            case GEL,HINGE,ORBIT,INSTAR -> TissueAberrants.draw(out,mode,id,f,time,phase,speed,hit,yaw,pitch);
+            case GEL,HINGE,ORBIT,INSTAR -> TissueAberrants.draw(out,mode,id,f,time,phase,speed,hit,yaw,pitch,plant,movement);
             case WEB -> spider(yaw,pitch);
             case FUSE -> vessel(yaw,pitch);
             case STALKER,REVENANT,LONGARM,SEER,TUSK,RIME -> upright(yaw,pitch);
@@ -203,15 +205,23 @@ public final class TissueRebody {
                 box(n%2==1?RED:PLATE,x+s*.95F*width,y+.21F,z,.45F,.83F,.44F*span,.14F,0,.19F*s);
             }
         }
+        float sc=water?.61F:.79F;
+        var axis=out.strideAxis();
+        // The limb geometry is miniature. Its foot still travels in the body's physical frame.
+        var step=new TissueFootfall.Axis(axis.x()/sc,axis.z()/sc);
+        TissueStride.Cell limb=new TissueStride.Cell(){
+            @Override public TissueFootfall.Axis strideAxis(){return step;}
+            @Override public void box(float a,float b,float c,float w,float h,float d,float p,float q,float r,int rgb){
+                out.box(a*sc,b*sc,c*sc,w*sc,h*sc,d*sc,p,q,r,rgb);
+            }
+        };
         for(int s=-1;s<=1;s+=2)for(int i=0;i<2;i++){
             boolean fore=i==0;
-            float sc=water?.61F:.79F;
             float root=(fore?.5F:-.5F)*wave+s*.71F*trunk;
             float z=fore?front:-span;
             float px=root+s*(water?2.52F:1.45F);
             float shift=phase+((fore==(s>0))?PI:0);
-            TissueStride.leg((a,b,c,w,h,d,p,q,r,rgb)->out.box(a*sc,b*sc,c*sc,w*sc,h*sc,d*sc,p,q,r,rgb),
-                    s,fore,true,root/sc,(base+.08F)/sc,z/sc,px/sc,(z+(fore?.69F:-.52F))/sc,shift,
+            TissueStride.leg(limb,s,fore,true,root/sc,(base+.08F)/sc,z/sc,px/sc,(z+(fore?.69F:-.52F))/sc,shift,
                     plant,.82F,fore?-1.12F:1.28F,DARK,HIDE,PLATE,MUSCLE,water?0xda7989:BONE);
         }
         float x=-wave*.5F,y=base+.15F,z=-span;
@@ -395,7 +405,10 @@ public final class TissueRebody {
         neck(cy+1.69F-.26F*hit,cz+2.36F+.71F*hit,narrow?.87F:1.13F,yaw,pitch,.07F,(narrow?.96F:1.03F)+f.jaw()*.11F);
     }
     private void spider(float yaw,float pitch){
-        float y=Math.max(2.47F,4.32F+bob-.84F*hit+.15F*lung),z=2.23F+1.3F*hit;
+        var axis=out.strideAxis();
+        float tuck=movement.lift(),brace=movement.crouch();
+        float y=Math.max(2.47F,4.32F+bob-.84F*hit+.15F*lung-.72F*brace+.38F*tuck),z=2.23F+1.3F*hit;
+        yaw-=.22F*movement.turn();
         float radius=3.44F+.78F*weight;
         box(DARK,0,y,z,6.97F,4.04F,6.41F,.12F,0,0);
         ray(MUSCLE,0,y,z,0,y+1.27F,-4.07F,4.52F,3.69F);
@@ -412,14 +425,17 @@ public final class TissueRebody {
         for(int s=-1;s<=1;s+=2){
             for(int j=0;j<4;j++){
                 float offset=phase+PI*((s>0?1:0)+j);
-                float swing=Math.max(0,-cos(offset))*plant;
+                var step=TissueStride.step(offset,plant);
+                float swing=step.lift();
+                float drift=step.travel();
                 float spread=1.61F*sin(j*PI/3);
                 float hz=z+1.4F-1.31F*j,x=s*2.87F;
-                float kx=s*(6.87F+spread+.62F*reach);
-                float kz=hz+(1.47F-j)*2.13F;
+                float kx=s*(6.87F+spread+.62F*reach-.94F*tuck)+axis.x()*drift*.48F-.41F*movement.turn();
+                float kz=hz+(1.47F-j)*2.13F+axis.z()*drift*.37F;
                 float ky=y+2.32F+1.07F*reach+1.62F*swing+(s==side&&j==0?1.06F*age:0);
-                float fx=s*(8.13F+spread)+s*reach,fy=.61F+swing*1.42F;
-                float fz=(1.43F-j)*4.37F+sin(offset)*plant*1.36F;
+                float fx=s*(8.13F+spread+reach-1.68F*tuck+.48F*brace)+axis.x()*drift;
+                float fy=.61F+swing*1.42F+tuck*1.92F;
+                float fz=(1.43F-j)*4.37F+axis.z()*drift;
                 float m=j==0&&s==side?1.38F:1;
                 ray(MUSCLE,x,y,hz,kx,ky,kz,1.27F*m,1.17F*m);
                 ray(PLATE,x,y+.61F,hz,kx,ky+.42F,kz,1.49F*m,1.02F*m);
@@ -1209,6 +1225,9 @@ public final class TissueRebody {
     // The burrowing form pushes from a low coxa to a broad outside knee.
     private void ovScuttle(float yaw,float pitch,boolean fast){
         boolean web=type==Pattern.WEB,mite="minecraft:endermite".equals(id);
+        var axis=out.strideAxis();
+        float tuck=movement.lift(),brace=movement.crouch();
+        yaw-=.22F*movement.turn();
         int n=web?6:mite?6:7;
         float front=web?3.08F:mite?3.85F:4.76F;
         float stride=web?1.91F:mite?1.69F:1.99F;
@@ -1216,9 +1235,10 @@ public final class TissueRebody {
         float px=0,py=0,pz=0;
         for(int i=0;i<n;i++){
             float t=i/(float)(n-1),wave=sin(phase-.85F*i),arch=sin(t*PI);
-            float x=(web?.37F:.97F)*speed*wave+.22F*sin(.16F*time-i*.67F);
+            float x=(web?.37F:.97F)*speed*wave+.22F*sin(.16F*time-i*.67F)
+                    +movement.turn()*(t-.37F)*(web?1.2F:2.35F);
             float y=h+.48F*bob+.14F*lung+arch*(web?1.73F:fast?.41F:1.13F)
-                    +(web?1.03F*t:-.45F*t)-.61F*hit*(1-t);
+                    +(web?1.03F*t:-.45F*t)-.61F*hit*(1-t)-.62F*brace*(1-t)+tuck*arch*.6F;
             float z=front-stride*i+.94F*hit*(1-t);
             float w=(web?3.42F+.93F*arch:mite?3.28F:2.87F)+(fast?-.47F:.58F)+.41F*weight;
             w*=web?1-.26F*t*t:1+.13F*arch-.53F*t*t;
@@ -1237,15 +1257,16 @@ public final class TissueRebody {
                         -.27F,-.14F*s,.19F*s);
                 if(web&&i>3)continue;
                 float stroke=phase-i*(web?PI:2.53F)+(s<0?PI:0);
-                float lift=Math.max(0,-sin(stroke));lift=lift*lift*plant;
-                float sweep=cos(stroke)*plant;
+                var step=TissueStride.step(stroke,plant);
+                float lift=step.lift(),sweep=step.travel();
                 float anchor=web?2.64F:w*.76F;
                 float kneeY=y+(web?(fast?2.67F:1.28F):fast?1.35F:.26F)+lift+big*.38F;
-                float kneeX=x+s*(web?7.4F+.82F*arch:w+1.28F+big*.37F);
-                float kneeZ=web?4.79F-i*3.02F:z+1.12F+sweep*.57F;
-                float footX=s*(web?(fast?8.34F:9.96F)+arch:w+(fast?1.31F:2.12F));
-                float footY=.65F+lift*(web?1.53F:.91F);
-                float footZ=(web?6.32F-i*4.35F:front-stride*i-.69F)+sweep*(web?1.41F:.98F);
+                float kneeX=x+s*(web?7.4F+.82F*arch:w+1.28F+big*.37F)+axis.x()*sweep*.48F-s*.73F*tuck;
+                float kneeZ=(web?4.79F-i*3.02F:z+1.12F)+axis.z()*sweep*.47F;
+                float footX=s*(web?(fast?8.34F:9.96F)+arch:w+(fast?1.31F:2.12F))
+                        +axis.x()*sweep+s*(.49F*brace-tuck*(web?1.61F:.93F));
+                float footY=.65F+lift*(web?1.53F:.91F)+tuck*(web?1.95F:1.06F);
+                float footZ=(web?6.32F-i*4.35F:front-stride*i-.69F)+axis.z()*sweep;
                 float mass=web?(i==0?1.47F:1.17F):fast?.81F:1;
                 ray(MUSCLE,x+s*anchor,y,z,kneeX,kneeY,kneeZ,1.39F*mass,1.17F*mass);
                 box(HIDE,kneeX,kneeY,kneeZ,1.63F*mass,1.39F*mass,1.74F*mass,.31F,.12F*s,.19F*s);

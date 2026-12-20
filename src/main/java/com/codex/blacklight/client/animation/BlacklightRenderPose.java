@@ -197,7 +197,9 @@ public final class BlacklightRenderPose {
         if(dodge.clipId().startsWith("spines_")&&!dodge.clipId().startsWith("spines_scapula")
                 &&dodge.active(PlayerMotionController.actionTime(entity,partial)))
             return net.minecraft.util.Mth.rotLerp(partial,entity.yHeadRotO,entity.yHeadRot);
-        if(dodge.clipId().equals("basic_dodge_roll")&&dodge.active(com.codex.blacklight.animation.PlayerMotionController.actionTime(entity,partial)))return dodge.yaw();
+        if((dodge.clipId().equals("basic_dodge_roll")||entity.onGround()
+                &&com.codex.blacklight.animation.LandingMotionPolicy.ROLL.equals(dodge.clipId()))
+                &&dodge.active(com.codex.blacklight.animation.PlayerMotionController.actionTime(entity,partial)))return dodge.yaw();
         float body=net.minecraft.util.Mth.rotLerp(partial,entity.yBodyRotO,entity.yBodyRot);
         var weapon=entity.getData(ModAttachments.WEAPON_VISUAL);
         float facing=NativeConsumePose.facing(entity,weapon.spec()==null?entity.getYRot():weapon.yaw(),partial);

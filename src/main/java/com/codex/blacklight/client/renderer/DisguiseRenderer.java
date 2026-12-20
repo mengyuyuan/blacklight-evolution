@@ -61,7 +61,7 @@ public final class DisguiseRenderer {
             try{
                 var entity=identity.entityType().create(p.level());
                 if(entity instanceof Mob m){
-                    try{m.load(identity.appearance().copy());}catch(Throwable ignored){}
+                    try{m.load(identity.bodyTag());}catch(Throwable ignored){}
                     if(m instanceof com.codex.blacklight.entity.EncounterMob encounter
                             && encounter.kind()==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE){
                         encounter.applyMorphGreeneForm(identity.greeneForm());
@@ -77,6 +77,7 @@ public final class DisguiseRenderer {
                         String coreId = identity.appearance().getString("BlacklightNativeCore");
                         if (coreId.isBlank()) coreId = com.codex.blacklight.infection.NativeTissue.coreId(m);
                         tissue.putString("Core", coreId);
+                        identity.restoreNativeGenes(tissue);
                         tissue.putLong("SampledAt", p.level().getGameTime());
                         m.setData(ModAttachments.NATIVE_TISSUE, tissue);
                     }

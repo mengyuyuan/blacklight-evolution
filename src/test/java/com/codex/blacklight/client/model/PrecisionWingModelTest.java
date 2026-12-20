@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.model;
 
 import com.codex.blacklight.animation.PrecisionWingPose;
+import com.codex.blacklight.animation.WingManeuver;
 import com.codex.blacklight.animation.SovereignWingMotion;
 import com.codex.blacklight.animation.BlacklightSkeleton;
 import com.codex.blacklight.animation.BlacklightPose;
@@ -88,13 +89,22 @@ class PrecisionWingModelTest {
             }
             samples.add(near.stream().mapToInt(Integer::intValue).toArray());
         }
-        for(String clip:FlightAnimationClips.names())for(int frame=0;frame<3;frame++){
-            var body=skeleton.getPoseMatrices(FlightAnimationClips.sample(clip,FlightAnimationClips.duration(clip)*frame/3));
+        var moves=java.util.Map.of("right",WingManeuver.measure(0,1.25,0,0),"left",WingManeuver.measure(0,-1.25,0,0),
+                "reverse",WingManeuver.measure(-1.25,0,0,0),"ascend",WingManeuver.measure(0,0,.52,0),
+                "descend",WingManeuver.measure(0,0,-.52,0),"bank",WingManeuver.measure(1,.2,0,9),
+                "dive",WingManeuver.measure(1,0,-1,0));
+        var clips=new ArrayList<>(FlightAnimationClips.names());
+        clips.addAll(moves.keySet());
+        for(String clip:clips)for(int frame=0;frame<3;frame++){
+            var maneuver=moves.get(clip);
+            var body=skeleton.getPoseMatrices(maneuver!=null?maneuver.body(frame*.8,true):
+                    FlightAnimationClips.sample(clip,FlightAnimationClips.duration(clip)*frame/3));
             var chest=new Matrix4f(body[skeleton.chest.getId()]).mul(new Matrix4f(bind[skeleton.chest.getId()]).invert());
             var relative=new Matrix4f(body[skeleton.head.getId()]).mul(new Matrix4f(bind[skeleton.head.getId()]).invert()).invert().mul(chest);
             var axis=SovereignWingMotion.strokeAxis(chest.getUnnormalizedRotation(new Quaternionf()));
             for(int steering=-1;steering<=1;steering++)for(int phase:new int[]{0,3,5,8}){
                 var pose=SovereignWingMotion.sample(phase/12.,1,1,.8F,1,steering,clip.equals("takeoff")?1:0,steering,clip.equals("brake")?1:0,1);
+                if(maneuver!=null)pose=maneuver.wings(pose,1,0,0);
                 var stack=new PoseStack();stack.mulPose(relative);model.prepare(pose,axis,1,1,0);model.prepareRender(stack);
                 for(int surface=0;surface<model.surfaceCount();surface++){
                     if(model.part(surface)==0)continue;

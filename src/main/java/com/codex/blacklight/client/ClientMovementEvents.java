@@ -251,6 +251,9 @@ public final class ClientMovementEvents {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
+        com.codex.blacklight.client.tuning.MercerAppearance.sync(minecraft);
+        // Remote gait still advances when a disguise or grapple owns local controls.
+        PrototypeAnimationController.tickObservers(minecraft);
         // Consume queued clicks even in menus or another form; never dodge later from a stale press.
         boolean directDodge=false;
         while(DODGE.consumeClick()) directDodge=true;
@@ -531,7 +534,7 @@ public final class ClientMovementEvents {
                         * MovementUpgrade.sprintMultiplier(minecraft.player
                         .getData(ModAttachments.PLAYER_STATE).getMovementUpgradeMask()));
         event.setNewFovModifier((float)(event.getFovModifier()
-                * (1.0D + MovementTuningSettings.fovBoost() * ratio)));
+                * (1.0D + MovementTuningSettings.fovBoost() * ratio * PresentationSettings.fov())));
     }
 
     /** Uses the same input ownership and terrain clearance as the server. */

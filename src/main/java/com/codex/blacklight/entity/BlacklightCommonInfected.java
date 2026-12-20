@@ -19,6 +19,9 @@ import net.minecraft.world.level.Level;
 
 /** Replenishable food tier; real meals and surplus-cohort development share one safe promotion. */
 public final class BlacklightCommonInfected extends Monster implements GreeneMolt.Captive {
+    @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){
+        return new com.codex.blacklight.infection.PursuitNavigation(this,level);
+    }
     private static final EntityDataAccessor<Long> ATTACK_STARTED=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Integer> ATTACK_HAND=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> APPEARANCE=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.INT);
@@ -79,12 +82,14 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
                         && ally.hasLineOfSight(attacker)) super.alertOther(ally, attacker);
             }
         }.setAlertOthers());
+        targetSelector.addGoal(1,new com.codex.blacklight.infection.HiveAlarm(this));
         targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
     }
     public boolean validTarget(LivingEntity target){
         if(target==null||target==this||!target.isAlive()||isAlliedTo(target))return false;
         if(target instanceof Player p)return !p.isCreative()&&!p.isSpectator()&&!com.codex.blacklight.disguise.DisguiseSystem.fooled(this,p);
-        return target instanceof Mob&&!BlacklightInfectionSystem.isInfected(target);
+        // isAlliedTo already rejects infected mobs, including native modded hosts.
+        return target instanceof Mob;
     }
     @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)||super.isAlliedTo(other);}
     private boolean restrained(){return com.codex.blacklight.combat.ImpactControl.stunned(this)
@@ -123,15 +128,16 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     @Override protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damage){return net.minecraft.sounds.SoundEvents.PLAYER_HURT;}
     @Override protected net.minecraft.sounds.SoundEvent getDeathSound(){return com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.COMMON_DEATH);}
     private final class CivilianAttackGoal extends Goal{
+        private final com.codex.blacklight.infection.InfectedPursuit groupMove=new com.codex.blacklight.infection.InfectedPursuit(BlacklightCommonInfected.this);
         private int cooldown,sequence,leapCooldown,repathTicks;private LivingEntity committed;private float committedYaw;
         private boolean launched,leapHit,leapTracking;private float previousLeapYaw;private net.minecraft.world.phys.Vec3 previousLeap;
         CivilianAttackGoal(){setFlags(java.util.EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public boolean canUse(){return validTarget(attackStarted()>=0?committed:getTarget())&&combatAvailable();}
         @Override public boolean canContinueToUse(){return canUse();}
-        @Override public void stop(){endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;repathTicks=0;}
+        @Override public void stop(){groupMove.stop();endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;repathTicks=0;}
         private void chase(LivingEntity target){
-            if(repathTicks>0&&!getNavigation().isDone()){repathTicks--;return;}
+            if(repathTicks>0){repathTicks--;return;}
             getNavigation().moveTo(target,1.25);repathTicks=distanceToSqr(target)>100?12:6;
         }
         @Override public void tick(){
@@ -141,6 +147,7 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
             if(leapCooldown>0)leapCooldown--;
             setAggressive(true);getLookControl().setLookAt(target,25,25);
             if(start<0&&leapExitWeight()>0){chase(target);return;}
+            if(start<0&&groupMove.steer(target)){repathTicks=0;return;}
             if(start>=0){
                 getNavigation().stop();setYRot(committedYaw);yBodyRot=committedYaw;yHeadRot=committedYaw;
                 if(!validTarget(target)||hurtTime>0||restrained()){cancelAttack();cooldown=10;committed=null;return;}

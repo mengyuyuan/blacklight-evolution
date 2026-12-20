@@ -30,6 +30,11 @@ public final class EvolvedCombat {
     public void acceptedShield(float reduction){specials.acceptedShield(reduction);}
     public net.minecraft.nbt.CompoundTag saveSpecials(){return specials.save();}
     public void loadSpecials(net.minecraft.nbt.CompoundTag tag){specials.load(tag);}
+    public boolean airReady(LivingEntity target){
+        return host.evolvedAction().isEmpty()
+                ? host.organActionCore()==null&&cooldown==0&&specials.airReady()
+                : EvolvedSpecialMove.VOLLEY.key.equals(host.evolvedAction())&&host.evolvedSpecialTarget()==target.getId();
+    }
     public boolean acceptImpact(){return poise.accept(host.level().getGameTime());}
     public boolean controlProtected(){return host.isEvolved()&&poise.protectedAt(host.level().getGameTime());}
     public void interruptForHit(){interrupt();cooldown=4;}
@@ -46,15 +51,15 @@ public final class EvolvedCombat {
         if(leapCooldown>0)leapCooldown--;if(pathCooldown>0)pathCooldown--;if(counterCooldown>0)counterCooldown--;
         if(tauntCooldown>0)tauntCooldown--;
         var target=host.getTarget();
-        if(!valid(target)){if(!host.evolvedAction().isEmpty()||host.evolvedEngaged())interrupt();host.setTarget(null);return false;}
+        if(!valid(target)){specials.coolIdle();if(!host.evolvedAction().isEmpty()||host.evolvedEngaged())interrupt();host.setTarget(null);return false;}
         host.setEvolvedEngaged(true);host.getLookControl().setLookAt(target,30,30);
         double gap=gap(target);
         // A nearby enemy on another footing needs a path, not a ground combo
         // which repeatedly stops navigation against the face of the step.
-        boolean changeFooting=gap<=4.5&&(Math.abs(target.getY()-host.getY())>.6 || host.horizontalCollision&&gap>1.7);
+        boolean changeFooting=!InfectedAirTargets.airborne(target)&&gap<=4.5&&(Math.abs(target.getY()-host.getY())>.6 || host.horizontalCollision&&gap>1.7);
         if(host.organActionCore()!=null)return host.organAbilities().tick();
         if(specials.tick(target,host.evolvedAction().isEmpty()&&cooldown==0&&!changeFooting))return true;
-        if(InfectedAirContact.aircraft(target)!=null){host.getNavigation().stop();return true;}
+        if(InfectedAirTargets.airborne(target)){host.getNavigation().stop();return true;}
         if(host.evolvedAction().startsWith("taunt_")&&(gap<2.8||gap>8||threatening(target)||!host.hasLineOfSight(target))){
             host.setEvolvedAction("");anchor=null;cooldown=2;pathCooldown=0;
         }

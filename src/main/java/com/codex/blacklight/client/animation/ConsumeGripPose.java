@@ -27,6 +27,10 @@ public final class ConsumeGripPose {
                               BlacklightPose pose,ConsumeVisual visual,float partial) {
         // A detached preview has no physical receiver to fit. Keep its authored pose.
         if(actor==null||victim==null)return;
+        if(visual.grip()!=0 && visual.stage()==ConsumeVisual.CONSUME){
+            fitLowGrip(actor,victim,armature,pose,visual,partial);
+            return;
+        }
         if(fittedStrike(visual)){
             if(visual.form()==PowerForm.NONE.ordinal() && visual.variant()==ConsumeVariant.BEATDOWN)
                 BeatdownMountPose.apply(actor,victim,visual,armature,pose,partial);
@@ -62,6 +66,68 @@ public final class ConsumeGripPose {
         var blended=BlacklightPose.interpolatePose(original,pose,weight);
         pose.getJointTransformData().putAll(blended.getJointTransformData());
     }
+    private static void fitLowGrip(LivingEntity actor,LivingEntity victim,com.codex.blacklight.animation.BlacklightSkeleton rig,
+                                   BlacklightPose pose,ConsumeVisual scene,float partial){
+        float t=scene.progress(actor.level().getGameTime(),partial);
+        int grip=scene.grip(),side=ConsumeGrip.side(grip);
+        boolean one=ConsumeGrip.kind(grip)==ConsumeGrip.SMALL,heavy=ConsumeGrip.heavy(grip),standing=ConsumeGrip.upright(grip);
+        int lead=ConsumeGrip.lead(grip);
+        float weight=ConsumeGrip.ease(t/(ConsumeGrip.quick(grip)?.065F:.12F))*ConsumeGrip.ease((.78F-t)/.23F);
+        if(weight<=0)return;
+        float drop=ConsumeGrip.fold(grip,t,true);
+        Vec3 forward=Vec3.directionFromRotation(0,scene.facing()),left=new Vec3(forward.z,0,-forward.x);
+        double neck=one||standing?0:ConsumeGrip.kind(grip)==ConsumeGrip.REAR?.14:-.28;
+        double height=one?.53:standing?.77-.11*drop:heavy?.74-.115*drop:.69-.18*drop;
+        Vec3 point=ConsumeVictimPose.point(victim,new Vec3(0,victim.getBbHeight()*height,neck*victim.getBbWidth()),partial)
+                .add(victim.getPosition(partial)).add(com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(victim,partial));
+        if(point.distanceToSqr(actor.getPosition(partial))>9)return;
+        // Anchor the feet before reaching. Pull and settle into the planted leg while the other arm balances.
+        float turn=ConsumeGrip.ease(t/.23F)*weight;
+        if(heavy||standing||one){
+            float load=heavy?.88F:standing&&ConsumeGrip.kind(grip)==ConsumeGrip.REAR?.67F:one?.12F:.40F;
+            float squat=load*weight*(.28F+.72F*drop);
+            var root=pose.orElseEmpty("Root");
+            root.translation().mul(1-weight).add(0,-.118F*squat,0);
+            root.rotation().slerp(new org.joml.Quaternionf(),weight*.92F);
+            for(String leg:new String[]{"R","L"}){
+                int sign=leg.equals("R")?-1:1;
+                float bend=sign==lead?.76F:.45F;
+                pose.orElseEmpty("Thigh_"+leg).rotation().slerp(new org.joml.Quaternionf()
+                        .rotationXYZ(-bend*squat,sign*.08F,sign*load*.24F),weight);
+                pose.orElseEmpty("Leg_"+leg).rotation().slerp(new org.joml.Quaternionf()
+                        .rotationX(1.45F*bend*squat),weight);
+            }
+            pose.orElseEmpty("Torso").rotation().slerp(new org.joml.Quaternionf().rotationXYZ(
+                    .05F+.20F*squat,lead*turn*(heavy?.42F:.24F),-lead*squat*.12F),weight);
+            pose.orElseEmpty("Chest").rotation().slerp(new org.joml.Quaternionf()
+                    .rotationXYZ(.08F+.16F*drop,lead*turn*.12F,lead*.08F),weight);
+        }
+        var chest=rig.getBoundTransformFor(pose,rig.chest).getTranslation(new org.joml.Vector3f());
+        BlacklightBoneIk.aimJoint(rig,pose,rig.torso,rig.chest,chest.add(.08F*side*weight,
+                (one||standing?-.025F:-.10F)*weight,(standing||one?-.05F:-.16F)*weight));
+        if(one){
+            String free=lead<0?"L":"R";
+            pose.orElseEmpty("Arm_"+free).rotation().slerp(new org.joml.Quaternionf()
+                    .rotationXYZ(.44F-.27F*turn,0,lead*(.38F+.32F*turn)),weight);
+            pose.orElseEmpty("Hand_"+free).rotation().slerp(new org.joml.Quaternionf().rotationX(-.31F),weight);
+            fitPalm(actor,rig,pose,scene,partial,lead<0?"R":"L",point,weight);
+            return;
+        }
+        if(standing||heavy){
+            double half=Math.min(.29,victim.getBbWidth()*(standing?.30:.24));
+            boolean rear=ConsumeGrip.kind(grip)==ConsumeGrip.REAR;
+            Vec3 guide=point.add(left.scale(lead*half)).add(0,rear?.085:.025,0);
+            Vec3 support=point.add(left.scale(-lead*half)).add(forward.scale(rear?.09:-.07)).add(0,heavy?-.145:-.23,0);
+            fitPalm(actor,rig,pose,scene,partial,lead<0?"R":"L",guide,weight);
+            fitPalm(actor,rig,pose,scene,partial,lead<0?"L":"R",support,weight*ConsumeGrip.ease((t-.04F)/.13F));
+            return;
+        }
+        double width=Math.min(.27,victim.getBbWidth()*.26);
+        fitPalm(actor,rig,pose,scene,partial,"R",point.add(left.scale(-width)).add(forward.scale(side*.12)),weight);
+        fitPalm(actor,rig,pose,scene,partial,"L",point.add(left.scale(width)).add(forward.scale(-side*.12)),
+                weight*ConsumeGrip.ease((t-.045F)/.12F));
+    }
+
     private static boolean fittedStrike(ConsumeVisual scene){
         return scene.form()==PowerForm.MUSCLE_MASS.ordinal() || scene.form()==PowerForm.NONE.ordinal() && switch(scene.variant()){
             case ConsumeVariant.DEFAULT,ConsumeVariant.HEAD_STOMP,ConsumeVariant.KNEE_HEAD,ConsumeVariant.BEATDOWN -> true;

@@ -12,7 +12,12 @@ public record GunplayFeedbackPayload(int actor,int weapon,int event,int impact,d
     public static final StreamCodec<RegistryFriendlyByteBuf,GunplayFeedbackPayload> STREAM_CODEC=StreamCodec.of(
         (b,p)->{b.writeVarInt(p.actor);b.writeVarInt(p.weapon);b.writeByte(p.event);b.writeByte(p.impact);b.writeDouble(p.x);b.writeDouble(p.y);b.writeDouble(p.z);b.writeDouble(p.endX);b.writeDouble(p.endY);b.writeDouble(p.endZ);b.writeFloat(p.nx);b.writeFloat(p.ny);b.writeFloat(p.nz);b.writeFloat(p.size);b.writeLong(p.seed);},
         b->new GunplayFeedbackPayload(b.readVarInt(),b.readVarInt(),b.readUnsignedByte(),b.readUnsignedByte(),b.readDouble(),b.readDouble(),b.readDouble(),b.readDouble(),b.readDouble(),b.readDouble(),b.readFloat(),b.readFloat(),b.readFloat(),b.readFloat(),b.readLong()));
-    public boolean valid(){return weapon>=0&&weapon<16&&event>=0&&event<=2&&impact>=0&&impact<=3
+    public static final int HULL_STRIKE = 3;
+
+    public boolean valid(){
+        boolean strike = event == HULL_STRIKE && actor >= 0 && weapon >= 0 && weapon < 8 && impact == 3
+                && size > 0 && size <= 2.5F && Math.abs(nx*nx + ny*ny + nz*nz - 1) < .01F;
+        return (strike || weapon>=0&&weapon<16&&event>=0&&event<=2&&impact>=0&&impact<=3)
             &&Double.isFinite(x)&&Double.isFinite(y)&&Double.isFinite(z)&&Double.isFinite(endX)&&Double.isFinite(endY)&&Double.isFinite(endZ)
             &&Math.abs(x)<=30000100&&Math.abs(z)<=30000100&&Math.abs(y)<4096&&Math.abs(endY)<4096
             &&Math.abs(endX-x)<=512&&Math.abs(endY-y)<=512&&Math.abs(endZ-z)<=512

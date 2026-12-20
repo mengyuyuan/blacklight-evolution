@@ -52,6 +52,16 @@ public final class TerrainImpactEffects {
     }
 
     public static boolean emit(Entity actor,BlockHitResult contact,float radius,boolean heavy) {
+        return emit(actor,contact,radius,heavy,true);
+    }
+
+    static boolean emitWeapon(net.minecraft.server.level.ServerPlayer actor,BlockHitResult contact,float radius,WeaponMove move) {
+        // The dive already sent its height-scaled wave at touchdown. Keep the
+        // material debris and impulse, but don't stamp a second decal over it.
+        return emit(actor,contact,radius,move.quake(),move!=WeaponMove.BULLETDIVE_DROP);
+    }
+
+    private static boolean emit(Entity actor,BlockHitResult contact,float radius,boolean heavy,boolean sendWave) {
         if(!(actor.level() instanceof ServerLevel level)||!Float.isFinite(radius)||radius<=0
                 ||contact.getType()!=HitResult.Type.BLOCK||contact.getDirection()!=Direction.UP)return false;
         var center=contact.getLocation();
@@ -66,8 +76,10 @@ public final class TerrainImpactEffects {
             disturbItems(actor,center,radius,heavy?.35:.18);
             return true;
         }
-        PacketDistributor.sendToPlayersNear(level,null,center.x,center.y,center.z,80,
-                new CombatImpactPayload(center.x,center.y,center.z,radius,true));
+        if(sendWave){
+            PacketDistributor.sendToPlayersNear(level,null,center.x,center.y,center.z,80,
+                    new CombatImpactPayload(center.x,center.y,center.z,radius,true));
+        }
         var samples=surfaces(actor,center,radius);
         for(int i=0;i<samples.size();i+=3) {
             var sample=samples.get(i);

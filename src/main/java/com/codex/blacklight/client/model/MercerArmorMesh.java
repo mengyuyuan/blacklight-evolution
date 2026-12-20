@@ -56,7 +56,6 @@ public final class MercerArmorMesh {
         }
         return instance;
     }
-    public static boolean active(AbstractClientPlayer player){return MercerPlayerMesh.active(player)&&get()!=null;}
     public static void invalidate(){instance=null;attempted=false;}
     public static float growth(AbstractClientPlayer player,int region,float partial) {
         return BlockArmorModel.get().regionGrowth(player,REGIONS[region],partial);

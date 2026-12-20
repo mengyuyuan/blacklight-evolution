@@ -634,6 +634,10 @@ public final class MorphSkillExtractor {
         if (kind == SkillKind.NATIVE_MELEE || "preset:horse_kick".equals(idLow) || "native_melee".equals(idLow)) {
             return SkillFamily.MELEE;
         }
+        // "brood" is the species name in these two exact ids. The generic
+        // summon heuristic would collapse the pod throw into the AoE burst.
+        if ("preset:broodmother_spore_burst".equals(idLow)) return SkillFamily.AOE_SLAM;
+        if ("preset:broodmother_cocoon_toss".equals(idLow)) return SkillFamily.RANGED_GENERIC;
         if ("trait:climb".equals(idLow)) return SkillFamily.CLIMB;
         if ("trait:swim".equals(idLow)) return SkillFamily.SWIM;
         if ("trait:flap".equals(idLow)) return SkillFamily.FLAP;

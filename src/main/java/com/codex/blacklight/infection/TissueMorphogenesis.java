@@ -1,11 +1,20 @@
 package com.codex.blacklight.infection;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Species-independent organ growth from native bone surfaces. No animal assets,
  * entity registry names, game/client classes or bounding-box pillars are inputs. */
 public final class TissueMorphogenesis {
     public static final int MAX_BONES=16,MAX_FACES=1600;
+
+    /** Resolve package-private body components when preparing the client mesh library. */
+    public static void prepareRenderTypes(){
+        TissueSystems.class.getNestMembers();
+        TissueGirdle.class.getNestMembers();
+        TissueExomorph.class.getNestMembers();
+        TissueLateBody.class.getNestMembers();
+    }
     public record V(float x,float y,float z) {
         public V add(V v){return new V(x+v.x,y+v.y,z+v.z);}
         public V sub(V v){return new V(x-v.x,y-v.y,z-v.z);}
@@ -44,22 +53,32 @@ public final class TissueMorphogenesis {
     private static final float[][] RING={{-1,-.82F},{-.82F,-1},{.82F,-1},{1,-.82F},{1,.82F},{.82F,1},{-.82F,1},{-1,.82F}};
     private TissueMorphogenesis(){}
 
+    private static final Pattern CAMEL=Pattern.compile("([a-z])([A-Z])");
+    private static final Pattern NUMBER=Pattern.compile("([a-zA-Z])([0-9])");
+    private static final Pattern LETTER=Pattern.compile("([0-9])([a-zA-Z])");
+    private static final Pattern BREAKS=Pattern.compile("[^a-z0-9]+");
+    private static final Set<String> HEAD_WORDS=Set.of("head","skull","cranium");
+    private static final Set<String> TAIL_WORDS=Set.of("tail","caudal");
+    private static final Set<String> TRUNK_WORDS=Set.of("body","torso","chest","ribcage","spine","pelvis","hips","thorax","abdomen","waist","trunk");
+    private static final Set<String> ARM_WORDS=Set.of("arm","forearm","bicep","hand","claw","pincer","paw","elbow","shoulder","wing","foreleg","flipper","fl","fr");
+    private static final Set<String> LEG_WORDS=Set.of("leg","thigh","femur","shin","calf","knee","foot","ankle","hindleg","bl","br","rl","rr");
+    private static final Set<String> SUPPORT_WORDS=Set.of("leg","foreleg","hindleg","foot","ankle","shin","knee","thigh");
+
     /** Whole semantic words, including camelCase; "heart" is not an ear/head. */
     public static int semanticRole(String name) {
-        String normalized=name.replaceAll("([a-z])([A-Z])","$1_$2")
-                .replaceAll("([a-zA-Z])([0-9])","$1_$2")
-                .replaceAll("([0-9])([a-zA-Z])","$1_$2")
-                .toLowerCase(Locale.ROOT);
-        Set<String> words=new HashSet<>(Arrays.asList(normalized.split("[^a-z0-9]+")));
-        if(!Collections.disjoint(words,Set.of("head","skull","cranium")))return 1;
-        if(!Collections.disjoint(words,Set.of("tail","caudal")))return 6;
-        if(!Collections.disjoint(words,Set.of("body","torso","chest","ribcage","spine","pelvis","hips","thorax","abdomen","waist","trunk")))return 0;
+        String normalized=CAMEL.matcher(name).replaceAll("$1_$2");
+        normalized=NUMBER.matcher(normalized).replaceAll("$1_$2");
+        normalized=LETTER.matcher(normalized).replaceAll("$1_$2").toLowerCase(Locale.ROOT);
+        Set<String> words=new HashSet<>(Arrays.asList(BREAKS.split(normalized)));
+        if(!Collections.disjoint(words,HEAD_WORDS))return 1;
+        if(!Collections.disjoint(words,TAIL_WORDS))return 6;
+        if(!Collections.disjoint(words,TRUNK_WORDS))return 0;
         boolean left=words.contains("left")||words.contains("l")||words.contains("fl")||words.contains("bl")||words.contains("rl");
         boolean right=words.contains("right")||words.contains("r")||words.contains("fr")||words.contains("br")||words.contains("rr");
         if(!left&&!right)return -1;
-        if(!Collections.disjoint(words,Set.of("arm","forearm","bicep","hand","claw","pincer","paw","elbow","shoulder","wing","foreleg","flipper","fl","fr"))
+        if(!Collections.disjoint(words,ARM_WORDS)
                 ||words.contains("front")&&words.contains("leg"))return left?3:2;
-        if(!Collections.disjoint(words,Set.of("leg","thigh","femur","shin","calf","knee","foot","ankle","hindleg","bl","br","rl","rr")))return left?5:4;
+        if(!Collections.disjoint(words,LEG_WORDS))return left?5:4;
         return -1;
     }
 
@@ -97,6 +116,28 @@ public final class TissueMorphogenesis {
         return generate(seed,input,organs,-1);
     }
     public static Plan generate(long seed,List<Bone> input,boolean organs,int donorPlan) {
+        return generatePrepared(seed,prepareRig(input),organs,donorPlan);
+    }
+
+    /** Immutable rest-frame measurements shared by all organ variants of this model.
+     * Never holds a live entity, pose, or a mesh returned by generatePrepared. */
+    public static final class PreparedRig {
+        private final List<Bone> bones;
+        private final Bone trunk;
+        private final boolean upright;
+        private final BodyPlan shape;
+        private final Set<String> proximalLimbs;
+
+        private PreparedRig(List<Bone> bones,Bone trunk,boolean upright,BodyPlan shape,Set<String> proximalLimbs) {
+            this.bones=bones;
+            this.trunk=trunk;
+            this.upright=upright;
+            this.shape=shape;
+            this.proximalLimbs=proximalLimbs;
+        }
+    }
+
+    public static PreparedRig prepareRig(List<Bone> input) {
         // Volume, semantic role and the full bone path make selection independent
         // of map iteration order. Tiny details/invalid planes never become trunks.
         var bones=TissueSilhouette.bind(inferRoles(input).stream().sorted(Comparator
@@ -107,26 +148,40 @@ public final class TissueMorphogenesis {
         boolean upright=trunk!=null&&Math.abs(trunk.up.dot(axis(longest(trunk.box))))>.65F;
         BodyPlan shape=bones.stream().filter(b->b.role>=2&&b.role<=5).count()>=6?BodyPlan.RADIAL
                 :upright?BodyPlan.UPRIGHT:BodyPlan.QUADRUPED;
-        TissueCore core=TissueCore.forSeed(seed);
         var proximalLimbs=new HashSet<String>();
         for(var b:bones)if(b.role>=2&&b.role<=5)
             for(var other:bones)if(other!=b&&other.role==b.role&&other.path.startsWith(b.path+"/")){proximalLimbs.add(b.path);break;}
+        return new PreparedRig(bones,trunk,upright,shape,Set.copyOf(proximalLimbs));
+    }
+
+    private static final BodyPlan[] PLANS=BodyPlan.values();
+    public static Plan generatePrepared(long seed,PreparedRig rig,boolean organs,int donorPlan) {
+        var bones=rig.bones;
+        var trunk=rig.trunk;
+        boolean upright=rig.upright;
+        var proximalLimbs=rig.proximalLimbs;
+        BodyPlan organShape=donorPlan>=0&&donorPlan<PLANS.length?PLANS[donorPlan]:rig.shape;
+        TissueCore core=TissueCore.forSeed(seed);
+        int dominant=TissueOrgans.dominantArm(seed);
         var result=new ArrayList<Region>();int budget=0,organCount=0;
         for(var b:bones) {
             long key=TissueGrowth.mix(seed^b.path.hashCode());var meshes=new ArrayList<Mesh>();
-            int phase=b.role==0||b.role==1?0:b.role==TissueOrgans.dominantArm(seed)?1:2;
-            BodyPlan organShape=donorPlan>=0&&donorPlan<BodyPlan.values().length?BodyPlan.values()[donorPlan]:shape;
+            int phase=b.role==0||b.role==1?0:b.role==dominant?1:2;
             if(b.role==1)head(meshes,b,key,organs,organShape,core);else envelope(meshes,b,key,phase,upright);
             float[][] outlet=null;
             if(organs&&b==trunk){outlet=gland(meshes,b,seed);carapace(meshes,b,key,upright,core);ribCage(meshes,b,key,upright,core);}
-            if(organs&&b.role>=2&&b.role<=5&&!proximalLimbs.contains(b.path)&&!wingBone(b.path)&&(b.role==TissueOrgans.dominantArm(seed)||TissueGrowth.sample(key,3)>.3F)) {
+            if(organs&&b.role>=2&&b.role<=5&&!proximalLimbs.contains(b.path)&&!wingBone(b.path)&&(b.role==dominant||TissueGrowth.sample(key,3)>.3F)) {
                 extremity(meshes,b,key,phase,upright,donorPlan);
             }
             for(int i=0;i<meshes.size();i++)meshes.set(i,TissueSilhouette.fit(b,TissueHypertrophy.extend(b,meshes.get(i),seed)));
             outlet=TissueHypertrophy.extendPoints(outlet,b,seed);
-            int faces=meshes.stream().mapToInt(m->m.faces.length).sum();
+            int faces=0,parts=0;
+            for(var mesh:meshes){
+                faces+=mesh.faces.length;
+                if(!mesh.skin)parts++;
+            }
             if(budget+faces>MAX_FACES)continue;
-            organCount+=(int)meshes.stream().filter(m->!m.skin).count();
+            organCount+=parts;
             budget+=faces;Box box=b.box;
             boolean support=b.role>=2&&b.role<=5&&(!upright||b.role>=4||legBone(b.path));
             result.add(new Region(b.path,b.path,b.role,new float[]{box.low.x,box.low.y,box.low.z,box.high.x,box.high.y,box.high.z},List.copyOf(meshes),outlet,b,support));
@@ -525,9 +580,9 @@ public final class TissueMorphogenesis {
     private static V axis(int a){return a==0?X:a==1?Y:Z;}
     private static float sample(long seed,int index,float lo,float hi){return lo+(hi-lo)*TissueGrowth.sample(seed,index);}
     static boolean legBone(String path) {
-        String leaf=path.substring(path.lastIndexOf('/')+1).replaceAll("([a-z])([A-Z])","$1_$2").toLowerCase(Locale.ROOT);
-        Set<String> words=new HashSet<>(Arrays.asList(leaf.split("[^a-z0-9]+")));
-        return !Collections.disjoint(words,Set.of("leg","foreleg","hindleg","foot","ankle","shin","knee","thigh"));
+        String leaf=CAMEL.matcher(path.substring(path.lastIndexOf('/')+1)).replaceAll("$1_$2").toLowerCase(Locale.ROOT);
+        Set<String> words=new HashSet<>(Arrays.asList(BREAKS.split(leaf)));
+        return !Collections.disjoint(words,SUPPORT_WORDS);
     }
     private static void envelope(List<Mesh> out,Bone b,long key,int phase,boolean upright) {
         Box box=b.box;int along=longest(box),a=(along+1)%3,c=(along+2)%3;
@@ -769,35 +824,32 @@ public final class TissueMorphogenesis {
             List<List<Section>> keys,V a,V b,V up,V forward,long seed) {
         if(!skin&&keys.getFirst().size()==3)keys=smooth(keys);
         if(!skin)return blocks(name,phase,motion,hinge,pivots,keys,a,b,up,forward,seed);
-        int sections=keys.getFirst().size();float[][] stages=new float[3][sections*8*3];
-        for(int k=0;k<3;k++)for(int r=0;r<sections;r++)for(int s=0;s<8;s++) {
-            float x=RING[s][0],y=RING[s][1];if(skin){x=Math.copySign(1,x);y=Math.copySign(1,y);}
-            float swell=1;
-            if(skin&&k>0){
-                // Grown hide stays a cuboid section (MC style). One swell per
-                // ring: per-corner noise and ROUND corners made a soft, curved hull.
-                float grow=k==2?1:.45F;
-                swell=1+(.07F+TissueGrowth.sample(seed,r*8+400)*.07F)*grow*(r==0||r==sections-1?.4F:1);
+        int sections=keys.get(0).size();float[][] stages=new float[3][sections*8*3];
+        for(int k=0;k<3;k++)for(int r=0;r<sections;r++) {
+            // Cuboid skin sections have one swell per ring and square corners.
+            var section=keys.get(k).get(r);
+            float grow=k==2?1:.45F;
+            float swell=k==0?1:1+(.07F+TissueGrowth.sample(seed,r*8+400)*.07F)*grow*(r==0||r==sections-1?.4F:1);
+            for(int s=0;s<8;s++){
+                float x=Math.copySign(1,RING[s][0]),y=Math.copySign(1,RING[s][1]);
+                writePoint(stages[k],(r*8+s)*3,section.centre,a,x*section.width*swell,b,y*section.depth*swell);
             }
-            var section=keys.get(k).get(r);V p=section.centre.add(a.mul(x*section.width*swell)).add(b.mul(y*section.depth*swell));
-            int i=(r*8+s)*3;stages[k][i]=p.x;stages[k][i+1]=p.y;stages[k][i+2]=p.z;
         }
-        var faces=new ArrayList<float[]>();
+        var faces=new ArrayList<float[]>((sections-1)*8+6);
         for(int r=0;r<sections-1;r++)for(int s=0;s<8;s++) {
-            int[] ids={r*8+s,(r+1)*8+s,(r+1)*8+(s+1)%8,r*8+(s+1)%8};
+            int index=r*8+s,next=r*8+(s+1)%8;
             V outward=a.mul((RING[s][0]+RING[(s+1)%8][0])*.5F).add(b.mul((RING[s][1]+RING[(s+1)%8][1])*.5F));
             int material=material(name,skin,r,s,sections,outward,up,forward);
-            float start=skin?.08F+.34F*TissueGrowth.sample(seed,s/2+r*13):.22F;
-            addFace(faces,stages[2],ids,outward,material,start,Math.min(.94F,start+.38F));
+            float start=.08F+.34F*TissueGrowth.sample(seed,s/2+r*13);
+            addFace(faces,stages[2],index,index+8,next+8,next,outward,material,start,Math.min(.94F,start+.38F));
         }
-        for(int end:new int[]{0,sections-1}) {
+        for(int side=0;side<2;side++){
+            int end=side==0?0:sections-1,base=end*8;
             V direction=keys.get(2).get(end).centre.sub(keys.get(2).get(end==0?1:sections-2).centre);
-            for(int[] cap:new int[][]{{0,1,2,3},{0,3,4,7},{7,4,5,6}}) {
-                int[] ids=cap.clone();for(int i=0;i<4;i++)ids[i]+=end*8;
-                int mat=name.contains("gland")||name.equals("palate")?6:name.startsWith("fang")?4
-                        :!skin?3:name.equals("mandible")?2:name.startsWith("skull")&&end==0?0:3;
-                addFace(faces,stages[2],ids,direction,mat,.15F,.58F);
-            }
+            int mat=name.contains("gland")||name.equals("palate")?6:name.startsWith("fang")?4
+                    :name.equals("mandible")?2:name.startsWith("skull")&&end==0?0:3;
+            for(int[] cap:CAPS)
+                addFace(faces,stages[2],base+cap[0],base+cap[1],base+cap[2],base+cap[3],direction,mat,.15F,.58F);
         }
         return new Mesh(name,skin,phase,motion,hinge.array(),pivots,stages,faces.toArray(float[][]::new));
     }
@@ -825,8 +877,13 @@ public final class TissueMorphogenesis {
             var stage=keys.get(k);
             for(int s=0;s<spans;s++){
                 V p0=stage.get(s).centre,p1=stage.get(Math.min(sections-1,s+1)).centre;
-                V matureAxis=mature.get(Math.min(sections-1,s+1)).centre.sub(mature.get(s).centre);
-                V axis=p1.sub(p0).length()>.02F?p1.sub(p0).unit():matureAxis.length()>.02F?matureAxis.unit():a.cross(b).unit();
+                V delta=p1.sub(p0);float extent=delta.length();
+                V axis;
+                if(extent>.02F)axis=delta.mul(1/extent);
+                else{
+                    V matureAxis=mature.get(Math.min(sections-1,s+1)).centre.sub(mature.get(s).centre);
+                    axis=matureAxis.length()>.02F?matureAxis.unit():a.cross(b).unit();
+                }
                 V u=a.sub(axis.mul(a.dot(axis)));if(u.length()<.05F)u=b.cross(axis);u=u.unit();
                 V v=axis.cross(u).unit();if(v.dot(b)<0)v=v.mul(-1);
                 float ratio=matureW[s]<=0?0:Math.max(0,Math.min(1.2F,stage.get(s).width/Math.max(.015F,mature.get(s).width)));
@@ -834,7 +891,7 @@ public final class TissueMorphogenesis {
                 float hw=matureW[s]*ratio,hd=matureD[s]*ratioD;
                 // Neighbouring blocks overlap a little at the joint, so a bent
                 // horn shows a stepped elbow instead of a wedge-shaped gap.
-                float overlap=s<spans-1?Math.min(Math.max(hw,hd)*.55F,p1.sub(p0).length()*.35F):0;
+                float overlap=s<spans-1?Math.min(Math.max(hw,hd)*.55F,extent*.35F):0;
                 V start=p0,end=p1.add(axis.mul(overlap));
                 if(k==2){centres[s]=start.add(end).mul(.5F);axes[s]=axis;}
                 for(int ring=0;ring<2;ring++){
@@ -842,9 +899,8 @@ public final class TissueMorphogenesis {
                     float ringTaper=pointed&&!name.contains("chela")&&s==spans-1&&ring==1?.28F:1F;
                     for(int i=0;i<8;i++){
                         float x=SQUARE[i][0],y=SQUARE[i][1];
-                        V point=c.add(u.mul(x*hw*ringTaper)).add(v.mul(y*hd*ringTaper));
                         int index=((s*2+ring)*8+i)*3;
-                        stages[k][index]=point.x;stages[k][index+1]=point.y;stages[k][index+2]=point.z;
+                        writePoint(stages[k],index,c,u,x*hw*ringTaper,v,y*hd*ringTaper);
                     }
                 }
             }
@@ -854,17 +910,16 @@ public final class TissueMorphogenesis {
             float limit=-Float.MAX_VALUE;for(var s:keys.get(k))limit=Math.max(limit,s.centre.y+Math.abs(a.y)*s.width+Math.abs(b.y)*s.depth);
             for(int i=1;i<stages[k].length;i+=3)stages[k][i]=Math.min(stages[k][i],limit);
         }
-        var faces=new ArrayList<float[]>();
+        var faces=new ArrayList<float[]>(spans*10);
         for(int s=0;s<spans;s++){
             int r0=s*2*8,r1=r0+8;boolean tip=s==spans-1&&spans>1;
             for(int i=0;i<8;i++){
-                int[] ids={r0+i,r1+i,r1+(i+1)%8,r0+(i+1)%8};
-                V mid=vertex(stages[2],ids[0]).add(vertex(stages[2],ids[1])).add(vertex(stages[2],ids[2])).add(vertex(stages[2],ids[3])).mul(.25F);
-                V outward=mid.sub(centres[s]);
-                addFace(faces,stages[2],ids,outward,blockMaterial(name,pointed,tip,s,i/2),.22F,.60F);
+                int a0=r0+i,a1=r1+i,b1=r1+(i+1)%8,b0=r0+(i+1)%8;
+                V outward=faceOffset(stages[2],a0*3,a1*3,b1*3,b0*3,centres[s]);
+                addFace(faces,stages[2],a0,a1,b1,b0,outward,blockMaterial(name,pointed,tip,s,i/2),.22F,.60F);
             }
-            addFace(faces,stages[2],new int[]{r0,r0+2,r0+4,r0+6},axes[s].mul(-1),pointed&&!tip?3:blockMaterial(name,pointed,false,s,4),.15F,.58F);
-            addFace(faces,stages[2],new int[]{r1,r1+2,r1+4,r1+6},axes[s],blockMaterial(name,pointed,tip,s,5),.15F,.58F);
+            addFace(faces,stages[2],r0,r0+2,r0+4,r0+6,axes[s].mul(-1),pointed&&!tip?3:blockMaterial(name,pointed,false,s,4),.15F,.58F);
+            addFace(faces,stages[2],r1,r1+2,r1+4,r1+6,axes[s],blockMaterial(name,pointed,tip,s,5),.15F,.58F);
         }
         return new Mesh(name,false,phase,motion,hinge.array(),pivots,stages,faces.toArray(float[][]::new));
     }
@@ -936,10 +991,25 @@ public final class TissueMorphogenesis {
         if(outward.dot(up)>.45F||outward.dot(forward)<-.55F)return 3;
         return side==1||side==5?2:side==2||side==6?2:3;
     }
-    private static V vertex(float[] vertices,int index){int i=index*3;return new V(vertices[i],vertices[i+1],vertices[i+2]);}
-    private static void addFace(List<float[]> faces,float[] mature,int[] ids,V outward,int material,float start,float end) {
-        V normal=vertex(mature,ids[1]).sub(vertex(mature,ids[0])).cross(vertex(mature,ids[2]).sub(vertex(mature,ids[0])));
-        if(normal.dot(outward)<0){int i=ids[1];ids[1]=ids[3];ids[3]=i;}
-        faces.add(new float[]{ids[0],ids[1],ids[2],ids[3],material,start,end});
+    private static final int[][] CAPS={{0,1,2,3},{0,3,4,7},{7,4,5,6}};
+    private static void writePoint(float[] vertices,int i,V centre,V a,float x,V b,float y){
+        vertices[i]=centre.x+a.x*x+b.x*y;
+        vertices[i+1]=centre.y+a.y*x+b.y*y;
+        vertices[i+2]=centre.z+a.z*x+b.z*y;
+    }
+    private static V faceOffset(float[] v,int a,int b,int c,int d,V centre){
+        return new V((v[a]+v[b]+v[c]+v[d])*.25F-centre.x,
+                (v[a+1]+v[b+1]+v[c+1]+v[d+1])*.25F-centre.y,
+                (v[a+2]+v[b+2]+v[c+2]+v[d+2])*.25F-centre.z);
+    }
+    /** Winding is fixed by the mature pose. Avoid building a temporary polygon
+     * and seven short-lived vectors for every face in every growth layout. */
+    private static void addFace(List<float[]> faces,float[] v,int a,int b,int c,int d,V outward,int material,float start,float end) {
+        int i=a*3,j=b*3,k=c*3;
+        float ux=v[j]-v[i],uy=v[j+1]-v[i+1],uz=v[j+2]-v[i+2];
+        float vx=v[k]-v[i],vy=v[k+1]-v[i+1],vz=v[k+2]-v[i+2];
+        float dot=(uy*vz-uz*vy)*outward.x+(uz*vx-ux*vz)*outward.y+(ux*vy-uy*vx)*outward.z;
+        if(dot<0){int tmp=b;b=d;d=tmp;}
+        faces.add(new float[]{a,b,c,d,material,start,end});
     }
 }

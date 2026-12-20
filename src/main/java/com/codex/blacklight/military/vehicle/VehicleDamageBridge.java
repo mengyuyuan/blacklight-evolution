@@ -20,7 +20,24 @@ public final class VehicleDamageBridge {
     public record MechanicalHit(MilitaryVehicle vehicle,Vec3 point,double distance){}
     private VehicleDamageBridge(){}
     private static final ThreadLocal<AttackEntityEvent> ATTACK_EVENT=new ThreadLocal<>();
-    public static boolean ownsAttackEvent(AttackEntityEvent event){return ATTACK_EVENT.get()==event && (vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter);}
+    public static boolean ownsAttackEvent(AttackEntityEvent event) {
+        return event != null && ATTACK_EVENT.get() == event
+                && (vehicle(event.getTarget()) != null || com.codex.blacklight.combat.ExplicitTarget.mechanical(event.getTarget()));
+    }
+    public static boolean allowWeaponEvent(ServerPlayer player, Entity target) {
+        var event = new AttackEntityEvent(player, target);
+        var previous = ATTACK_EVENT.get();
+        ATTACK_EVENT.set(event);
+        try {
+            NeoForge.EVENT_BUS.post(event);
+            return !event.isCanceled();
+        } finally {
+            if (previous == null) ATTACK_EVENT.remove(); else ATTACK_EVENT.set(previous);
+        }
+    }
+    public static float meleeMultiplier(MilitaryVehicle target) {
+        return switch(target.definition().armor()){case LIGHT->1F;case ARMORED->.75F;case HEAVY->.5F;};
+    }
     public static MilitaryVehicle vehicle(Entity entity){return entity instanceof MilitaryVehicle v?v:entity instanceof VehicleHullPart part?part.getParent():null;}
     private static VehicleDefinition.Vec3 point(Vec3 p){return new VehicleDefinition.Vec3(p.x,p.y,p.z);}
     public static boolean valid(LivingEntity actor,ServerLevel level){return actor!=null&&actor.isAlive()&&!actor.isRemoved()&&actor.level()==level;}
@@ -91,7 +108,7 @@ public final class VehicleDamageBridge {
     public static boolean hurtPhysical(LivingEntity actor,MilitaryVehicle target,float damage,Entity projectile,Vec3 contact){
         if(projectile!=null&&(projectile.isRemoved()||projectile.level()!=target.level()))return false;
         if(!permitted(actor,target,damage))return false;
-        float coefficient=switch(target.definition().armor()){case LIGHT->1F;case ARMORED->.75F;case HEAVY->.5F;};
+        float coefficient=meleeMultiplier(target);
         var source=projectile!=null?actor.damageSources().thrown(projectile,actor)
                 :actor instanceof Player player?actor.damageSources().playerAttack(player):actor.damageSources().mobAttack(actor);
         return target.hurtAt(source,damage*coefficient*prototypeScale(actor),contact,incoming(actor,projectile,contact),VehicleFeedbackMotion.Impact.HEAVY);

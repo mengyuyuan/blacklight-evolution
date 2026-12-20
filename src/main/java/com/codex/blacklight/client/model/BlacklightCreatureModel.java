@@ -7,10 +7,77 @@ import java.util.function.Function;
 public final class BlacklightCreatureModel<T extends LivingEntity & GeoEntity> extends GeoModel<T> {
     private final Function<T,String> asset;
     public BlacklightCreatureModel(Function<T,String> asset){this.asset=asset;}
-    private ResourceLocation id(String path){return ResourceLocation.fromNamespaceAndPath("blacklight",path);}
-    @Override public ResourceLocation getModelResource(T entity){return id("geo/"+asset.apply(entity)+"_mc.geo.json");}
-    @Override public ResourceLocation getTextureResource(T entity){return id("textures/entity/"+asset.apply(entity)+"_mc.png");}
-    @Override public ResourceLocation getAnimationResource(T entity){return id("animations/"+asset.apply(entity)+".animation.json");}
+    // A renderer usually sees the same species many times in the shadow and
+    // main passes. Resolve its key for every actor, cache only the resource names.
+    private record Assets(String name,ResourceLocation model,ResourceLocation texture,ResourceLocation animation){
+        Assets(String name){
+            this(name,ResourceLocation.fromNamespaceAndPath("blacklight","geo/"+name+"_mc.geo.json"),
+                    ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/"+name+"_mc.png"),
+                    ResourceLocation.fromNamespaceAndPath("blacklight","animations/"+name+".animation.json"));
+        }
+    }
+    private Assets last;
+    private Assets resources(T entity){
+        String name=asset.apply(entity);
+        var match=last;
+        if(match!=null&&java.util.Objects.equals(match.name,name))return match;
+        return last=new Assets(name);
+    }
+    @Override public ResourceLocation getModelResource(T entity){return resources(entity).model;}
+    @Override public ResourceLocation getTextureResource(T entity){return resources(entity).texture;}
+    @Override public ResourceLocation getAnimationResource(T entity){return resources(entity).animation;}
+    private static java.util.Set<ResourceLocation> numericClips=java.util.Set.of();
+
+    /** GeckoLib normally binds world, motion and health queries once per pass.
+     * Only the three bundled numeric animation sets can bypass those suppliers.
+     * Check the active JSON at every reload and keep the default for overlays,
+     * expressions, unknown models and malformed resources. */
+    public static void prepareClips(net.minecraft.server.packs.resources.ResourceManager resources){
+        numericClips=java.util.Set.of();
+        if(resources==null||Boolean.getBoolean("blacklight.fullAnimationQueries"))return;
+        var ready=new java.util.HashSet<ResourceLocation>();
+        for(String kind:new String[]{"blacklight_stalker","blacklight_spitter","blacklight_brute"}){
+            var key=new Assets(kind).animation();
+            try{
+                var stack=resources.getResourceStack(key);
+                if(stack.size()!=1)continue;
+                try(var reader=stack.get(0).openAsReader()){
+                    var json=com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+                    if(numericAnimations(json.get("animations"),0))ready.add(key);
+                }
+            }catch(java.io.IOException|RuntimeException unsupported){
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Keeping animation queries for {}",key,unsupported);
+            }
+        }
+        numericClips=java.util.Set.copyOf(ready);
+        com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Prepared {} numeric creature animation sets",ready.size());
+    }
+
+    static boolean numericAnimations(com.google.gson.JsonElement node,int depth){
+        if(node==null||depth>12)return false;
+        if(node.isJsonObject()){
+            var values=node.getAsJsonObject().entrySet();
+            if(values.isEmpty())return false;
+            for(var entry:values)if(!numericAnimations(entry.getValue(),depth+1))return false;
+            return true;
+        }
+        if(depth==0)return false;
+        if(node.isJsonArray()){
+            if(node.getAsJsonArray().isEmpty())return false;
+            for(var item:node.getAsJsonArray())if(!numericAnimations(item,depth+1))return false;
+            return true;
+        }
+        if(!node.isJsonPrimitive())return false;
+        var value=node.getAsJsonPrimitive();
+        return value.isBoolean()||value.isNumber()&&Double.isFinite(value.getAsDouble());
+    }
+
+    @Override public void applyMolangQueries(software.bernie.geckolib.animation.AnimationState<T> state,double time){
+        T entity=state.getAnimatable();
+        if(entity instanceof com.codex.blacklight.entity.BlacklightMutant
+                &&numericClips.contains(getAnimationResource(entity)))return;
+        super.applyMolangQueries(state,time);
+    }
     /** Heartbeat swell of the bulb, and the crown flaps peeling open while a brood hatches. */
     private void hive(com.codex.blacklight.entity.BlacklightHive hive,float partial){
         float t=(hive.tickCount+partial)*1.6F;float beat=(float)Math.pow(Math.max(0,Math.sin(t*.16F)),6)+.5F*(float)Math.pow(Math.max(0,Math.sin(t*.16F-.9F)),8);

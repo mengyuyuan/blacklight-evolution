@@ -3,6 +3,52 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TissueFootfallTest {
+    private static float[] heel(TissueFootfall c, float partial) {
+        float[] point = {Float.NaN, Float.NaN};
+        TissueStride.leg(new TissueStride.Cell() {
+            @Override public TissueFootfall.Axis strideAxis() { return c.axis(partial, .8F, 1.2F); }
+            @Override public void box(float x,float y,float z,float w,float h,float d,float p,float q,float r,int color) {
+                if (Math.abs(w - 1.98F) < .0001F && color == 1) {
+                    point[0] = x * .8F;
+                    point[1] = z * 1.2F;
+                }
+            }
+        },1,false,false,2,7,0,2.6F,0,c.phase(partial),c.strength(partial),1,-2,1,2,3,4,5);
+        return point;
+    }
+
+    @Test void plantedHeelCancelsBothHorizontalAxesOnAnAnisotropicBody() {
+        for (float lateral : new float[]{-.18F, .18F}) for (float forward : new float[]{-.16F, 0, .16F}) {
+            var c = new TissueFootfall();
+            int checks = 0;
+            for (int tick = 0; tick < 60; ++tick) {
+                c.advance(forward, lateral, 1.2F);
+                if (tick < 4) continue;
+                double a = c.phase(0) / (2 * Math.PI), b = c.phase(1) / (2 * Math.PI);
+                if (Math.floor(a) != Math.floor(b) || Math.max(a, b) - Math.floor(a) > .59) continue;
+                var start = heel(c, 0);
+                for (float partial : new float[]{.3F, .75F, 1}) {
+                    var next = heel(c, partial);
+                    assertEquals(start[0], next[0] + partial * lateral, .00002);
+                    assertEquals(start[1], next[1] + partial * forward, .00002);
+                }
+                ++checks;
+            }
+            assertTrue(checks > 10);
+        }
+    }
+
+    @Test void lateralReversalKeepsTheSupportAxisAndReversesThePhase() {
+        var c = new TissueFootfall();
+        c.advanceWorld(4, 0, .18, 90, 1);
+        c.advanceWorld(5, 0, -.18, 90, 1);
+        assertTrue(c.phase(1) < c.phase(0));
+        assertEquals(1, c.axis(.5F, 1, 1).x(), 1e-5);
+        assertEquals(0, c.axis(.5F, 1, 1).z(), 1e-5);
+        c.advanceWorld(6, 20, 12, 90, 1);
+        assertEquals(TissueFootfall.Axis.FORWARD, c.axis(.5F, 1, 1));
+    }
+
     @Test void ownerDisplacementUsesBodyHeadingOncePerTick(){
         var clock=new TissueFootfall();
         clock.advanceWorld(10,-.15,0,90,1);

@@ -1,0 +1,44 @@
+{
+  "name": "武器连段图谱",
+  "category": "blacklight:powers",
+  "sortnum": 2,
+  "icon": "blacklight:hive_bone",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/claws.png"
+      ],
+      "border": true,
+      "text": "利爪的起手与收势。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)跟着回摆接招$()$(br2)三次短按攻击。肌肉强化间隔短，利爪和刀锋居中，锤拳需要多等一下。想逐击跟练，在手册的「招式」页点第二击，再切换半速。$(br2)地面向前疾跑后按住攻击，利爪可以接冲刺斩。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/spike.png"
+      ],
+      "border": true,
+      "text": "先锁定，再放地刺。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)地面与空中$()$(br2)利爪在地面按使用键放地刺。目标脚下需要有支撑。离地后锁定目标再按使用键，改为向前飞扑。开启滑翔后同一个键可以接子弹俯冲。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/web.png"
+      ],
+      "border": true,
+      "text": "卷须连击与卷须网。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)中距离选择$()$(br2)鞭拳的使用键向前远刺，抓取能拉回合格目标。卷须的攻击键打近身牵引，使用键施放卷须网。$(br2)可继续翻看 $(l:blacklight:finishers)吸收和生化炸弹$(/l)。"
+    }
+  ]
+}

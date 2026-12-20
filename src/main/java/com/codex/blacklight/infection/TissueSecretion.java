@@ -148,8 +148,10 @@ public final class TissueSecretion {
         boolean paid=s!=null&&s.aim!=null&&!s.adhesive&&w.getGameTime()<=s.fireAt
                 &&s.aimId==victim.getId()&&victim.getUUID().equals(s.aimUuid);
         if(!paid&&(m instanceof BlacklightInfectedHost h?h.tissueNutrition():NativeTissue.nutrition(m))<4)return false;
-        boolean reactor=paid||TissueActions.power(m,BIPARTITE_REACTOR)>0;
-        if(!reactor&&TissueActions.power(m,ELECTRIC_ORGAN)<=0)return false;
+        if(!paid&&(s!=null&&s.aim!=null||bodyBusy(m)))return false;
+        long now=w.getGameTime();
+        boolean reactor=paid||(s==null||now>=s.reactor)&&TissueActions.power(m,BIPARTITE_REACTOR)>0;
+        if(!reactor&&(s!=null&&now<s.charge||TissueActions.power(m,ELECTRIC_ORGAN)<=0))return false;
         return intercept(w,m,victim,target)!=null&&(reactor||electricReach(w,origin,target,range));
     }
     private static void sever(State s){

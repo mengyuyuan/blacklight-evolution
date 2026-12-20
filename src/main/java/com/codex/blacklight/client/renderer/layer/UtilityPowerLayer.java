@@ -2,7 +2,6 @@ package com.codex.blacklight.client.renderer.layer;
 
 import com.codex.blacklight.client.model.BlockShieldModel;
 import com.codex.blacklight.client.model.BlockArmorModel;
-import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.power.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.PlayerModel;
@@ -32,25 +31,7 @@ public final class UtilityPowerLayer extends net.minecraft.client.renderer.entit
     private void renderSkeleton(AbstractClientPlayer player,PoseStack stack,MultiBufferSource buffer,int light,org.joml.Matrix4f[] poses,float partial,boolean firstPerson,int side) {
         if (player.isInvisible()) return;
         var armor = BlockArmorModel.get();
-        var form = player.getData(ModAttachments.PLAYER_STATE).getActivePower();
-        boolean mercer=com.codex.blacklight.client.model.MercerArmorMesh.active(player);
-        boolean ysm=!firstPerson&&com.codex.blacklight.client.compat.YsmAppearanceBridge.active(player);
-        if(mercer&&!ysm) {
-            var custom=com.codex.blacklight.client.model.MercerArmorMesh.get();
-            if(firstPerson)custom.renderFirstPerson(player,stack,buffer,light,partial,poses,side);
-            else if(getParentModel() instanceof com.codex.blacklight.client.model.BlacklightPlayerModel model&&model.mercerFrame()!=null)
-                custom.render(player,stack,buffer,light,partial,model.mercerFrame().skin(),-1);
-        }
-        // The YSM body keeps the approved original block armour, not a replacement mesh.
-        if ((ysm || !mercer) && armor.visible(player, partial)) for (String name : armor.joints()) {
-            var joint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName(name); if (joint == null) continue;
-            boolean limb = name.startsWith("Arm_") || name.startsWith("Hand_");
-            if(firstPerson&&(!limb||side>=0&&!name.endsWith(side==1?"_L":"_R")))continue;
-            boolean weaponArm = limb && com.codex.blacklight.client.renderer.WeaponMorphTracker.sample(player,partial).coverage(name.endsWith("_L"))>=.72F;
-            stack.pushPose();
-            try { apply(stack, poses[joint.getId()]); armor.renderJoint(name, player, stack, buffer, light, partial, weaponArm); }
-            finally { stack.popPose(); }
-        }
+        armor.render(player,stack,buffer,light,partial,poses,firstPerson,side);
         if(firstPerson)return;
         if(ShieldGuard.dual(player)) {
             if(hellerShield==null)hellerShield=new BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");

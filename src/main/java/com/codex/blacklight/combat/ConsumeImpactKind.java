@@ -53,7 +53,15 @@ public final class ConsumeImpactKind {
     }
 
     private static Score score(PowerForm form,boolean large,int stage,int variant) {
-        if(stage==ConsumeVisual.HUNTER_CONSUME)return SCORES.get("hunter");
+        if(stage==ConsumeVisual.HUNTER_CONSUME) {
+            return SCORES.get(switch (HeavyConsumeMove.byId(variant)) {
+                case RAKE -> "large_claws";
+                case CRUSH -> "large_hammer";
+                case LASH -> "whip_lash";
+                case PRESS, KNEE -> "large_muscle";
+                default -> "hunter";
+            });
+        }
         if(large && form==PowerForm.BLADE)return SCORES.get("large_blade");
         return SCORES.get(ConsumeSequence.clipKey(form,large,variant));
     }

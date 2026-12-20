@@ -13,11 +13,12 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Ground cracks retain their terrain presentation; body contacts use directional spray. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class CombatImpactRenderer {
-    private record Crack(Vec3 a,Vec3 b,Vec3 side,double from,double to){}
+    private record Crack(Vec3 a,Vec3 b,Vec3 side,double from,double to,GroundPulse.Footing footing){}
     private record Burst(ClientLevel level,CombatImpactPayload event,double started,double speed,List<Crack> cracks){}
     private static final List<Burst> BURSTS=new ArrayList<>();
     public static void clearClientState(){BURSTS.clear();}
@@ -37,17 +38,20 @@ public final class CombatImpactRenderer {
         int rays=Math.max(2,Math.round((range>28?6:13)*detail));
         float strength=p.dx()>0?p.dx():(float)Math.max(.12,Math.min(.5,p.radius()/7.0));
         double rotation=(Double.hashCode(p.x())^Double.hashCode(p.z())^(long)started)*.137;
+        boolean dive=p.ground()&&!p.slash()&&p.dx()>0&&p.dy()==1&&p.dz()==0;
         if(p.ground()&&!p.slash())for(int ray=0;ray<rays;ray++){
             Vec3 prior=center;double priorLength=0,angle=rotation+ray*Math.PI*2/rays;
             for(int step=1;step<=4;step++){
                 double length=p.radius()*step/4.0*(.72+.18*Math.sin(ray*4.7));double a=angle+Math.sin(ray*7+step*4.1)*.13;
                 var at=center.add(Math.cos(a)*length,0,Math.sin(a)*length);
+                if(!mc.level.hasChunkAt(net.minecraft.core.BlockPos.containing(at)))break;
                 var surface=mc.level.clip(new ClipContext(at.add(0,.22,0),at.add(0,-.25,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player));
                 if(surface.getType()!=HitResult.Type.BLOCK||surface.getDirection()!=net.minecraft.core.Direction.UP)break;
                 var next=surface.getLocation().add(0,.018,0);
                 var along=next.subtract(prior);
                 var side=new Vec3(-along.z,0,along.x).normalize().scale(.034*(1-length/(p.radius()*1.4)));
-                cracks.add(new Crack(prior,next,side,priorLength,length));
+                cracks.add(new Crack(prior,next,side,priorLength,length,
+                        dive?new GroundPulse.Footing(prior,next):null));
                 prior=next;
                 priorLength=length;
             }
@@ -55,9 +59,9 @@ public final class CombatImpactRenderer {
         if(BURSTS.size()>=40)BURSTS.removeFirst();
         if(p.ground()&&!p.slash()){
             // dx carries an explicit shockwave strength (0 = derive from the contact size).
-            TerrainRipple.acceptAt(p.x(),p.y(),p.z(),p.dx()>0?p.radius():p.radius()*1.7,strength,started);
+            TerrainRipple.acceptAt(p.x(),p.y(),p.z(),p.dx()>0?p.radius():Math.min(12,p.radius()*1.7),strength,started);
         }
-        BURSTS.add(new Burst(mc.level,p,started,GroundPulse.speed(strength),List.copyOf(cracks)));
+        BURSTS.add(new Burst(mc.level,p,started,GroundPulse.speed(strength,p.radius()),List.copyOf(cracks)));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage())return;
@@ -74,6 +78,11 @@ public final class CombatImpactRenderer {
             stack.translate(-camera.x,-camera.y,-camera.z);
             // Store a contact once, not a separate collection and boxed colour per triangle.
             ArrayList<Burst> glows=null;
+            Predicate<net.minecraft.core.BlockPos> solid=pos->{
+                if(!mc.level.hasChunkAt(pos))return false;
+                var state=mc.level.getBlockState(pos);
+                return !state.isAir() && !(state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock);
+            };
             for(var b:BURSTS){
                 var p=b.event;double age=Math.max(0,time-b.started);var center=new Vec3(p.x(),p.y()+(p.ground()?.02:0),p.z());
                 int seed=(int)(b.started*31+Double.hashCode(p.x())*7+Double.hashCode(p.z()));
@@ -90,7 +99,7 @@ public final class CombatImpactRenderer {
                     int alpha=(int)(210*Math.min(1,Math.max(0,(18-age)/7)));
                     for(var crack:b.cracks){
                         double shown=GroundPulse.reveal(front,crack.from,crack.to);
-                        if(shown<=0)continue;
+                        if(shown<=0 || crack.footing!=null&&!crack.footing.supported(solid))continue;
                         var end=shown>=1?crack.b:crack.a.lerp(crack.b,shown);
                         var side=crack.side;
                         quad(stack,out,alpha<<24|0x1d1512,crack.a.add(side),end.add(side),end.subtract(side),crack.a.subtract(side));

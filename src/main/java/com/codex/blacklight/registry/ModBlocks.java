@@ -15,6 +15,20 @@ public final class ModBlocks {
     public static final DeferredBlock<Block> CONVOY_RAIL = BLOCKS.register("convoy_rail", () ->
             new com.codex.blacklight.world.ConvoyRail(BlockBehaviour.Properties.of().strength(-1F,3600000F)
                     .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK).noOcclusion().sound(SoundType.METAL).noLootTable()));
+    public static final DeferredBlock<Block> TERRAIN_INHIBITOR = BLOCKS.register("terrain_inhibitor", () ->
+            new com.codex.blacklight.world.TerrainInhibitorBlock(BlockBehaviour.Properties.of().strength(4F, 12F)
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                    .sound(SoundType.METAL).requiresCorrectToolForDrops().noOcclusion()
+                    .lightLevel(s -> s.getValue(com.codex.blacklight.world.TerrainInhibitorBlock.ACTIVE) ? 12 : 7)));
+    public static final DeferredBlock<Block> INHIBITOR_TANK = BLOCKS.register("inhibitor_tank", () ->
+            new com.codex.blacklight.world.InhibitorTankBlock(BlockBehaviour.Properties.of().strength(3F, 8F)
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                    .sound(SoundType.METAL).requiresCorrectToolForDrops().noOcclusion()
+                    .lightLevel(com.codex.blacklight.world.InhibitorTankBlock::light)));
+    public static final DeferredBlock<Block> INHIBITOR_CONDUIT = BLOCKS.register("inhibitor_conduit", () ->
+            new com.codex.blacklight.world.InhibitorConduitBlock(BlockBehaviour.Properties.of().strength(2F, 6F)
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                    .sound(SoundType.METAL).requiresCorrectToolForDrops().noOcclusion()));
     public static final DeferredBlock<Block> FIELD_POST = BLOCKS.register("field_post", () ->
             new com.codex.blacklight.world.FieldPostBlock(BlockBehaviour.Properties.of().strength(4F, 8F).sound(SoundType.METAL)));
     public static final DeferredBlock<Block> ENCOUNTER_CONSOLE = BLOCKS.register("encounter_console", () ->

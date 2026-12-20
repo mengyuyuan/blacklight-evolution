@@ -63,6 +63,7 @@ public final class InfectedImpactVisuals {
         float detail=com.codex.blacklight.client.SceneDetail.spray(ACTIVE.size(),
                 mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point),data.charged(),
                 com.codex.blacklight.client.PresentationSettings.effects());
+        if(!data.charged())detail*=BattleFrames.secondary(mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point));
         var anchor=victim instanceof com.codex.blacklight.combat.AnimatedHurtBody hydra&&hydra.animatedHurtBody()?HydraWoundAnchor.capture(hydra,point,new Vec3(data.dx(),data.dy(),data.dz()),(float)Math.max(0,Math.min(1,started-mc.level.getGameTime()))):null;
         if (victim instanceof net.minecraft.world.entity.LivingEntity living) {
             if (living.isInvisible()) return;
@@ -71,7 +72,7 @@ public final class InfectedImpactVisuals {
                         : living instanceof net.minecraft.world.entity.monster.AbstractSkeleton ? net.minecraft.world.item.Items.BONE : null;
                 if (item != null) {
                     var chip = new net.minecraft.core.particles.ItemParticleOption(net.minecraft.core.particles.ParticleTypes.ITEM, new net.minecraft.world.item.ItemStack(item));
-                    for (int i=0;i<4;i++) mc.level.addParticle(chip, point.x,point.y,point.z,
+                    for (int i=0,n=Math.max(1,Math.round(4*BattleFrames.secondary(mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point))));i<n;i++) mc.level.addParticle(chip, point.x,point.y,point.z,
                             data.dx()*.07+(mc.level.random.nextDouble()-.5)*.12,.06+mc.level.random.nextDouble()*.08,data.dz()*.07+(mc.level.random.nextDouble()-.5)*.12);
                 }
                 return;

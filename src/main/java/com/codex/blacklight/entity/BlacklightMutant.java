@@ -22,7 +22,13 @@ import java.util.*;
 
 /** Species-specific, committed attacks. The authoritative action clock also drives the model. */
 public final class BlacklightMutant extends Monster implements GeoEntity {
-    public enum Kind { STALKER,SPITTER,BRUTE }
+    @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){
+        return new com.codex.blacklight.infection.PursuitNavigation(this,level);
+    }
+    public enum Kind {
+        STALKER,SPITTER,BRUTE;
+        private final String asset="blacklight_"+name().toLowerCase(Locale.ROOT);
+    }
     private static final EntityDataAccessor<Integer> MOVE=SynchedEntityData.defineId(BlacklightMutant.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> STARTED=SynchedEntityData.defineId(BlacklightMutant.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Float> RECOIL=SynchedEntityData.defineId(BlacklightMutant.class,EntityDataSerializers.FLOAT);
@@ -76,10 +82,14 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     private final Set<UUID> struck=new HashSet<>();
     public BlacklightMutant(EntityType<? extends BlacklightMutant> type,Level level,Kind kind){super(type,level);this.kind=kind;xpReward=kind==Kind.BRUTE?18:8;}
     public Kind kind(){return kind;}
-    public String asset(){return "blacklight_"+kind.name().toLowerCase(Locale.ROOT);}
+    public String asset(){return kind.asset;}
     public MutantMove attackMove(){return MutantMove.byId(entityData.get(MOVE));}
     public float attackAge(float partial){return Math.max(0,level().getGameTime()-entityData.get(STARTED)+partial);}
     public boolean committedAttack(){return attackMove()!=MutantMove.NONE;}
+    public boolean airShotReady(LivingEntity enemy){
+        return kind==Kind.SPITTER&&!restrained()&&(committedAttack()
+                ?attackMove().projectile()&&enemy.getUUID().equals(committedTarget):cooldown==0);
+    }
     public static AttributeSupplier.Builder attributes(Kind k){return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,k==Kind.BRUTE?80:k==Kind.SPITTER?28:24).add(Attributes.ATTACK_DAMAGE,k==Kind.BRUTE?10:5).add(Attributes.MOVEMENT_SPEED,k==Kind.STALKER?.34:.24).add(Attributes.FOLLOW_RANGE,28).add(Attributes.KNOCKBACK_RESISTANCE,k==Kind.BRUTE?.7:.1).add(Attributes.STEP_HEIGHT,1);}
     @Override protected void defineSynchedData(SynchedEntityData.Builder b){super.defineSynchedData(b);b.define(MOVE,0);b.define(STARTED,0L);b.define(RECOIL,-1F);b.define(GROUND_RECOVERY,false);}
     public boolean validTarget(LivingEntity target){
@@ -90,7 +100,8 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)||super.isAlliedTo(other);}
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new MoveTowardsRestrictionGoal(this,1.1));goalSelector.addGoal(2,new AssaultGoal());goalSelector.addGoal(5,new WaterAvoidingRandomStrollGoal(this,.7));goalSelector.addGoal(6,new LookAtPlayerGoal(this,Player.class,12));
-        targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
+        targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(1,new com.codex.blacklight.infection.HiveAlarm(this));
+        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
     }
     private boolean restrained(){return ImpactControl.stunned(this)||ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null;}
     public boolean beginAttack(MutantMove move,LivingEntity target){
@@ -317,13 +328,27 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
         }
     }
 
+    // One per actor. AnimationController still owns all keyframe clocks and
+    // transitions. Never share a mutable stage list between distinct bodies.
+    private RawAnimation activeClip;
+    private String activeClipName;
+    private boolean activeClipLoops;
+    private RawAnimation clip(String name,boolean loop){
+        if(activeClip==null||activeClipLoops!=loop||!name.equals(activeClipName)){
+            activeClip=loop?RawAnimation.begin().thenLoop(name):RawAnimation.begin().thenPlayAndHold(name);
+            activeClipName=name;
+            activeClipLoops=loop;
+        }
+        return activeClip;
+    }
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar c){c.add(new AnimationController<>(this,"body",3,s->{
-        if(ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active())return s.setAndContinue(RawAnimation.begin().thenLoop("consume"));
-        if(committedAttack())return s.setAndContinue(RawAnimation.begin().thenPlayAndHold(attackMove().clip));
-        return s.setAndContinue(RawAnimation.begin().thenLoop(s.isMoving()?"run":"idle"));
+        if(ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active())return s.setAndContinue(clip("consume",true));
+        if(committedAttack())return s.setAndContinue(clip(attackMove().clip,false));
+        return s.setAndContinue(clip(s.isMoving()?"run":"idle",true));
     }));}
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return cache;}
     private final class AssaultGoal extends Goal {
+        private final com.codex.blacklight.infection.InfectedPursuit groupMove=new com.codex.blacklight.infection.InfectedPursuit(BlacklightMutant.this);
         private int repathTicks;
         AssaultGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){
@@ -335,14 +360,21 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public void tick(){
             var target=getTarget();if(target==null||committedAttack())return;getLookControl().setLookAt(target,30,30);
+            if(groupMove.steer(target)){repathTicks=0;return;}
             var move=MutantMove.choose(kind.name(),distanceTo(target),sequence);
+            if(kind==Kind.SPITTER&&com.codex.blacklight.infection.InfectedAirTargets.airborne(target)){
+                if(!move.projectile()||distanceTo(target)>move.initiationRange())move=MutantMove.SPITTER_SHOT;
+                getNavigation().stop();
+                if(airShotReady(target)&&beginAttack(move,target))sequence++;
+                return;
+            }
             if(cooldown==0&&beginAttack(move,target)){sequence++;return;}
             double preferred=kind==Kind.SPITTER?10:kind==Kind.STALKER?1.1:1.55;
             if(distanceToSqr(target)>preferred*preferred||!hasLineOfSight(target)){
-                if(repathTicks<=0||getNavigation().isDone()){getNavigation().moveTo(target,1.1);repathTicks=distanceToSqr(target)>100?12:6;}
+                if(repathTicks<=0){getNavigation().moveTo(target,1.1);repathTicks=distanceToSqr(target)>100?12:6;}
                 else repathTicks--;
             }else{repathTicks=0;getNavigation().stop();}
         }
-        @Override public void stop(){repathTicks=0;cancelAttack();}
+        @Override public void stop(){groupMove.stop();repathTicks=0;cancelAttack();}
     }
 }

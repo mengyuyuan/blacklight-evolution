@@ -275,7 +275,7 @@ public final class InfectedModelPose {
     public static ReceiverState receiverState(LivingEntity entity, float partial) {
         var visual = entity.getData(ModAttachments.CONSUME_VISUAL);
         boolean active = visual.active();
-        double[] projection = active && (visual.consuming() || GrappleMotion.active(visual))
+        double[] projection = active && (visual.consuming() || GrappleMotion.pairedReceiver(visual))
                 ? ConsumePlacementTrack.projection(GrappleMotion.sceneKey(entity, visual),
                         GrappleMotion.receiverProgress(entity, visual, partial)).orElse(null) : null;
         var hit = entity.getData(ModAttachments.HIT_REACTION);

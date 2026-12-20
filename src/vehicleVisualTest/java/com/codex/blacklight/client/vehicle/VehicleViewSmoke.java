@@ -25,8 +25,8 @@ import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 /** Explicit real-Player/framebuffer QA; root includes this source only in an isolated runClient. */
 public final class VehicleViewSmoke {
     private static final String PROPERTY="blacklight.test.vehicleView",SAVE="Military6 Vehicle View QA";
-    private record Shot(MilitaryFaction faction,String chassis,String seat,CameraType camera,boolean prototype,boolean mercer) {
-        String name(){return faction.id()+"_"+chassis+"_"+seat+"_"+camera.name().toLowerCase(java.util.Locale.ROOT)+(mercer?"_mercer_physical":prototype?"_native":"_skin");}
+    private record Shot(MilitaryFaction faction,String chassis,String seat,CameraType camera,boolean prototype) {
+        String name(){return faction.id()+"_"+chassis+"_"+seat+"_"+camera.name().toLowerCase(java.util.Locale.ROOT)+(prototype?"_native":"_skin");}
     }
     private static final List<Shot> SHOTS=shots();
     private static final JsonArray FRAMES=new JsonArray();
@@ -45,16 +45,14 @@ public final class VehicleViewSmoke {
     private static List<Shot> shots() {
         var shots=new ArrayList<Shot>();
         for(var faction:MilitaryFaction.values())for(String chassis:List.of("truck","apc","tank")) {
-            for(var camera:CameraType.values())shots.add(new Shot(faction,chassis,"driver",camera,false,false));
-            shots.add(new Shot(faction,chassis,"driver",CameraType.THIRD_PERSON_BACK,true,false));
-            shots.add(new Shot(faction,chassis,"driver",CameraType.THIRD_PERSON_BACK,true,true));
+            for(var camera:CameraType.values())shots.add(new Shot(faction,chassis,"driver",camera,false));
+            shots.add(new Shot(faction,chassis,"driver",CameraType.THIRD_PERSON_BACK,true));
             if(!chassis.equals("truck")) {
-                shots.add(new Shot(faction,chassis,"gunner",CameraType.FIRST_PERSON,true,false));
-                shots.add(new Shot(faction,chassis,"gunner",CameraType.THIRD_PERSON_BACK,true,true));
+                shots.add(new Shot(faction,chassis,"gunner",CameraType.FIRST_PERSON,true));
+                shots.add(new Shot(faction,chassis,"gunner",CameraType.THIRD_PERSON_BACK,true));
             }
             String other=chassis.equals("truck")?"officer":chassis.equals("apc")?"passenger_1":"commander";
-            shots.add(new Shot(faction,chassis,other,CameraType.THIRD_PERSON_BACK,true,false));
-            shots.add(new Shot(faction,chassis,other,CameraType.THIRD_PERSON_BACK,true,true));
+            shots.add(new Shot(faction,chassis,other,CameraType.THIRD_PERSON_BACK,true));
         }
         return List.copyOf(shots);
     }
@@ -88,8 +86,6 @@ public final class VehicleViewSmoke {
             if(wait>0){wait--;return;}
             if(index>=SHOTS.size()){complete=true;write(null);mc.stop();return;}
             var shot=SHOTS.get(index);
-            if(com.codex.blacklight.client.tuning.MercerAppearance.active(mc.player)!=shot.mercer()
-                    &&mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())com.codex.blacklight.client.tuning.MercerAppearance.toggle();
             if(!queued) {
                 queued=true;serverReady=false;ticks=0;playerRender=null;mc.options.hideGui=false;
                 mc.options.setCameraType(CameraType.FIRST_PERSON);
@@ -150,14 +146,12 @@ public final class VehicleViewSmoke {
             var drawn=VehicleSeatPose.drawn();
             if(!shot.camera().isFirstPerson()&&(drawn==null||drawn.playerId()!=mc.player.getId()||drawn.vehicleId()!=vehicle.getId()
                     ||Math.abs(drawn.rightLeg()+Math.PI/2)>.001||Math.abs(drawn.leftLeg()+Math.PI/2)>.001||!drawn.headVisible()))throw new IllegalStateException("Actual Player seated draw hook did not run correctly; check mixin registration");
-            if(shot.mercer()&&!com.codex.blacklight.client.model.MercerPlayerMesh.active(mc.player))throw new IllegalStateException("Mercer appearance was not actually selected");
             try(var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())){image.writeToFile(output.resolve(shot.name()+".png"));}
             var row=new JsonObject();row.addProperty("image",shot.name()+".png");row.addProperty("playerClass",mc.player.getClass().getName());
             row.addProperty("vehicleUuid",vehicle.getUUID().toString());row.addProperty("seat",vehicle.seatOf(mc.player.getUUID()));
             row.addProperty("cameraType",mc.options.getCameraType().name());row.add("camera",vector(camera.getPosition()));row.add("seatEntity",vector(mc.player.position()));
             row.addProperty("cameraYaw",camera.getYRot());row.addProperty("cameraPitch",camera.getXRot());
-            row.addProperty("physicalPlayerHeight",mc.player.getBbHeight());row.addProperty("mercerSelected",com.codex.blacklight.client.model.MercerPlayerMesh.active(mc.player));
-            row.addProperty("characterDisplayScale",com.codex.blacklight.client.model.MercerPlayerMesh.displayScale(mc.player,0));
+            row.addProperty("physicalPlayerHeight",mc.player.getBbHeight());
             if(!shot.camera().isFirstPerson())row.add("sampledBeforePlayerDraw",new Gson().toJsonTree(drawn));
             row.addProperty("ysmLoaded",net.neoforged.fml.ModList.get().isLoaded("yes_steve_model"));
             row.addProperty("dedicatedYsmBridgeSelected",com.codex.blacklight.client.compat.YsmAppearanceBridge.selected(mc.player));

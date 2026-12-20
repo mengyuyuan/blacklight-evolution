@@ -6,6 +6,39 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class ApexVirusEngineTest {
     @Test
+    void automaticBreakthroughsFollowOutbreakDaysFromActivation() {
+        var world = new ApexWorldData();
+        long start = 454L;
+        assertFalse(ApexVirusEngine.canAdvance(world, Long.MAX_VALUE, 24000));
+        world.activate(start, 1);
+        world.addEcosystemGeneMass(25_000);
+        assertFalse(ApexVirusEngine.canAdvance(world, 24_415L, 24000));
+        assertFalse(ApexVirusEngine.canAdvance(world, start - 1, 24000));
+        int[] days = {5, 15, 35, 70};
+        for (int i = 0; i < days.length; i++) {
+            long gate = start + days[i] * 24_000L;
+            assertFalse(ApexVirusEngine.canAdvance(world, gate - 1, 24000));
+            assertTrue(ApexVirusEngine.canAdvance(world, gate, 24000));
+            assertTrue(world.promoteStage(i + 2, gate));
+            assertFalse(ApexVirusEngine.canAdvance(world, gate, 24000));
+        }
+        assertFalse(ApexVirusEngine.canAdvance(world, start + 200L * 24_000, 24000));
+    }
+
+    @Test
+    void customDayLengthAndExistingStagesArePreserved() {
+        var world = new ApexWorldData();
+        world.activate(1_000_000L, 1);
+        assertFalse(ApexVirusEngine.canAdvance(world, 1_000_999L, 200));
+        assertTrue(ApexVirusEngine.canAdvance(world, 1_001_000L, 200));
+        world.setStage(3, 1_001_002L);
+        assertFalse(ApexVirusEngine.canAdvance(world, 1_006_999L, 200));
+        assertEquals(3, world.effectiveSkyStage());
+        assertTrue(ApexVirusEngine.canAdvance(world, 1_007_000L, 200));
+        assertEquals(3, ApexVirusEngine.evaluateStage(3, 0, 0, 0, 0, 0, 600L));
+    }
+
+    @Test
     void offenseScalesMonotonicallyAndAdaptationIsCapped() {
         assertEquals(2.5D, ApexVirusEngine.stageOffenseBase(1));
         assertEquals(3.5D, ApexVirusEngine.stageOffenseBase(2));

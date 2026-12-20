@@ -123,6 +123,14 @@ public final class MorphMovementProfile {
         return 0.42D;
     }
 
+    // The server may have sent a captured identity before its surrogate enters tracking range.
+    // Only an infected host carries a nested locomotion family.
+    private static boolean family(Mob body, DisguiseIdentity identity, String family) {
+        if (body instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && family.equals(host.family())) return true;
+        return identity != null && "blacklight:infected_host".equals(identity.type())
+                && family.equals(identity.appearance().getCompound("BlacklightHost").getString("Family"));
+    }
+
     public static boolean isWallClimber(Mob body, DisguiseIdentity identity) {
         if (body instanceof Spider
                 || (body != null && body.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.WallClimberNavigation)) {
@@ -135,13 +143,14 @@ public final class MorphMovementProfile {
         }
         if (identity == null || identity.type() == null || identity.type().isBlank()) return false;
         if (identity.greeneForm() == 1) return true;
-        if (SpeciesTrait.of(identity.type()) == SpeciesTrait.CLIMB) return true;
+        if (SpeciesTrait.of(MorphBodyManager.resolvedSpeciesType(identity)) == SpeciesTrait.CLIMB) return true;
         return identity.appearance().contains("BlacklightHost", 10)
                 && identity.appearance().getCompound("BlacklightHost").getBoolean("NativeClimbs");
     }
 
     public static boolean isGlider(Mob body, DisguiseIdentity identity) {
-        return body instanceof Chicken || (identity != null && "minecraft:chicken".equals(identity.type()));
+        return body instanceof Chicken || (identity != null && ("minecraft:chicken".equals(identity.type())
+                || "minecraft:chicken".equals(identity.appearance().getCompound("BlacklightHost").getString("Type"))));
     }
 
     public static boolean isDragonType(String typeId) {
@@ -160,15 +169,10 @@ public final class MorphMovementProfile {
 
     public static boolean isFullFlier(Mob body, DisguiseIdentity identity) {
         if (isGlider(body, identity)) return false;
-        if (MorphBodyManager.isFlyingMorph(body)) return true;
+        if (MorphBodyManager.isFlyingMorph(body) || family(body,identity,"air")) return true;
         if (identity == null || identity.type() == null || identity.type().isBlank()) return false;
         if (identity.greeneForm() == 2) return true;
-        return switch (normalizeTypeId(identity.type())) {
-            case "minecraft:bat", "minecraft:bee", "minecraft:parrot", "minecraft:phantom",
-                 "minecraft:blaze", "minecraft:ghast", "minecraft:wither", "minecraft:ender_dragon",
-                 "minecraft:vex", "minecraft:allay", "minecraft:breeze", "blacklight:military_uav" -> true;
-            default -> false;
-        };
+        return isFullFlier(MorphBodyManager.resolvedSpeciesType(identity));
     }
 
     public static boolean isAquatic(Mob body, DisguiseIdentity identity) {
@@ -180,7 +184,7 @@ public final class MorphMovementProfile {
                                 && body.getType().is(net.minecraft.tags.EntityTypeTags.CAN_BREATHE_UNDER_WATER))))) {
             return true;
         }
-        return identity != null && isAquaticType(identity.type());
+        return family(body,identity,"water") || isAquaticType(MorphBodyManager.resolvedSpeciesType(identity));
     }
 
     public static boolean isAquaticType(String typeId) {
@@ -194,13 +198,13 @@ public final class MorphMovementProfile {
     }
 
     public static boolean canBreatheUnderwater(Mob body, DisguiseIdentity identity) {
-        return isAquatic(body, identity)
+        return isAquatic(body, identity) || MorphGrafts.has(identity,com.codex.blacklight.infection.TissueCore.GILL_LAMELLA)
                 || (body != null && body.getType().is(net.minecraft.tags.EntityTypeTags.CAN_BREATHE_UNDER_WATER));
     }
 
     public static boolean isFireproof(Mob body, DisguiseIdentity identity) {
         return (body != null && body.fireImmune())
-                || (identity != null && SpeciesTrait.fireproof(identity.type()));
+                || (identity != null && SpeciesTrait.fireproof(MorphBodyManager.resolvedSpeciesType(identity)));
     }
 
     private static boolean isEquineType(String id) {
@@ -222,9 +226,11 @@ public final class MorphMovementProfile {
                 || (identity != null && isDragonType(identity.type()));
         boolean glider = isGlider(body, identity);
         boolean flier = !glider && isFullFlier(body, identity);
-        boolean climb = isWallClimber(body, identity);
+        boolean climb = isWallClimber(body, identity)
+                || MorphGrafts.has(identity,com.codex.blacklight.infection.TissueCore.SETAL_PAD);
         boolean aquatic = isAquatic(body, identity);
-        boolean breathe = aquatic || (body != null && body.getType().is(net.minecraft.tags.EntityTypeTags.CAN_BREATHE_UNDER_WATER));
+        boolean breathe = aquatic || MorphGrafts.has(identity,com.codex.blacklight.infection.TissueCore.GILL_LAMELLA)
+                || (body != null && body.getType().is(net.minecraft.tags.EntityTypeTags.CAN_BREATHE_UNDER_WATER));
         boolean fireproof = isFireproof(body, identity);
         return new Capabilities(flier, glider, climb, aquatic, breathe, fireproof, dragon);
     }

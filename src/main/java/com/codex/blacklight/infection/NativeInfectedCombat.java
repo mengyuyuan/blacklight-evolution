@@ -63,10 +63,11 @@ public final class NativeInfectedCombat {
         return Double.isFinite(distance)&&distance>=(kind==NativeInfectedProfile.SONIC?4:0)
                 &&distance<=kind.range+(kind.iron()?0:Math.min(8,host.getBbWidth()));
     }
-    /** The targeting goal may retain a target during recovery. Only tick starts an action. */
-    public boolean canEngageAir(boolean helicopter,double distance){
+    /** Finish a committed attack, but release the airborne target during recovery. */
+    public boolean canEngageAir(LivingEntity target,boolean helicopter,double distance){
         var kind=profile();
-        return operational()&&kind.airTarget(helicopter)&&inRange(kind,distance);
+        return operational()&&kind.airTarget(helicopter)&&inRange(kind,distance)
+                &&(host.nativeAction().isEmpty()?cooldown==0:host.nativeActionTarget()==target.getId());
     }
     public boolean tick(){
         if(host.level().isClientSide)return false;

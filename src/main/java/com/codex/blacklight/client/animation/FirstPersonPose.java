@@ -28,6 +28,13 @@ public final class FirstPersonPose {
     public static Result convertArm(Matrix4f[] source,PowerForm form,boolean plated,boolean shielded,Matrix4f shieldGrip,
                                    float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,float hammerScale,boolean left,
                                    Collection<PowerForm> visibleBounds,float liquidMargin) {
+        return convertArm(source,form,plated,shielded,shieldGrip,width,talons,projection,nativeArmFrame,
+                hammerScale,left,visibleBounds,liquidMargin,0);
+    }
+
+    public static Result convertArm(Matrix4f[] source,PowerForm form,boolean plated,boolean shielded,Matrix4f shieldGrip,
+                                   float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,float hammerScale,boolean left,
+                                   Collection<PowerForm> visibleBounds,float liquidMargin,float tetherWeight) {
         var rig=BlacklightSkeleton.get();String side=left?"L":"R";
         var neutral=rig.getPoseMatrices(new BlacklightPose());
         var neutralRoot=new Matrix4f(neutral[rig.rootJoint.getId()]).invert();
@@ -60,10 +67,25 @@ public final class FirstPersonPose {
         float margin=Float.isFinite(liquidMargin)?Math.clamp(liquidMargin,0,.045F):0;
         float shift=0;for(var p:vertices){nativeArmFrame.transformPosition(p);shift=Math.max(shift,p.z+.15F+margin);}
         shift=Math.max(0,shift);
-        var localShift=new Matrix4f(nativeArmFrame).invert().transformDirection(new Vector3f(0,0,-shift));
+        // A cinch can push both long claws directly in front of the eye.
+        // Move each whole limb with its own tether, using the existing projected
+        // vertex envelope. Leave ordinary attacks and the world rig untouched.
+        float clear = 0;
+        if (tetherWeight > 0 && projection.m00() > .001F) {
+            int sign = left ? -1 : 1;
+            for (var p : vertices) {
+                float depth = shift - p.z;
+                float y = p.y * projection.m11() / depth;
+                float band = Math.max(0, Math.min(1, (y + .39F) / .24F));
+                float edge = .135F * depth / projection.m00();
+                clear = Math.max(clear, (edge - sign*p.x) * band*band*(3 - 2*band));
+            }
+            clear = sign * Math.min(clear, .40F) * tetherWeight;
+        }
+        var localShift=new Matrix4f(nativeArmFrame).invert().transformDirection(new Vector3f(clear,0,-shift));
         for(var bone:rig.bones())if(bone.getName().endsWith("_"+side))result[bone.getId()]=new Matrix4f().translation(localShift).mul(result[bone.getId()]);
         float near=Float.POSITIVE_INFINITY,maxX=0,maxY=0;
-        for(int i=0;i<vertices.size();i++){var p=vertices.get(i);p.z-=shift;near=Math.min(near,-p.z);if(distal.get(i)){maxX=Math.max(maxX,Math.abs(p.x*projection.m00()/-p.z));maxY=Math.max(maxY,Math.abs(p.y*projection.m11()/-p.z));}}
+        for(int i=0;i<vertices.size();i++){var p=vertices.get(i);p.x+=clear;p.z-=shift;near=Math.min(near,-p.z);if(distal.get(i)){maxX=Math.max(maxX,Math.abs(p.x*projection.m00()/-p.z));maxY=Math.max(maxY,Math.abs(p.y*projection.m11()/-p.z));}}
         return new Result(result,near,maxX,maxY);
     }
     private record ArmSurface(Vector3f local,float x,float y,double penalty) {

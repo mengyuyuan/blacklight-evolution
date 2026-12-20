@@ -57,9 +57,16 @@ class SovereignWingHeadClearanceTest {
  var sk=BlacklightSkeleton.get();var bind=sk.getPoseMatrices(new BlacklightPose());
  {int count=0;float lowestGroundPoint=Float.MAX_VALUE;var offenders=new HashMap<String,Integer>();
  var clips=new ArrayList<>(FlightAnimationClips.names());clips.addAll(List.of("ground","sonic","sonic_mid"));
+ var directions=Map.of("right",WingManeuver.measure(0,1.25,0,0),"left",WingManeuver.measure(0,-1.25,0,0),
+        "reverse",WingManeuver.measure(-1.25,0,0,0),"ascend",WingManeuver.measure(0,0,.52,0),
+        "descend",WingManeuver.measure(0,0,-.52,0),"bank",WingManeuver.measure(1,.2,0,9),"dive",WingManeuver.measure(1,0,-1,0));
+ clips.addAll(directions.keySet());
  for(int variant=0;variant<2;variant++)for(String variantClip:clips)for(int sample=0;sample<24;sample++){
- String clip=variantClip.startsWith("sonic")?"boost":variantClip;
+ var maneuver=directions.get(variantClip);
+ if(maneuver!=null&&(variant==1||sample%3!=0))continue;
+ String clip=variantClip.startsWith("sonic")||maneuver!=null?"boost":variantClip;
  var body=clip.equals("ground")?new BlacklightPose():FlightAnimationClips.sample(clip,FlightAnimationClips.duration(clip)*sample/24);
+ if(maneuver!=null)body=maneuver.body(sample*.1,true);
  if(!clip.equals("ground"))SovereignFlightMotion.followMomentum(body,new WingFlightPresentation.Frame(1,clip.equals("boost")?1:0,clip.equals("brake")?1:0,variantClip.equals("sonic")?22:variantClip.equals("sonic_mid")?11.57625F:1.25F),1,1);
  var bodyM=sk.getPoseMatrices(body);
  var chest=new Matrix4f(bodyM[sk.chest.getId()]).mul(new Matrix4f(bind[sk.chest.getId()]).invert());
@@ -68,6 +75,7 @@ class SovereignWingHeadClearanceTest {
  for(int steering=-1;steering<=1;steering++)for(int cycle=0;cycle<24;cycle++){
  var pose=SovereignWingMotion.sample(cycle/24.,1,clip.equals("ground")?0:1,clip.equals("boost")?1:0,clip.equals("cruise")||clip.equals("boost")?1:0,steering,clip.equals("takeoff")?1:0,steering,clip.equals("brake")?1:0,clip.equals("ground")?0:1);
  if(variantClip.startsWith("sonic"))pose=SovereignWingMotion.streamline(pose,variantClip.equals("sonic")?1:.5F);
+ if(maneuver!=null)pose=maneuver.wings(pose,1,0,0);
  var frames=new HashMap<String,Matrix4f>();var pivots=new HashMap<String,Vector3f>();
  for(var item:data.getAsJsonArray("bones")){var b=item.getAsJsonObject();String name=b.get("name").getAsString();var pivot=vec(b.getAsJsonArray("pivot")).div(16);var m=new Matrix4f();var delta=new Vector3f(pivot);if(!b.get("parent").isJsonNull()){String parent=b.get("parent").getAsString();m.set(frames.get(parent));delta.sub(pivots.get(parent));}m.translate(delta);var fq=data.getAsJsonObject("fold_poses").getAsJsonObject(variant==0?"left_over":"right_over").getAsJsonArray(name);var folded=new Quaternionf(fq.get(0).getAsFloat(),fq.get(1).getAsFloat(),fq.get(2).getAsFloat(),fq.get(3).getAsFloat());m.rotate(SovereignWingMotion.articulation(name,pose,axis,clip.equals("ground")?0:1,folded));frames.put(name,m);pivots.put(name,pivot);}
  var transforms=new HashMap<String,Matrix4f>();for(String name:frames.keySet())transforms.put(name,new Matrix4f(headInverse).mul(chest).mul(frames.get(name)).translate(new Vector3f(pivots.get(name)).negate()));

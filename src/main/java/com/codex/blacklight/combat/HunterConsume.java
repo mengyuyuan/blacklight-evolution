@@ -1,5 +1,9 @@
 package com.codex.blacklight.combat;
 
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.LivingEntity;
+import com.codex.blacklight.entity.BlacklightHunter;
+
 /** Audited ordinary Hunter branch. Weapon-specific human branches exclude brawler.
  * See docs/RC24-hunter-consume.md for source paths and adaptation boundaries. */
 public final class HunterConsume {
@@ -8,6 +12,77 @@ public final class HunterConsume {
     public static final int COMPLETE_TICKS=50, ACTOR_TICKS=71;
     // Minecraft corpse retention policy, not a recovered source event.
     public static final int REMAINS_TICKS=100;
+    // R_Wrist_Grapple relative to the performer's Motion_Root, evaluated
+    // through Wrist_R in the supplied 30 Hz clip. The child Motion_Root faces
+    // the actor. Frames 0..67 keep a constant transform (within 3 mm).
+    // Store the short separation relative to that rest attachment in blocks.
+    private static final float[] WITHDRAW = {0, .014F, .056F, .119F, .200F, .293F, .394F, .498F, .600F};
+    private static final float[] SLIP = {0, .001F, .003F, .006F, .009F, .015F, .021F, .030F, .039F};
+    private static final float MODEL_SCALE = .875F * .9375F;
+
+    private static float exit(float[] values, float seconds) {
+        float t = net.minecraft.util.Mth.clamp(seconds * 30 - 67, 0, values.length - 1);
+        int i = (int)t;
+        return net.minecraft.util.Mth.lerp(t - i, values[i], values[Math.min(i + 1, values.length - 1)]) * MODEL_SCALE;
+    }
+
+    /** The receiver collider stays put. Transfer the relative separation to
+     * the actor so terrain collisions and prediction use one identical path. */
+    static Vec3 withdraw(Vec3 stance, float yaw, float seconds) {
+        if (seconds <= 67F / 30) return stance;
+        Vec3 front = Vec3.directionFromRotation(0, yaw);
+        double slip = exit(SLIP, seconds);
+        return stance.subtract(front.scale(exit(WITHDRAW, seconds))).add(-front.z * slip, 0, front.x * slip);
+    }
+
+    /** Per-rig translation in model space. Both roles still sample their
+     * authored rotations at exactly the same time. */
+    public record Fit(float right, float up, float forward) {}
+    public record Sockets(Vec3 wrist, Vec3 chest) {}
+
+    private static float ease(float frame, float low, float high) {
+        float t = net.minecraft.util.Mth.clamp((frame - low) / (high - low), 0F, 1F);
+        return t * t * (3 - 2 * t);
+    }
+
+    public static Fit fit(boolean hunter, float seconds, float surface) {
+        float frame = seconds * 30;
+        if (hunter) {
+            // Opposite sides of the jaw, narrower than the exported rig.
+            float right = ease(frame, 9, 20) * (1 - ease(frame, 22, 33));
+            float left = ease(frame, 31, 45) * (1 - ease(frame, 47, 59));
+            return new Fit(.20F * right - .32F * left, .10F * right + .14F * left,
+                    .04F * right + .25F * left);
+        }
+        float grip = ease(frame, 8, 20) * (1 - ease(frame, 57, 74));
+        return new Fit(0, net.minecraft.util.Mth.clamp(surface - 1.98F, -.52F, .28F) * grip, .07F * grip);
+    }
+
+    public static Fit fit(LivingEntity actor, LivingEntity victim, float seconds, float partial) {
+        boolean hunter = victim instanceof BlacklightHunter;
+        float scale = Math.max(.1F, actor.getScale() * .9375F);
+        float step = (float)(victim.getPosition(partial).y - actor.getPosition(partial).y);
+        float surface = HeavyConsume.brood(victim) ? 1.52F * victim.getBbHeight() / 2.2F
+                : victim.getBbHeight() * .82F;
+        return fit(hunter, seconds, (surface + step) / scale);
+    }
+
+    /** Use the paired clip's baked Tool_R and Chest tracks when the server
+     * has no skeleton or the first-person camera culls the actor. */
+    public static Sockets sockets(LivingEntity actor, LivingEntity victim, float yaw, float seconds, float partial) {
+        var row = ConsumePlacementTrack.contactFrame("large", actorProgress(seconds)).orElse(null);
+        if (row == null) return null;
+        var front = Vec3.directionFromRotation(0, yaw);
+        var right = new Vec3(-front.z, 0, front.x);
+        var fit = fit(actor, victim, seconds, partial);
+        float scale = .9375F * actor.getScale();
+        Vec3 feet = actor.getPosition(partial);
+        Vec3 root = feet.add(right.scale(fit.right * scale)).add(front.scale(fit.forward * scale)).add(0, fit.up * scale, 0);
+        Vec3 wrist = root.add(right.scale(row[0] * scale)).add(front.scale(row[2] * scale)).add(0, row[1] * scale, 0);
+        Vec3 chest = root.add(right.scale(row[7] * scale)).add(front.scale(row[9] * scale)).add(0, row[8] * scale, 0);
+        return new Sockets(wrist, chest);
+    }
+
     private record Profile(float actorSeconds,float[][] scale) {}
     private static Profile profile;
     private HunterConsume() {}
@@ -37,6 +112,12 @@ public final class HunterConsume {
     }
     public static float seconds(ConsumeVisual visual,long now,float partial) {
         return Math.max(0,(now-visual.started()+partial)/20F);
+    }
+    /** Linear elapsed fraction between the reverse cue and detachment.
+     * Each surface point owns its easing, so do not ease this clock as well. */
+    public static float returnFraction(float seconds) {
+        return net.minecraft.util.Mth.clamp((seconds - EFFECT_REVERSE_SECONDS)
+                / (COMPLETE_SECONDS - EFFECT_REVERSE_SECONDS), 0F, 1F);
     }
     public static float actorProgress(float seconds) { return Math.clamp(seconds/profile().actorSeconds(),0,1); }
     public static float[] jawScale(float seconds) {

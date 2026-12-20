@@ -1,0 +1,44 @@
+{
+  "name": "Shields and armor",
+  "category": "blacklight:powers",
+  "sortnum": 4,
+  "icon": "blacklight:heavy_armor_core",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/parry.png"
+      ],
+      "border": true,
+      "text": "Raise dual shields on contact."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)First parry$()$(br2)Lower dual shields. Tap defense just before contact. The frontal window lasts up to eight ticks. Each raise can parry once, restoring 15 points.$(br2)Broken shields need time to recover."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/rear.png"
+      ],
+      "border": true,
+      "text": "Rear parries need tighter timing."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Behind you$()$(br2)The first four ticks after raising dual shields cover every direction. Later hits can still be blocked. Sneak and press defense to swap back to single, then face the incoming hit."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/armor.png"
+      ],
+      "border": true,
+      "text": "Armor grows over the body."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Defense slot$()$(br2)Armor shares a slot with shields. Retract it before parkour or gliding.$(br2)Learn Shield Borer and enable breaking to clear a path while sprinting with a raised shield. Respect protected areas."
+    }
+  ]
+}

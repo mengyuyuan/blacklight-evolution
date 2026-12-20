@@ -1,6 +1,8 @@
 package com.codex.blacklight.client;
 
 import com.codex.blacklight.entity.BlacklightHydra;
+import com.codex.blacklight.entity.TendrilWebEntity;
+import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.entity.BlackwatchHelicopter;
 import com.codex.blacklight.entity.EncounterMob;
@@ -26,6 +28,9 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientEntityTracker {
     private static ClientLevel trackedLevel;
+    private static final Set<TendrilWebEntity> WEBS = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final java.util.List<LivingEntity> BOMB_HOSTS = new java.util.ArrayList<>();
+    private static long bombTick = Long.MIN_VALUE;
     private static final Set<LivingEntity> LIVING = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<BlacklightHydra> HYDRAS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<GreeneProjectile> GREENE_PROJECTILES = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -68,6 +73,9 @@ public final class ClientEntityTracker {
 
     private static void clearSets() {
         LIVING.clear();
+        WEBS.clear();
+        BOMB_HOSTS.clear();
+        bombTick = Long.MIN_VALUE;
         HYDRAS.clear();
         GREENE_PROJECTILES.clear();
         HELICOPTERS.clear();
@@ -89,7 +97,8 @@ public final class ClientEntityTracker {
     }
 
     private static void track(Entity entity) {
-        if (entity instanceof LivingEntity living) LIVING.add(living);
+        if (entity instanceof LivingEntity living && LIVING.add(living)) bombTick = Long.MIN_VALUE;
+        if (entity instanceof TendrilWebEntity web) WEBS.add(web);
         if (entity instanceof BlacklightHydra hydra) HYDRAS.add(hydra);
         if (entity instanceof GreeneProjectile proj) GREENE_PROJECTILES.add(proj);
         if (entity instanceof BlackwatchHelicopter heli) HELICOPTERS.add(heli);
@@ -100,7 +109,8 @@ public final class ClientEntityTracker {
     }
 
     private static void untrack(Entity entity) {
-        if (entity instanceof LivingEntity living) LIVING.remove(living);
+        if (entity instanceof LivingEntity living && LIVING.remove(living)) bombTick = Long.MIN_VALUE;
+        if (entity instanceof TendrilWebEntity web) WEBS.remove(web);
         if (entity instanceof BlacklightHydra hydra) HYDRAS.remove(hydra);
         if (entity instanceof GreeneProjectile proj) GREENE_PROJECTILES.remove(proj);
         if (entity instanceof BlackwatchHelicopter heli) HELICOPTERS.remove(heli);
@@ -108,6 +118,28 @@ public final class ClientEntityTracker {
         if (entity instanceof MilitaryVehicle vehicle) VEHICLES.remove(vehicle);
         if (entity instanceof BlacklightInfectedHost host) HOSTS.remove(host);
         if (entity instanceof EncounterMob boss) ENCOUNTER_MOBS.remove(boss);
+    }
+
+    public static Collection<TendrilWebEntity> webs(ClientLevel level) {
+        ensureLevel(level);
+        return WEBS;
+    }
+
+    /** Attachments arrive on living entities. Scan once per tick, then check only
+     * marked hosts during each render pass so cancellation is immediate. */
+    public static Collection<LivingEntity> bombHosts(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        long now = level.getGameTime();
+        if (bombTick != now) {
+            BOMB_HOSTS.clear();
+            for (var living : LIVING) {
+                if (!living.isRemoved() && ModAttachments.peekData(living, ModAttachments.BIO_BOMB_HOST, 0L) != 0L)
+                    BOMB_HOSTS.add(living);
+            }
+            bombTick = now;
+        }
+        return BOMB_HOSTS;
     }
 
     public static Collection<LivingEntity> living(ClientLevel level) {

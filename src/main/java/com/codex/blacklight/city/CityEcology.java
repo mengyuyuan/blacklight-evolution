@@ -61,6 +61,13 @@ public final class CityEcology {
                 else c[4]++;
             }
         }
+        // A live hive still exerts its original district pressure, independent of spawn slots.
+        for (var hive : census.hives) {
+            if (!hive.isAlive() || hive.isRemoved() || !level.isPositionEntityTicking(hive.blockPosition())
+                    || !BlacklightInfectionSystem.isInfected(hive)) continue;
+            var key = key(level, hive.blockPosition());
+            if (cells.containsKey(key)) counts.computeIfAbsent(key, unused -> new int[6])[0]++;
+        }
         for(var mob:census.infected){
             if(!mob.isAlive()||mob.isRemoved()||!level.isPositionEntityTicking(mob.blockPosition()))continue;
             var k=key(level,mob.blockPosition());if(!cells.containsKey(k))continue;

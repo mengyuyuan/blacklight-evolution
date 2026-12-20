@@ -33,6 +33,11 @@ public abstract class BlockCarryItemMixin {
             return;
         }
         if (item.isEmpty() || !(p instanceof AbstractClientPlayer player)) return;
+        // The fitting room poses the body independently of the live hands.
+        if (com.codex.blacklight.client.tuning.MercerAppearance.fitting(player)) {
+            ci.cancel();
+            return;
+        }
         // Respect a usable item while keeping the resting fist and occupied shield grips clear.
         if (!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) return;
         boolean occupied=com.codex.blacklight.power.UtilityPowerSystem.shieldReady(player)

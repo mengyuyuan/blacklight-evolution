@@ -10,6 +10,10 @@ final class InfectedSkinBuffers implements MultiBufferSource {
     private static final Map<RenderType, Boolean> PASSTHROUGH = new IdentityHashMap<>();
     private final MultiBufferSource delegate;
     InfectedSkinBuffers(MultiBufferSource delegate){this.delegate=delegate;}
+    static void prepare(net.minecraft.resources.ResourceLocation texture){
+        isPassthrough(RenderType.entityCutoutNoCull(texture));
+    }
+    static void reload(){PASSTHROUGH.clear();}
     private static boolean isPassthrough(RenderType type) {
         Boolean cached = PASSTHROUGH.get(type);
         if (cached != null) return cached;
@@ -25,21 +29,38 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         if(isPassthrough(type))return delegate.getBuffer(type);
         // Asking for another render type can flush BufferSource's current builder.
         // Never cache a consumer that may have been ended by a copied model layer.
-        var out=delegate.getBuffer(InfectedMorphology.skinType(type));
+        var mapped=InfectedMorphology.skinType(type);
+        boolean shared=mapped==type&&(type==RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE)
+                ||type==RenderType.entityCutoutNoCull(LineageRenderer.TILES)
+                ||type==RenderType.entityCutoutNoCull(AnatomicalTissue.MATERIAL)
+                ||type==RenderType.entityCutoutNoCull(SurfaceTissue.MATERIAL));
+        var out=shared?BattleFrames.solid(delegate,type):delegate.getBuffer(mapped);
         var glow=InfectedMorphology.glowSink(type);
         float darken=InfectedMorphology.apexDarken();
         return glow==null&&darken<=.001F?out:new Skin(out,glow,darken);
     }
+    /** For checking the world pass only. All vertices still go through the skin and glow layer. */
+    static VertexConsumer underlying(VertexConsumer consumer){
+        return consumer instanceof Skin skin?skin.out:consumer;
+    }
+    static VertexConsumer glow(VertexConsumer consumer){
+        return consumer instanceof Skin skin?skin.glow:null;
+    }
+    /** All skin paths round to exactly the same colour, including the packed shader path. */
+    static int packColor(VertexConsumer consumer,int color){
+        int shaded=consumer instanceof Skin skin?shade(color,skin.darken):color;
+        return CrowdStream.abgr(shaded);
+    }
+    static int shade(int color,float darken){
+        if(!(darken>.001F))return color;
+        int r=Math.clamp(Math.round((color>>>16&255)*(1F-darken*.64F)),0,255);
+        int g=Math.clamp(Math.round((color>>>8&255)*(1F-darken*.74F)),0,255);
+        int b=Math.clamp(Math.round((color&255)*(1F-darken*.70F)),0,255);
+        return color&0xff000000|r<<16|g<<8|b;
+    }
     private record Skin(VertexConsumer out,VertexConsumer glow,float darken) implements VertexConsumer,ConsumeAnatomy.Consumer {
         @Override public void addVertex(float x,float y,float z,int color,float u,float v,int overlay,int light,float nx,float ny,float nz){
-            int darkColor=color;
-            if(darken>.001F){
-                int a=(color>>>24)&0xFF;
-                int r=Math.max(0,Math.min(255,Math.round(((color>>>16)&0xFF)*(1F-darken*.64F))));
-                int g=Math.max(0,Math.min(255,Math.round(((color>>>8)&0xFF)*(1F-darken*.74F))));
-                int b=Math.max(0,Math.min(255,Math.round((color&0xFF)*(1F-darken*.70F))));
-                darkColor=(a<<24)|(r<<16)|(g<<8)|b;
-            }
+            int darkColor=shade(color,darken);
             out.addVertex(x,y,z,darkColor,u,v,overlay,light,nx,ny,nz);
             if(glow!=null)glow.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
         }
