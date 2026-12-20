@@ -14,10 +14,29 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import com.codex.blacklight.client.ClientCarryPlacement;
+import com.codex.blacklight.combat.ConsumeVisual;
+import com.codex.blacklight.combat.HunterConsume;
+import com.codex.blacklight.entity.BlacklightHunter;
+import com.codex.blacklight.registry.ModAttachments;
 
 /** Includes custom/Gecko renderers which never fire RenderLivingEvent. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class BiomassEntityRenderMixin {
+    /** The detached Hunter leaves a body. Whole-body receivers instead
+     * gather into the grip, so shrink only their vanilla ground shadow. */
+    @ModifyVariable(method="renderShadow", at=@At("HEAD"), argsOnly=true, ordinal=2, require=0)
+    private static float blacklight$consumeShadow(float radius, PoseStack pose, MultiBufferSource buffers,
+            Entity entity, float opacity, float partial, net.minecraft.world.level.LevelReader level, float originalRadius) {
+        if (!ClientCarryPlacement.hasActiveConsume() || !(entity instanceof LivingEntity mob)
+                || mob instanceof BlacklightHunter) return radius;
+        var scene = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (scene.stage() != ConsumeVisual.HUNTER_CONSUME) return radius;
+        float t = HunterConsume.returnFraction(HunterConsume.seconds(scene, mob.level().getGameTime(), partial));
+        return radius * Math.max(.01F, 1 - t*t*(3 - 2*t));
+    }
+
     @org.spongepowered.asm.mixin.injection.Inject(method="render",at=@At("HEAD"),cancellable=true)
     private void blacklight$hideFirstPersonMorphDispatcher(Entity entity,double x,double y,double z,
             float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light,
@@ -43,6 +62,14 @@ public abstract class BiomassEntityRenderMixin {
     private void blacklight$coat(EntityRenderer<?> renderer,Entity entity,float yaw,float partial,
                                 PoseStack stack,MultiBufferSource buffers,int light,Operation<Void> original){
         if(entity instanceof LivingEntity living && com.codex.blacklight.entity.QuillOrgan.consumedRemains(living))return;
+        if (!(entity instanceof LivingEntity)) {
+            try (var response = com.codex.blacklight.client.vehicle.HullKinetics.begin(entity, partial, stack, buffers)) {
+                if (response != null) {
+                    original.call(renderer, entity, yaw, partial, stack, response.buffers(), light);
+                    return;
+                }
+            }
+        }
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
             if(entity instanceof net.minecraft.world.entity.Mob mob&&!(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost)
                     &&com.codex.blacklight.infection.NativeInfection.active(mob)){
@@ -99,7 +126,11 @@ public abstract class BiomassEntityRenderMixin {
                     stack.pushPose();
                     try{
                         com.codex.blacklight.client.animation.ConsumeVictimPose.body(mob,stack,partial);
-                        var skin=new com.codex.blacklight.client.renderer.ConsumeFracture(mob,partial,stack,source,net.minecraft.world.phys.Vec3.ZERO);
+                        var sink = cv.stage() == com.codex.blacklight.combat.ConsumeVisual.HUNTER_CONSUME
+                                ? com.codex.blacklight.client.renderer.ConsumeAbsorptionFx.destination(mob, partial,
+                                    com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob, partial))
+                                : net.minecraft.world.phys.Vec3.ZERO;
+                        var skin=new com.codex.blacklight.client.renderer.ConsumeFracture(mob,partial,stack,source,sink);
                         original.call(renderer,entity,yaw,partial,stack,skin,light);
                         if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,skin);
                         skin.finishMountedSurface();

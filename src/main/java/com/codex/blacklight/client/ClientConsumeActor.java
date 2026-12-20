@@ -1,5 +1,6 @@
 package com.codex.blacklight.client;
 
+import com.codex.blacklight.combat.HeavyConsume;
 import com.codex.blacklight.combat.ConsumePlacementTrack;
 import com.codex.blacklight.combat.ConsumeSequence;
 import com.codex.blacklight.combat.ConsumeVisual;
@@ -79,10 +80,7 @@ public final class ClientConsumeActor {
             return ConsumePlacementTrack.actorAnchor(visual.origin(),visual.facing(),form,t,false,visual.variant());
         }
         if(!ConsumeSequence.mountedStage(stage))return null;
-        Vec3 goal=ConsumeSequence.mount(victim);
-        if(ConsumeVisual.consumeStage(stage))
-            goal=ConsumePlacementTrack.actorAnchor(goal,visual.facing(),form,visual.motionProgress(now,0),true);
-        return goal;
+        return HeavyConsume.goal(player,victim,visual,now);
     }
 
     /** True while the local actor's root follows the predicted scene track. */

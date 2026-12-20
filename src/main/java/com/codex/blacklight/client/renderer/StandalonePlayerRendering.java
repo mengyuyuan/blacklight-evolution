@@ -71,6 +71,37 @@ public final class StandalonePlayerRendering {
         }
         if(player==null||!allowFirstPersonHands(player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)||player.isScoping()||!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())return;
         if(com.codex.blacklight.power.BiomassSystem.active(player)){event.setCanceled(true);return;}
+        if (ModAttachments.peekData(player, ModAttachments.GRAB_STAGE, 0)
+                == com.codex.blacklight.combat.ConsumeVisual.HUNTER_CONSUME) {
+            if (event.getHand() == net.minecraft.world.InteractionHand.OFF_HAND) {
+                event.setCanceled(true);
+                return;
+            }
+            var grip = com.codex.blacklight.client.animation.FirstPersonHunterGrip.active(player, event.getPartialTick());
+            if (grip != null) {
+                event.setCanceled(true);
+                var renderer = rendererFor(player);
+                var access = (com.codex.blacklight.mixin.client.NativeHandRendererAccess) mc.gameRenderer.itemInHandRenderer;
+                var links = FirstPersonConsumeTendrils.heavy(grip.scene(), player.level().getGameTime(), event.getPartialTick());
+                var arm = grip.scene().heavyMove() == com.codex.blacklight.combat.HeavyConsumeMove.LASH ? HumanoidArm.RIGHT : null;
+                hands = renderer == null ? null : new HandContext(player, renderer, event.getPartialTick(), arm, links, false);
+                var stack = event.getPoseStack();
+                try {
+                    for (var side : HumanoidArm.values()) {
+                        stack.pushPose();
+                        try {
+                            (side == HumanoidArm.RIGHT ? grip.right() : grip.left()).apply(stack);
+                            access.blacklight$renderPlayerArm(stack, event.getMultiBufferSource(), event.getPackedLight(), 0, 0, side);
+                        } finally {
+                            stack.popPose();
+                        }
+                    }
+                } finally {
+                    hands = null;
+                }
+                return;
+            }
+        }
         if (com.codex.blacklight.item.GreeneTissueItem.isTissue(player.getItemInHand(event.getHand()))) return;
         var form=player.getData(ModAttachments.PLAYER_STATE).getActivePower();
         var morph=WeaponMorphTracker.sample(player,event.getPartialTick());
@@ -231,7 +262,7 @@ public final class StandalonePlayerRendering {
         boolean covered=com.codex.blacklight.client.model.BlockArmorModel.get().covers(event.getPlayer(),left?"left_arm":"right_arm",current.partial());
         // Vanilla draws the remaining skin while liquid has not yet covered the arm.
         if(current.probeOnly()||covered||morph.coverage(left)>=.72F)event.setCanceled(true);
-        current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),left,current.consumeArm()==event.getArm()?current.weave():null,current.probeOnly());
+        current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),left,(current.consumeArm()==null||current.consumeArm()==event.getArm())?current.weave():null,current.probeOnly());
     }
     public static BlacklightPlayerRenderer rendererFor(AbstractClientPlayer player) {
         return player == null ? null : RENDERERS.get(player.getSkin().model());

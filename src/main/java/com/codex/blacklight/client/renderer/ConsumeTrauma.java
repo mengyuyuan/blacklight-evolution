@@ -30,6 +30,59 @@ public final class ConsumeTrauma {
         Contact sample=CONTACTS.get(owner);
         return sample!=null && Math.abs(sample.time-owner.level().getGameTime()-partial)<=1.25?sample.chest:null;
     }
+    record HeavySockets(Vec3 left, Vec3 right, Vec3 chest) {}
+    private record SocketFrame(int victim, long start, double time, HeavySockets sockets) {}
+    private static final Map<LivingEntity, SocketFrame> SOCKETS = new WeakHashMap<>();
+
+    // A first-person player can be culled. Use the same rig as the rendered
+    // mesh, including its weapon anchors, and share one solve across layers.
+    static HeavySockets heavySockets(LivingEntity actor, LivingEntity victim, ConsumeVisual scene, float partial) {
+        double now = actor.level().getGameTime() + (double)partial;
+        var old = SOCKETS.get(actor);
+        if (old != null && old.victim == victim.getId() && old.start == scene.started() && old.time == now)
+            return old.sockets;
+        var pose = com.codex.blacklight.client.animation.NativeConsumePose.mountedActor(actor, victim, scene, partial);
+        var rig = PlayerMotionController.skeleton();
+        var bones = rig.getPoseMatrices(pose);
+        Vec3 feet = actor.getPosition(partial);
+        Vec3 front = Vec3.directionFromRotation(0, scene.facing()), right = new Vec3(-front.z, 0, front.x);
+        float scale = .9375F * actor.getScale();
+        var form = scene.heavyMove().weapon();
+        var hands = new Vec3[2];
+        for (int i = 0; i < 2; i++) {
+            String side = i == 0 ? "L" : "R";
+            Vector3f p;
+            if (form == PowerForm.NONE || form == PowerForm.WHIPFIST && i == 0) {
+                p = bones[rig.searchJointByName("Tool_" + side).getId()].getTranslation(new Vector3f());
+            } else {
+                var palm = com.codex.blacklight.client.animation.WeaponModelAnchors.get(
+                        form, "palm_" + side, new Vector3f(0, .66F, 0));
+                p = bones[rig.searchJointByName("Hand_" + side).getId()].transformPosition(palm);
+            }
+            hands[i] = actorPoint(feet, right, front, p, scale);
+        }
+        var chest = bones[rig.searchJointByName("Chest").getId()].getTranslation(new Vector3f());
+        var sockets = new HeavySockets(hands[0], hands[1], actorPoint(feet, right, front, chest, scale));
+        SOCKETS.put(actor, new SocketFrame(victim.getId(), scene.started(), now, sockets));
+        return sockets;
+    }
+
+    static Vec3 wrist(LivingEntity actor, LivingEntity victim, ConsumeVisual scene, float partial) {
+        if (scene.heavyMove() != HeavyConsumeMove.ORIGINAL) {
+            var points = heavySockets(actor, victim, scene, partial);
+            return switch (scene.heavyMove()) {
+                case LASH, VAULT -> points.right();
+                case RAKE -> points.left();
+                default -> points.left().lerp(points.right(), .5);
+            };
+        }
+        Contact sample = CONTACTS.get(actor);
+        double now = actor.level().getGameTime() + partial;
+        if (sample != null && Math.abs(sample.time - now) <= 1.25) return sample.fists[1];
+        var sockets = com.codex.blacklight.combat.HunterConsume.sockets(actor, victim, scene.facing(),
+                com.codex.blacklight.combat.HunterConsume.seconds(scene, actor.level().getGameTime(), partial), partial);
+        return sockets == null ? HeavyConsume.impact(victim, scene.facing()) : sockets.wrist();
+    }
     private record HammerFace(double time,Vec3[] sites) {}
     private static final Map<LivingEntity,HammerFace> HAMMERS=new WeakHashMap<>();
     static void sampleHammer(LivingEntity owner,float partial,Vec3[] sites){
@@ -116,11 +169,38 @@ public final class ConsumeTrauma {
                 BlacklightBoneRendering.worldPoint(stack,bones[skeleton.searchJointByName("Chest").getId()].getTranslation(new Vector3f()))));
     }
     /** Only real sampled hands or visible cutting edges qualify a native mounted contact. */
-    static Vec3[] mountSites(LivingEntity owner,ConsumeVisual visual,float partial){
+    static Vec3[] mountSites(LivingEntity owner,LivingEntity victim,ConsumeVisual visual,float partial){
         double now=owner.level().getGameTime()+partial;
-        if(visual.form()==PowerForm.HAMMERFISTS.ordinal()){
+        PowerForm contact = visual.contactForm();
+        if (visual.heavyMove() != HeavyConsumeMove.ORIGINAL) {
+            var sockets = heavySockets(owner, victim, visual, partial);
+            var hammer = HAMMERS.get(owner);
+            var edges = MOUNT_EDGES.get(owner);
+            var points = new ArrayList<Vec3>();
+            points.add(sockets.right());
+            points.add(sockets.left());
+            HeavyConsumeLinks.contacts(points, victim, visual, visual.elapsed(victim.level().getGameTime(), partial));
+            if (visual.heavyMove().weapon() == PowerForm.NONE) {
+                var forearms = CONTACTS.get(owner);
+                if (forearms != null && Math.abs(now - forearms.time) < 1.5)
+                    addSamples(points, forearms.forearms, 12);
+            }
+            // Bound the number of surface probes regardless of model resolution.
+            if (contact == PowerForm.HAMMERFISTS && hammer != null && Math.abs(now-hammer.time) < 1.5) {
+                addSamples(points, hammer.sites, 24);
+            } else if (edges != null && edges.form == contact.ordinal() && Math.abs(now-edges.time) < 1.5) {
+                for (var hand : edges.hands.values()) addSamples(points, hand, 12);
+            }
+            return points.toArray(Vec3[]::new);
+        }
+        if(contact==PowerForm.HAMMERFISTS){
             var hammer=HAMMERS.get(owner);
             if(hammer!=null&&Math.abs(now-hammer.time)<1.5)return hammer.sites;
+        }
+        boolean planted=visual.stage()==ConsumeVisual.MOUNT_CONSUME && HeavyConsume.braced(victim);
+        if(planted && visual.form()==PowerForm.MUSCLE_MASS.ordinal()){
+            var grip=MUSCLE_GRIPS.get(owner);
+            if(grip!=null && Math.abs(now-grip.time)<1.5)return grip.palms;
         }
         var edges=MOUNT_EDGES.get(owner);
         if(edges!=null&&Math.abs(now-edges.time)<1.5&&edges.form==visual.form()){
@@ -130,32 +210,71 @@ public final class ConsumeTrauma {
         if(pose!=null&&Math.abs(now-pose.time)<1.5)return pose.forearms;
         // First-person actor can be culled. Reconstruct the same animated wrist/forearm
         // from its active pose; never snap a missed attack to the victim's centre.
-        var current=com.codex.blacklight.client.animation.NativeConsumePose.sample(owner,visual,"actor",partial);
+        var current=com.codex.blacklight.client.animation.NativeConsumePose.mountedActor(owner,victim,visual,partial);
         if(current==null)return new Vec3[0];
         var rig=PlayerMotionController.skeleton();var matrices=rig.getPoseMatrices(current);
         Vec3 feet=owner.getPosition(partial);
-        float yaw=visual.stage()==ConsumeVisual.MOUNT_CONSUME?
+        float yaw=!planted && visual.stage()==ConsumeVisual.MOUNT_CONSUME?
                 com.codex.blacklight.client.animation.NativeConsumePose.facing(owner,visual.facing(),partial):visual.facing();
         Vec3 front=Vec3.directionFromRotation(0,yaw),right=new Vec3(-front.z,0,front.x);
-        Vec3[] samples=new Vec3[8];
+        if(planted){
+            float scale=.9375F*owner.getScale();
+            if(visual.form()==PowerForm.MUSCLE_MASS.ordinal()){
+                Vec3[] palms=new Vec3[2];
+                for(int i=0;i<2;i++){
+                    String side=i==0?"L":"R";
+                    var anchor=com.codex.blacklight.client.animation.WeaponModelAnchors.get(
+                            PowerForm.MUSCLE_MASS,"palm_"+side,new Vector3f(0,.66F,0));
+                    var p=matrices[rig.searchJointByName("Hand_"+side).getId()].transformPosition(anchor);
+                    palms[i]=actorPoint(feet,right,front,p,scale);
+                }
+                return palms;
+            }
+            if(visual.form()==PowerForm.BLADE.ordinal()){
+                var hand=matrices[rig.handR.getId()];
+                var sites=new ArrayList<Vec3>();
+                for(var edge:WeaponCutContact.sharpProfiles(PowerForm.BLADE,"Hand_R").values()){
+                    Vec3 previous=null;
+                    for(var point:edge){
+                        var world=actorPoint(feet,right,front,hand.transformPosition(point.toVector3f()),scale);
+                        if(previous!=null)sampleEdge(sites,previous,world);
+                        previous=world;
+                    }
+                }
+                if(!sites.isEmpty())return sites.toArray(Vec3[]::new);
+            }
+        }
+        int samplesPerArm = visual.stage()==ConsumeVisual.HUNTER_CONSUME ? 5 : 4;
+        Vec3[] samples=new Vec3[2 * samplesPerArm];
         for(int i=0;i<2;i++){
             String hand=i==0?"L":"R";
             var tip=matrices[rig.searchJointByName("Tool_"+hand).getId()].getTranslation(new Vector3f());
             var base=matrices[rig.searchJointByName("Hand_"+hand).getId()].getTranslation(new Vector3f());
-            for(int j=0;j<4;j++){
-                var p=new Vector3f(base).lerp(tip,j/3F);
-                samples[i*4+j]=feet.add(right.scale(.9375*p.x)).subtract(front.scale(.9375*p.z)).add(0,.9375*p.y,0);
+            for(int j=0;j<samplesPerArm;j++){
+                var p=new Vector3f(base).lerp(tip,(float)j/(samplesPerArm-1));
+                samples[i*samplesPerArm+j]=actorPoint(feet,right,front,p,.9375F*owner.getScale());
             }
         }
         return samples;
+    }
+    private static void addSamples(List<Vec3> out, Vec3[] points, int limit) {
+        int count = Math.min(points.length, limit);
+        for (int i = 0; i < count; i++) out.add(points[i * points.length / count]);
+    }
+
+    private static Vec3 actorPoint(Vec3 feet, Vec3 right, Vec3 front, Vector3f p, float scale) {
+        return feet.add(right.scale(scale*p.x)).subtract(front.scale(scale*p.z)).add(0,scale*p.y,0);
+    }
+    private static void sampleEdge(List<Vec3> points, Vec3 a, Vec3 b) {
+        int count=Math.min(12,Math.max(1,(int)Math.ceil(a.distanceTo(b)/.055)));
+        for(int j=0;j<=count;j++)points.add(a.lerp(b,j/(double)count));
     }
     private record SharpSites(double time,int form,Map<String,Vec3[]> hands){}
     private static final Map<LivingEntity,SharpSites> MOUNT_EDGES=new WeakHashMap<>();
     static void mountEdges(LivingEntity owner,PowerForm form,String joint,Map<String,List<Vec3>> edges,float partial){
         var points=new ArrayList<Vec3>();
         for(var line:edges.values())for(int i=1;i<line.size();i++){
-            Vec3 a=line.get(i-1),b=line.get(i);int count=Math.min(12,Math.max(1,(int)Math.ceil(a.distanceTo(b)/.055)));
-            for(int j=0;j<=count;j++)points.add(a.lerp(b,j/(double)count));
+            sampleEdge(points,line.get(i-1),line.get(i));
         }
         if(points.isEmpty())return;
         double now=owner.level().getGameTime()+partial;

@@ -195,6 +195,8 @@ public final class NativeRootMotion {
                 &&net.minecraft.world.item.enchantment.EnchantmentHelper.getEnchantmentLevel(
                         player.level().holderOrThrow(net.minecraft.world.item.enchantment.Enchantments.SOUL_SPEED),player)>0;
         if(!soulSpeed)step=step.scale(floor.getBlock().getSpeedFactor());
+        step=com.codex.blacklight.combat.ExplicitTarget.limitWeaponStep(player, step);
+        if (step.horizontalDistanceSqr() < 1e-10) return;
         var before = player.position();
         boolean grounded = player.onGround();
         player.move(MoverType.SELF, step);

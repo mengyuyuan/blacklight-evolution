@@ -16,10 +16,20 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 public final class GrabHud {
     private GrabHud() {}
     private static void drawHint(net.minecraft.client.gui.GuiGraphics g,Minecraft mc,Component label,int x,int y,int color) {
-        int half=(mc.font.width(label)+1)/2;
+        int width=mc.font.width(label);
+        int available=Math.max(1,Math.min(x,mc.getWindow().getGuiScaledWidth()-x)*2-14);
+        float scale=width>available?(float)available/width:1F;
+        int half=(Math.min(width,available)+1)/2;
         PrototypeHealthHud.reserve(x-half-5,y-2,x+half+5,y+mc.font.lineHeight+2);
         g.fill(x-half-5,y-2,x+half+5,y+mc.font.lineHeight+2,0xB0120F15);
-        g.drawCenteredString(mc.font,label,x,y,color);
+        if(scale==1F)g.drawCenteredString(mc.font,label,x,y,color);
+        else {
+            g.pose().pushPose();
+            g.pose().translate(x,y,0);
+            g.pose().scale(scale,scale,1);
+            g.drawCenteredString(mc.font,label,0,0,color);
+            g.pose().popPose();
+        }
     }
     @SubscribeEvent public static void render(RenderGuiEvent.Post event) {
         var mc=Minecraft.getInstance();
@@ -44,7 +54,7 @@ public final class GrabHud {
                 int cooldown=BioBombSystem.remainingTicks(mc.player);
                 if(cooldown>0)drawHint(event.getGuiGraphics(),mc,cooldownText(cooldown),x,y,0xFFFFB347);
                 else if(DisguiseControls.hasStealthBioBombTarget(mc.player))
-                    drawHint(event.getGuiGraphics(),mc,Component.translatable("hud.blacklight.bio_bomb_stealth_hint",SkillBindings.label("key.blacklight.disguise")),x,y,0xFFFF6B5E);
+                    drawHint(event.getGuiGraphics(),mc,Component.translatable("hud.blacklight.bio_bomb_stealth_hint",SkillBindings.label("key.blacklight.disguise"),SkillBindings.label("key.sneak")),x,y,0xFFFF6B5E);
             }
             return;
         }
@@ -75,12 +85,12 @@ public final class GrabHud {
         if(ConsumeVisual.carrying(stage)){
             int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()/2+40;
             var g=event.getGuiGraphics();
-            drawHint(g,mc,Component.translatable("hud.blacklight.grab_carry_controls",SkillBindings.label("key.blacklight.grab")),x,y,0xFFF2ECE6);
+            drawHint(g,mc,Component.translatable("hud.blacklight.grab_carry_controls",SkillBindings.label("key.blacklight.grab"),SkillBindings.label("key.attack"),SkillBindings.label("key.use")),x,y,0xFFF2ECE6);
             var carried=carriedTarget(mc);
             if(carried==null)return;
             int cooldown=BioBombSystem.remainingTicks(mc.player);
             if(ModAttachments.peekData(carried, ModAttachments.BIO_BOMB_HOST, 0L)!=0L){
-                drawHint(g,mc,Component.translatable("hud.blacklight.bio_bomb_armed_hint",SkillBindings.label("key.blacklight.grab")),x,y+16,0xFFFFB347);
+                drawHint(g,mc,Component.translatable("hud.blacklight.bio_bomb_armed_hint",SkillBindings.label("key.blacklight.grab"),SkillBindings.label("key.attack")),x,y+16,0xFFFFB347);
             }else if(cooldown>0){
                 drawHint(g,mc,cooldownText(cooldown),x,y+16,0xFFFFB347);
             }else if(BioBombSystem.canImplant(mc.player,carried)){

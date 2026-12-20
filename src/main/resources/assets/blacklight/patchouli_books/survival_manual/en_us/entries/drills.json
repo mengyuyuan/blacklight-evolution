@@ -1,0 +1,44 @@
+{
+  "name": "Weapon drills",
+  "category": "blacklight:powers",
+  "sortnum": 2,
+  "icon": "blacklight:hive_bone",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/claws.png"
+      ],
+      "border": true,
+      "text": "Claw opener and recovery."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Watch the backswing$()$(br2)Tap three times. Muscle mass is fast, claws and blade are intermediate, hammerfists need a longer pause. Practice the second hit at half speed in Drills.$(br2)Sprint and hold attack for a claw slash."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/spike.png"
+      ],
+      "border": true,
+      "text": "Lock first, then raise spikes."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Ground and air$()$(br2)With claws equipped, use raises spikes under a grounded target. Lock in midair and use to pounce. From a glide, the same input starts bulletdive."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/web.png"
+      ],
+      "border": true,
+      "text": "Tendril chain and web."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)At mid-range$()$(br2)Whipfist can stab or pull in prey. Tendril attacks lash at close range. Use launches a web.$(br2)Next see $(l:blacklight:finishers)finishers and bombs$(/l)."
+    }
+  ]
+}

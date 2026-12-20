@@ -1,26 +1,34 @@
 [
   {
-    "title": "The Survival Route",
+    "title": "Survival route",
     "pages": [
       [
-        "Mission Overview",
-        "Follow this progression path for a full run:\n\nQuarantine Post / Snowy Village → Cold Storage Sample → Awakening & First Consume → Escaped Host & Convoy → Colossal Hive → Hydra Passage → Futian Recon & Bloodtox Pump → Underground Den.\n\n1.2 Apex Gene Protocol: On first login, the GENTEK terminal lets you activate Apex Gene Mode (DX-1118) right away, or defer and keep {blacklight:apex_gene_sample} to activate anytime.\n\nType /blacklightguide at any time for your live next objective, or sneak-use this manual to read your saved Field Notes."
+        "Your first three moves",
+        "# 01  Find the sample\nRead the cold-storage record at a plains checkpoint or trade with a snowy village cartographer. Both routes lead to the research station.\n# 02  Awaken and feed\nUse the sample well away from home. After infection, press {key.blacklight.prototype_mode} to enter combat mode. Grab small prey with {key.blacklight.grab}, wait for a secure hold and consume with {key.use}. Spend EP with {key.blacklight.upgrades}.\n# 03  Return to the checkpoint\nTrack the escaped host, then the lost convoy. Continue to the colossal hive, Hydra passage, Futian pump and underground den.\n⚠ Breaking the first vial starts the outbreak clock for this world.\nUse /blacklightguide for a lead. Sneak and use this book to open the field log."
       ],
       [
-        "Lead 1: Cold Storage",
+        "Using this guide",
+        "# Practice a move\nSearch Drills by weapon or binding. Marks on the timeline show the steps. Click one to jump, click the video to pause and use 0.5× or 0.25× to slow it down. Up and down change entries. Left and right change steps. Space pauses.\n# Bindings\nKeys shows your current controls. Bind opens the settings. Tab changes pages inside a wheel. Captured skills are configured per identity.\n# Replace this book\nCraft a book with rotten flesh or open Guide from {key.blacklight.upgrades}. With Patchouli installed, Book opens the matching article."
+      ],
+      [
+        "Opening protocol",
+        "The GENTEK terminal offers Apex mode on first entry. If you defer, keep the {blacklight:apex_gene_sample} and use it later to reopen the terminal.\nLearn the base survival route first if you prefer. Apex progression and the outbreak clock are separate."
+      ],
+      [
+        "Route A • Checkpoint",
         "Search the plains for an abandoned quarantine post and take the cold-storage record from the booth barrel. Use it in the Overworld to chart the ice-bound research station, and keep any copper ingots you find."
       ],
       [
-        "Lead 1: Snowy Village",
+        "Route B • Snowy village",
         "Alternatively, an apprentice cartographer in a snowy village sells the station map (base price: 12 emeralds + 1 compass). Reach the red X and find the surface stairwell leading underground.\n\nNext: Cold Storage"
       ],
       [
-        "The Station & Awakening",
+        "Cold storage",
         "Cut through the labs and containment wings to reach the ice-lined storage vault. Loot the virus samples and convoy manifest (keep the manifest to locate the ambush later). Harvest exposed redstone in the west lab."
       ],
       [
-        "The Station & Awakening",
-        "⚠ DANGER: Move far away from your base and villages before breaking a vial!\n\nIn normal mode, aim at the ground beside your feet and shatter a sample to awaken Prototype powers. The first shattered vial starts this save's world outbreak clock.\n\nPress B to enter Prototype mode and perform your first consume."
+        "Before breaking the vial",
+        "⚠ Move away from villages, home and important builds. Bring food and mark the way back.\nIn ordinary mode, aim the {blacklight:blacklight_sample} at your feet and press {key.use}. The first broken vial infects you and starts the outbreak clock.\nEnter Prototype mode with {key.blacklight.prototype_mode}. Try your first consume on a cow or sheep."
       ],
       [
         "Track the Escaped Host",
@@ -47,70 +55,405 @@
         "Inside the Blacklight dimension, use your Operation Intel to pinpoint the Futian lockdown sector and find the black-and-yellow checkpoint.\n\nThree infiltration paths:\n1. Disguise as military to inspect the dispatch desk for the junction & west gate;\n2. Tail the departing truck from the roof and sneak-loot its rear for circuitry;\n3. Seize a vehicle and breach the gate, or follow twin tracks and hoses to the pump."
       ],
       [
-        "Bloodtox Pump Starter",
-        "Craft a Bloodtox Pump Starter with the Heavy Armor Core, Military Circuitry, and Redstone (or a Command Key if you have one). Use it on the pump truck in normal mode on clear solid ground.\n\nRecipe 1:\n{blacklight:heavy_armor_core}\n{blacklight:military_circuit}\n{minecraft:redstone}\n\nRecipe 2:\n{blacklight:heavy_armor_core}\n{blacklight:bloodtox_command_key}"
+        "Start the Bloodtox pump",
+        "Both recipes make a {blacklight:bloodtox_starter}. Carry a heavy armor core. A command key replaces the circuit and redstone.\nSwitch to ordinary mode and use the starter on the pump truck. Clear the area above intact ground."
       ],
       [
-        "Capture Greene's Shell",
-        "When the colossal husk collapses and Elizabeth Greene is exposed in human form, switch to Prototype mode, get close, aim directly at her, and press Grab (default E). She tears free underground, dropping Living Matrix Tissue."
+        "Catch Greene",
+        "Wait until the shell falls and the human form appears. Switch to Prototype mode, get close and press {key.blacklight.grab}. Retrieve the {blacklight:greene_tissue} left after the escape and return to Futian."
       ],
       [
         "Underground Den & Apotheosis",
         "Carry Greene's tissue back to Futian. In normal worlds, holding it displays the den marker and distance (descend beneath the marker); in superflat, hold Use to follow spores from your palm.\n\nVerify your pump advancement and non-Peaceful difficulty before entering."
       ],
       [
-        "Den Boss Mechanics & Reward",
-        "1. Feeding Spider: weaken an Evolved to <=35% HP, grab it, tap Disguise (default X) to implant it, then charge Attack to hurl it into the feeding spider's open mouth (2 hits seal it).\n2. Airborne Goddess: interrupt casts with a charged block throw, then grab & use exposed limbs in strict order: Left Arm → Right Arm → Head.\n\nHead execution grants Gaze Vacuole on the utility wheel (40-block range, 15 biomass, 5s cooldown)."
+        "Den boss phases",
+        "Weaken the evolved target below 35%, grab and implant with {key.blacklight.disguise}. Hold {key.attack}, then release into the open spider mouth. Two successful feeds close it.\nInterrupt the airborne windup with a heavy throw. Once the boss is down, grab the left arm, right arm and head in order. Use {key.use} at each secure grip.\nEquip Gaze from the utility wheel after the encounter."
       ],
       [
         "Troubleshooting & Wiki",
         "· Locks or terminals unresponsive: check normal mode, held item, difficulty, and clear spawn space.\n· Older save replay: confirm the pump milestone, sneak-hold Use with Greene's tissue in Futian for one full pulse, then follow spores underground.\n· Use /blacklightguide for live leads, or /wiki for the online guide:\nhttps://prototype.qibusu.com/wiki"
       ]
+    ],
+    "links": [
+      [
+        "trail",
+        "mode",
+        "consume"
+      ],
+      [
+        "notebook",
+        "wheel",
+        "wheel_page"
+      ],
+      [
+        "apex"
+      ],
+      [
+        "trail"
+      ],
+      [
+        "trail"
+      ],
+      [
+        "lab"
+      ],
+      [
+        "lab",
+        "mode",
+        "consume"
+      ],
+      [
+        "evolved"
+      ],
+      [
+        "evolved"
+      ],
+      [
+        "convoy",
+        "dodge",
+        "lock"
+      ],
+      [
+        "hive"
+      ],
+      [
+        "gateway"
+      ],
+      [
+        "dispatch",
+        "disguise"
+      ],
+      [
+        "pump"
+      ],
+      [
+        "pump"
+      ],
+      [
+        "den"
+      ],
+      [
+        "den",
+        "bio_bomb",
+        "block_throw",
+        "gaze_vacuole"
+      ],
+      [
+        "recovery"
+      ]
+    ],
+    "recipes": [
+      [],
+      [
+        "survival_manual"
+      ],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [
+        "containment_decoder"
+      ],
+      [],
+      [],
+      [],
+      [],
+      [
+        "bloodtox_starter",
+        "bloodtox_starter_from_key"
+      ],
+      [],
+      [],
+      [],
+      []
     ]
   },
   {
-    "title": "Combat & Mobility",
+    "title": "Combat and forms",
     "pages": [
       [
-        "First Consume & Growth",
-        "Press B to toggle Prototype mode. Approach livestock or common infected and press Grab (default E):\n· Use (Right-click): consume for 25% of target max HP in both Biomass and Evolution Points;\n· Attack (Left-click): hurl the held victim.\n\nLarge/Boss creatures (Ender Dragon, Brute, Colossi, and cross-mod / GeckoLib mobs) support mounted executions once weakened: grapple resistance → 3-beat escalating armor-breaking strikes → siphon tendrils & nearby stagger, while third-person, whip-pull, and stealth consumes deliver synchronized hitstop, camera kick, and layered impacts. Ordinary prey (<=50 base HP) can be grabbed outright; elite enemies usually require <=15% HP. Press U to open Upgrades."
+        "Your first grab",
+        "In combat mode, aim at a nearby small creature and press {key.blacklight.grab}. Wait for the body to lift.\n# Three ways to finish\nUse {key.use} to consume, {key.attack} to throw or grab again to release. Move while consuming small prey. After the last required hit, the remaining tissue travels with you.\nIf the grab fails, check distance, cover and health. Tough prey and evolved hosts may require weakening. Some species are immune."
       ],
       [
-        "Forms, Defense & Lock-On",
-        "Hold the Power Wheel (default Z) to equip forms and switch tabs for Armor, Shield, and Senses:\n· Claws: high-speed pounce & spikes;\n· Whipfist: long-range grabs & sweeps;\n· Hammerfists: crushing slams & anti-armor;\n· Muscle Mass: heavy block throws & punches;\n· Blade: relentless pursuit slashes.\nLock on (Tab) to focus exposed boss limbs."
+        "Large targets",
+        "Prey with a base maximum of 50 HP or more usually needs to be at 15% health or below. Story targets, bosses, immunities and assimilation upgrades may change eligibility.\nWeaken first. Move close and grab with {key.blacklight.grab}, then press {key.use} after the grip settles. Weapon and target size affect the finisher. Let it finish before the next move."
       ],
       [
-        "Parkour, Wall-Run & Flight",
-        "Unlock mobility skills to chain charged jumps, high-speed wall runs, and glides. Hold Use mid-glide after unlocking Bulletdive to crater the ground below.\n\nLater, curing parasite suppression unlocks Sovereign Wings — check your active keybindings for takeoff and dive control."
+        "Implant and throw",
+        "Learn Bio-bomb. Grab a valid host with {key.blacklight.grab}, tap {key.blacklight.disguise} to implant and hold {key.attack}. Aim at a group and release.\n⚠ The host has a fuse. Throw promptly, well away from allies and home.\nA tendril web comes from your weapon. A bio-bomb needs a host. Practice each separately."
       ],
       [
-        "Backspines & Devastators",
-        "· Backspines: kills build orbiting spines while equipped; lock a target to concentrate a volley or fire unfocused across nearby threats. Upgrade capacity and duration separately.\n· Critical Mass: consuming at full HP builds the blue reserve bar.\n  - Charged Attack + Use → Graveyard Spikes\n  - Charged Use + Grab → Tendril Barrage\n  - Charged Attack + Grab → Critical Pain\nLow reserve draws on your own health."
+        "Weapons and utilities",
+        "Hold {key.blacklight.cycle_form}, point or scroll to a sector and release. Linger over a learned weapon for the full transformation. Toggle claws with {key.blacklight.toggle_claws}.\nInside the wheel, press Tab or use the tabs to choose shields, armor, senses, wings or gaze. For a locked power check {key.blacklight.upgrades}."
       ],
       [
-        "Disguise, Stealth & Senses",
-        "Consuming eligible mobs stores their identities. Tap Disguise (default X) to swap; hold X to open the Identity Wheel and inspect species abilities.\n\nSecure a military disguise before infiltrating checkpoints, watch out for witnesses, and use rooftops or corner breaks to shake pursuers."
+        "Lock on by region",
+        "Use {key.blacklight.target_lock} to acquire or release a target. Hold {key.sprint} and press lock to cycle supported regions. Hold {key.blacklight.target_info} for details.\nAim first for spikes, pounces and ranged grabs. Close the gap or move past cover if needed."
       ],
       [
-        "Gene Codex & Universal Morph",
-        "Consuming vanilla, giant, or cross-mod / GeckoLib creatures logs their full DNA profile — preserving scale, land/air/aquatic locomotion, and auto-extracted melee, action, and ranged skills (Y triggers the species ability). Rebind or randomize conflict-free keys inside the Gene Codex.\n\nSkill slots and stat caps scale with Apex Stage:\n· Inactive / Stage I: 2 slots (1,000 HP / 40 DMG)\n· Stage II: 3 slots (5,000 HP / 120 DMG)\n· Stage III: 4 slots (20,000 HP / 300 DMG)\n· Stage IV: 5 slots (60,000 HP / 600 DMG)\n· Stage V: All 6 slots & unrestricted stats."
+        "Melee rhythm",
+        "Tap {key.attack} in rhythm. Muscle mass follows up quickly. Hammerfists take longer to recover. Watch the backswing and adjust your distance if the first hit misses.\nReach upgrades also extend some weapon visuals. Select the second strike in Drills and watch it at half speed."
       ],
       [
-        "Aggregate & Death Reconstitution",
-        "· Shed Shell: hold X and pick the Virus Aggregate to scout in fluid form while leaving a safe shell behind (tap X to snap back while loaded).\n· Cheat Death: in Prototype mode with >=150 Biomass (server configurable), ordinary lethal hits convert you into a Death Aggregate instead of dying.\n· A Death Aggregate cannot recall a shell — touch living consumable prey before the 45s timer runs out (Viral Stability I/II/III extend to 75s / 120s / infinite)."
+        "Ground specials",
+        "Use {key.use} for the current special. Blade rushes forward, hammerfists charge a quake and muscle mass can deliver a knee strike.\nWith claws, use while grounded to raise spikes. Sprint forward and hold attack {key.attack} to start a slash."
+      ],
+      [
+        "Whipfist and tendrils",
+        "Lash at mid-range with whipfist. Use {key.use} for a long stab, or grab {key.blacklight.grab} to pull eligible prey from up to 12 blocks away at base reach.\nFor tendrils, chain {key.attack} or use {key.use} for a web. Try it near a wall and watch the anchors."
+      ],
+      [
+        "Backspines and recall",
+        "Watch your biomass. Tap {key.attack} for light fire or {key.use} for heavy fire. Link a light shot into a heavy follow-up and aim at the same region after learning Wedge.\nPress {key.blacklight.grab} to recall nearby quills. Upgrades change recall range and orbit time.\n⚠ Backspines take priority over the attack and use chord. Change weapons before casting Graveyard."
+      ],
+      [
+        "Blocking and parrying",
+        "Select shields on the utility wheel. Toggle defense with {key.blacklight.defense}. After learning dual shields, hold {key.sneak} and press defense to switch styles. Single faces forward. Dual blocks in all directions.\n# Practice the rear parry\nLower dual shields and raise just before impact. The first four ticks (0.2 s) cover every direction. Frontal timing lasts up to eight ticks (0.4 s). One successful parry per raise restores 15 shield points.\nLet a broken shield recover. Holding it up does not reopen the parry window."
+      ],
+      [
+        "Armor and shield borer",
+        "Armor and shields share a defense slot. Retract armor to regain parkour and gliding.\nLearn Shield Borer and turn on its block breaking setting. Raise a shield and sprint on the ground with {key.forward} and {key.sprint}.\n⚠ Practice where block damage is allowed. Floor support and protection rules still apply."
+      ],
+      [
+        "Run, dodge and climb",
+        "Hold {key.forward} with {key.sprint} to accelerate. Steer a dodge with {key.blacklight.dodge}.\nRun squarely into a wall and keep moving forward to climb. Release forward and tap {key.sneak} to detach. Check the roof edge and your landing point."
+      ],
+      [
+        "Jump, dash and pounce",
+        "Stand still, hold {key.jump} and release to launch. Use {key.blacklight.dodge} to dash in the air. Land to restore uses.\nWith claws, lock on in midair and use {key.use} for a pounce. Attack starts the aerial chain. End a glide before pouncing."
+      ],
+      [
+        "Wings and bulletdive",
+        "Release {key.jump} after launching and hold it again as you fall to glide. With wings, jump ascends, sneak descends and sprint boosts forward flight.\nWhile gliding or flying, hold {key.use} and release to dive. An ordinary fall is insufficient.\n⚠ A greater drop causes more destruction. Turn off bulletdive block breaking before practicing near builds."
+      ],
+      [
+        "One context key",
+        "Check your hands before using {key.blacklight.context_action}.\n# Empty\nStomp close targets from the ground.\n# Holding a humanoid\nWith empty hands or muscle mass, grab an ordinary adult humanoid and slam on dry ground. This is unavailable during large mounted finishers.\n# Holding terrain\nSlam nearby. Use {key.attack} to throw it instead."
+      ],
+      [
+        "Terrain throws",
+        "Learn terrain throw and equip muscle mass. Aim away from prey. Hold {key.blacklight.grab} to select blocks and release to lift. Tier limits are 4, 8 and 27 blocks.\nHold {key.attack} and release to throw. Hold {key.sneak} to aim freely or {key.use} to put it down.\nServers can restrict terrain damage and enable Prototype hunger. Consumption replenishes hunger when enabled."
+      ],
+      [
+        "Reserve and survival",
+        "A consume restores missing health first. After learning Critical Mass, surplus consume healing fills the blue reserve behind the health bar. Passive regeneration gives no reserve.\n⚠ A partial charge can still trigger a learned Devastator. Your health pays the difference.\nAdrenaline triggers on eligible lethal hits. Use the short protection to escape or counter. Reach half health after the effect ends to rearm."
+      ],
+      [
+        "Pound and Graveyard",
+        "# {key.attack} + {key.use}\nTap together and let go early for the ordinary combo.\nAfter learning the matching Devastator, build reserve and hold both controls through the full charge. An early release falls back to the ordinary combo.\nTap attack and use together, then release early. Holding can start Graveyard. Backspines have a separate chord.\nCompare the two recordings to see the timing difference."
+      ],
+      [
+        "Clap and Barrage",
+        "# {key.use} + {key.blacklight.grab}\nTap together and let go early for the ordinary combo.\nAfter learning the matching Devastator, build reserve and hold both controls through the full charge. An early release falls back to the ordinary combo.\nTap use and grab together, then release. Keep your hands free so the input does not go to a captive.\nCompare the two recordings to see the timing difference."
+      ],
+      [
+        "Pain strike and Critical Pain",
+        "# {key.attack} + {key.blacklight.grab}\nTap together and let go early for the ordinary combo.\nAfter learning the matching Devastator, build reserve and hold both controls through the full charge. An early release falls back to the ordinary combo.\nTap attack and grab together and release early while facing a nearby target.\nCompare the two recordings to see the timing difference."
+      ],
+      [
+        "Identity and skill slots",
+        "After a valid consume, tap {key.blacklight.disguise} for your recent identity or hold to open the collection. Leave enough room for large bodies.\n# If an animation has no effect\nCheck the current profile, slot bindings, cooldown and target distance. {key.blacklight.species_ability} triggers the general species ability. Each captured slot has a separate binding in the collection. Resolve conflicts there first.\nCross-mod skills depend on what the profile recognizes and server limits."
+      ],
+      [
+        "Apex slot limits",
+        "Skill slots and stat caps scale with Apex Stage:\n· Inactive / Stage I: 2 slots (1,000 HP / 40 DMG)\n· Stage II: 3 slots (5,000 HP / 120 DMG)\n· Stage III: 4 slots (20,000 HP / 300 DMG)\n· Stage IV: 5 slots (60,000 HP / 600 DMG)\n· Stage V: All 6 slots & unrestricted stats."
+      ],
+      [
+        "Stealth and senses",
+        "Acquire a suitable soldier identity before entering a military site. Avoid witnesses and scanners. Break line of sight before changing identity if exposed.\nUse thermal vision for living targets and infected vision to spot infection. Choose a vision on the utility wheel and toggle with {key.blacklight.senses}.\nOnce Gaze is learned, hold {key.blacklight.gaze} to aim. Release to fix the center. Range is 40 blocks, cost is 15 biomass and cooldown is five seconds."
+      ],
+      [
+        "Shell and recovery",
+        "Pick a safe spot. Hold {key.blacklight.disguise}, select biomass and release to shed the shell. Tap the same key to return while your shell is safe and loaded.\n# Emergency recovery\nIn Prototype mode, enough biomass (150 by default) allows recovery from eligible lethal hits. A death aggregate cannot return to a shell. Reach edible prey in time.\nThe base limit is 45 seconds. Stability tiers extend it to 75 seconds, 120 seconds and unlimited time. Server settings may vary."
       ],
       [
         "Organ Research & Infinite Tiers",
         "Hunt infected hosts showing mature dominant organs, weaken them, and consume to register research samples.\n\nCompleting the finite upgrade checklist unlocks the six repeatable core attributes. By default, raising all six to 300 unlocks Tier I Adaptation & Regeneration; 500 unlocks Tier II."
+      ]
+    ],
+    "links": [
+      [
+        "consume",
+        "consume",
+        "walking",
+        "grab_throw",
+        "whip_grab"
       ],
       [
-        "Terrain Throw & Sustenance",
-        "· Terrain Throw: with Muscle Mass and the upgrade unlocked, hold E on connected terrain to rip a block free, hold Attack to charge and hurl it (or Use to set it down). Nearby grabbable mobs take priority.\n· Hunger: normal mode follows vanilla hunger; if server Prototype hunger is enabled, consuming restores saturation."
+        "finishers",
+        "heavy",
+        "rake",
+        "flurry"
+      ],
+      [
+        "finishers",
+        "bio_bomb",
+        "net",
+        "grab_throw"
+      ],
+      [
+        "forms",
+        "wheel",
+        "wheel_page",
+        "toggle",
+        "stance"
+      ],
+      [
+        "forms",
+        "lock",
+        "groundspike",
+        "pounce"
+      ],
+      [
+        "drills",
+        "claws",
+        "blade",
+        "hammer",
+        "muscle",
+        "reach"
+      ],
+      [
+        "drills",
+        "blade_dash",
+        "hammer_slam",
+        "muscle_special",
+        "slice",
+        "groundspike"
+      ],
+      [
+        "drills",
+        "whip",
+        "whip_stab",
+        "whip_grab",
+        "tendrils",
+        "net"
+      ],
+      [
+        "spines",
+        "backspines",
+        "quill_heavy",
+        "quill_link",
+        "quill_mix",
+        "quill_recall"
+      ],
+      [
+        "guard",
+        "shield",
+        "parry",
+        "back_parry"
+      ],
+      [
+        "guard",
+        "armor",
+        "shield_borer"
+      ],
+      [
+        "forms",
+        "sprint",
+        "dodge",
+        "wall"
+      ],
+      [
+        "forms",
+        "jump",
+        "dash",
+        "pounce"
+      ],
+      [
+        "forms",
+        "glide",
+        "sovereign_wings",
+        "dive"
+      ],
+      [
+        "context",
+        "stomp",
+        "held_slam",
+        "block_slam"
+      ],
+      [
+        "field_actions",
+        "block_throw",
+        "block_slam"
+      ],
+      [
+        "spines",
+        "health",
+        "critical",
+        "adrenaline"
+      ],
+      [
+        "chords",
+        "pound",
+        "graveyard"
+      ],
+      [
+        "chords",
+        "clap",
+        "barrage"
+      ],
+      [
+        "chords",
+        "strike",
+        "pain"
+      ],
+      [
+        "identity",
+        "disguise",
+        "species"
+      ],
+      [
+        "identity",
+        "species"
+      ],
+      [
+        "identity",
+        "vision",
+        "gaze_vacuole"
+      ],
+      [
+        "reform",
+        "biomass"
+      ],
+      [
+        "evolution",
+        "health"
       ]
+    ],
+    "recipes": [
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      []
     ]
   },
   {
-    "title": "Biohazard & Hives",
+    "title": "Infection and ecology",
     "pages": [
       [
         "Building Infection Core",
@@ -134,16 +477,58 @@
       ],
       [
         "Apex Gene Mode (DX-1118)",
-        "Activating the GENTEK protocol shifts the world into a 5-stage Apex escalation:\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; right-click to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
+        "Activating the GENTEK protocol shifts the world into a 5-stage Apex escalation:\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; use {key.use} to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
       ],
       [
         "Apex Stages & Domain Pulse",
-        "Advance through Stages I–V via kills, consumes, and hive assimilation:\n· Stage I (Start): suppresses external parasites & speeds up native evolution.\n· Stage II (Mass>=500 / Plunder>=5 / Elite>=1): Plunder stacks & solar eclipse protection.\n· Stage III (Hybrid>=1800 or Eco>=3000): timed 35% consume adaptation & Colossus resistance.\n· Stage IV (Hybrid>=4800 or Eco>=7500): hits inflict 6s Necrosis (blocks healing, shreds up to 80% max HP, and executes <=15% bypassing fake-death).\n· Stage V (Hybrid>=10000 or Eco>=15000): full 6-slot unrestricted morphs & Apex Domain Pulse — outside disguise, press K (12s cooldown) for a 24-block burst stripping buffs, dealing 8% true damage, and hijacking weakened non-boss parasites."
+        "Advance through Stages I–V via kills, consumes, and hive assimilation:\n· Stage I (Start): suppresses external parasites & speeds up native evolution.\n· Stage II (Mass>=500 / Plunder>=5 / Elite>=1): Plunder stacks & solar eclipse protection.\n· Stage III (Hybrid>=1800 or Eco>=3000): timed 35% consume adaptation & Colossus resistance.\n· Stage IV (Hybrid>=4800 or Eco>=7500): hits inflict 6s Necrosis (blocks healing, shreds up to 80% max HP, and executes <=15% bypassing fake-death).\n· Stage V (Hybrid>=10000 or Eco>=15000): full 6-slot unrestricted morphs & Apex Domain Pulse — outside disguise, press {key.blacklight.apex_domain} (12s cooldown) for a 24-block burst stripping buffs, dealing 8% true damage, and hijacking weakened non-boss parasites."
+      ],
+      [
+        "Hives and patrols",
+        "Hive density in new terrain depends on world generation settings. Check unexplored terrain after changing the frequency.\nUse a field scanner to locate a source of infection. If aircraft dominate the area, check for ranged organs or flying infected in the group."
       ]
+    ],
+    "links": [
+      [
+        "colony"
+      ],
+      [
+        "colony"
+      ],
+      [
+        "colony"
+      ],
+      [
+        "outbreak"
+      ],
+      [
+        "host"
+      ],
+      [
+        "apex"
+      ],
+      [
+        "apex"
+      ],
+      [
+        "outbreak"
+      ]
+    ],
+    "recipes": [
+      [],
+      [
+        "building_infection_core"
+      ],
+      [],
+      [],
+      [],
+      [],
+      [],
+      []
     ]
   },
   {
-    "title": "Parasites & Bosses",
+    "title": "Parasites and bosses",
     "pages": [
       [
         "Supreme Parasite Syringe",
@@ -153,39 +538,131 @@
         "Parasite Cure & Supreme Hunter",
         "· Unlock Late Powers: inject a living Blacklight Hunter with the syringe, weaken it, and consume it to cure parasite suppression and unlock Blade, Armor, and Sovereign Wings (injecting yourself only suppresses powers).\n· Summon Supreme Hunter: inject a living hive entity with plenty of dodge room! Evade the initial burst and punish post-lunge recovery windows.\n· For Apex Predator, close in and consume during its kneeling window before allies finish it."
       ]
+    ],
+    "links": [
+      [
+        "parasite"
+      ],
+      [
+        "parasite",
+        "heavy"
+      ]
+    ],
+    "recipes": [
+      [
+        "supreme_parasite_syringe_culture"
+      ],
+      []
     ]
   },
   {
-    "title": "City & Arsenal",
+    "title": "Cities and equipment",
     "pages": [
       [
-        "Recon & Field Scanner",
-        "Raid checkpoints, camps, and bases for armory & tech crates containing Military Circuitry. Hold the scanner in normal mode to report the bearing & distance of the closest infected within 48 blocks:\n\nField Infection Scanner:\n I \nCGC\n R \nI={minecraft:iron_ingot} C={blacklight:military_circuit}\nG={minecraft:glass} R={minecraft:redstone}"
+        "Field scanner",
+        "Search ammo and technology crates at camps, checkpoints and the Futian base for a {blacklight:military_circuit}.\nIn ordinary mode, hold the {blacklight:field_scanner} and press {key.use} for the direction and distance to a nearby infection source within 48 blocks."
       ],
       [
-        "Small Arms & Ammunition",
-        "Switch to normal mode to fire handheld weapons:\n\n· Compact carbine:  II /  CR /  SI\n· Squad MG & Service rifle: III /  CR /  SI\n(I=Iron, C=Military Circuitry, S=Stick, R=Matching Round)\n\n· {blacklight:rifle_round}: {minecraft:iron_ingot} + {minecraft:gunpowder}\n· {blacklight:machine_gun_round}: {minecraft:iron_ingot} + {minecraft:copper_ingot} + {minecraft:gunpowder}"
+        "Rifles and machine guns",
+        "Return to ordinary mode. Match ammunition to the held firearm and reload with {key.blacklight.firearm_reload}.\nCompare {blacklight:rifle_round} and {blacklight:machine_gun_round} in the crafting grids. Hover over an ingredient to see its name."
       ],
       [
-        "Heavy Launchers & Ordnance",
-        "All launchers share III /  CR /  SI (replace R with the matching round below):\n· {blacklight:grenade_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder}\n· {blacklight:rocket_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:paper}\n· {blacklight:missile_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:paper} + {minecraft:redstone}\n· {blacklight:thermobaric_round}: {minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:blaze_powder}\n· {blacklight:infection_round}: {minecraft:iron_ingot} + {minecraft:gunpowder} + {blacklight:blacklight_sample}"
+        "Launchers and rounds",
+        "Launcher recipes are similar. Check the ammunition used in each grid before crafting.\n⚠ Test in open terrain and check for teammates and buildings before firing."
       ],
       [
-        "Armored Ground Vehicles",
-        "Deploy chassis items on wide flat ground and use empty-handed to board (Jump brakes, Sneak dismounts). Ground armor features rolling wheels/treads, acceleration pitch, cornering roll, and live turret aim; stop and dismount to apply Repair Parts or ammo.\n\n· Truck: ICI / IFI / ICI (C=Copper Block, F=Furnace, I=Iron Block)\n· AFV: IRI / ITI / IOI (R=Redstone Block, T=Truck Chassis, O=Observer)\n· Tank: IRI / IAI / IDI (A=AFV Chassis, D=Dispenser)\n⚠ Craft any chassis with {minecraft:black_dye} for Blackwatch livery."
+        "Special ordnance",
+        "Infection and thermobaric rounds have dedicated launchers. Craft the required ammunition first.\n⚠ Infection can spread. Keep away from settlements, allies and home."
       ],
       [
-        "Vehicle Parts & Shells",
-        "· {blacklight:vehicle_repair_parts}: 2×{minecraft:iron_ingot} + {minecraft:redstone}\n· {blacklight:autocannon_round}: 2×{minecraft:iron_ingot} + {minecraft:copper_ingot} + {minecraft:gunpowder}\n· {blacklight:tank_ap_shell}: 3×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:copper_ingot}\n· {blacklight:tank_he_shell}: 2×{minecraft:iron_ingot} + 2×{minecraft:gunpowder} + {minecraft:copper_ingot}"
+        "Vehicle frames and seats",
+        "Place a chassis on flat ground. Enter empty-handed with {key.use}, change seat with {key.blacklight.vehicle_next_seat} and cycle ammo with {key.blacklight.vehicle_next_ammo}. Jump brakes. Sneak exits.\nUpgrade from truck to APC to tank. Your seat determines which controls are available."
+      ],
+      [
+        "Blackwatch finish",
+        "Combine a chassis with {minecraft:black_dye}. Check the model before applying the finish."
+      ],
+      [
+        "Supplies and shells",
+        "Stop before resupplying. Exit with {blacklight:vehicle_repair_parts} or compatible ammunition and press {key.use} near the vehicle.\nCheck the vehicle and seat before selecting autocannon, armor-piercing or explosive ammunition."
       ],
       [
         "Hijacking & Air Support",
         "· Hijack: enter Prototype mode beside an enemy cab, sneak, and use empty-handed (nearby troops will respond; captured hulls keep damage and ammo).\n· Helicopters: ensure rotor clearance. Jump climbs, Sprint descends, Sneak exits; a co-pilot gunner operates weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
       ]
+    ],
+    "links": [
+      [
+        "recon"
+      ],
+      [
+        "smallarms"
+      ],
+      [
+        "launchers"
+      ],
+      [
+        "launchers"
+      ],
+      [
+        "vehicles"
+      ],
+      [
+        "vehicles"
+      ],
+      [
+        "vehicles"
+      ],
+      [
+        "aircraft"
+      ]
+    ],
+    "recipes": [
+      [
+        "field_scanner"
+      ],
+      [
+        "military_carbine",
+        "military_rifle",
+        "military_machine_gun",
+        "rifle_round",
+        "machine_gun_round"
+      ],
+      [
+        "grenade_launcher",
+        "grenade_round",
+        "rocket_launcher",
+        "rocket_round",
+        "missile_launcher",
+        "missile_round"
+      ],
+      [
+        "infection_launcher",
+        "infection_round",
+        "thermobaric_launcher",
+        "thermobaric_round"
+      ],
+      [
+        "military_truck_chassis",
+        "military_apc_chassis",
+        "military_tank_chassis"
+      ],
+      [
+        "blackwatch_truck_chassis",
+        "blackwatch_apc_chassis",
+        "blackwatch_tank_chassis"
+      ],
+      [
+        "vehicle_repair_parts",
+        "autocannon_round",
+        "tank_ap_shell",
+        "tank_he_shell"
+      ],
+      []
     ]
   },
   {
-    "title": "The Weave Nest",
+    "title": "Weaving and symbiosis",
     "pages": [
       [
         "Build the 5×5 Weave Nest",
@@ -215,6 +692,43 @@
         "Temple Bud (+25)",
         "Cost: 100 Biomass. Head slot; a living glint traces the temples and nape.\n\n· A B A ·\nC · · · C\n· D E D ·\n· · · · ·\n· · · · ·\n\nA=Tissue Fiber  B=Hive Vein  C=Hive Carapace\nD=Living Hive Tissue  E=Blighted Wither Core"
       ]
+    ],
+    "links": [
+      [
+        "loom"
+      ],
+      [
+        "loom"
+      ],
+      [
+        "loom"
+      ],
+      [
+        "pulse_heart"
+      ],
+      [
+        "sinew_knot"
+      ],
+      [
+        "spore_anklet"
+      ],
+      [
+        "temple_bud"
+      ]
+    ],
+    "recipes": [
+      [],
+      [
+        "weave_core",
+        "weave_bed",
+        "weave_channel",
+        "weave_anchor"
+      ],
+      [],
+      [],
+      [],
+      [],
+      []
     ]
   }
 ]

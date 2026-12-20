@@ -41,9 +41,15 @@ public final class UpgradeScreen extends Screen {
     private String selected="mode";
     private int rail,listX,listWidth,detailX,detailWidth,bottom,listScroll,detailScroll,detailHeight;
     private Button purchase;
-    private final TutorialGif gif=new TutorialGif();
-    private long selectedAt=System.nanoTime(),pausedAt;
-    private boolean paused;
+    private final LessonPlayer demo = new LessonPlayer();
+    private LessonCatalog guide;
+    private int videoTop = Integer.MIN_VALUE;
+
+    private String demoFamily() {
+        if (selected.isEmpty() || category == Category.SETTINGS || category == Category.ATTRIBUTES
+                || category == Category.ORGANS || category == Category.EVOLUTION) return "";
+        return SkillTutorial.forSkill(selected).family();
+    }
 
     public UpgradeScreen(){super(Component.translatable("screen.blacklight.upgrades"));}
     @Override protected void init(){
@@ -51,11 +57,14 @@ public final class UpgradeScreen extends Screen {
         listWidth=Math.clamp((width-rail)/3,85,170);detailX=listX+listWidth+10;
         detailWidth=width-detailX-12;bottom=height-31;
         clearWidgets();
+        guide = new LessonCatalog();
+        addRenderableWidget(new TutorialButton(width-176,8,58,20,Component.translatable("guide.blacklight.open"),
+                b -> minecraft.setScreen(FieldManualScreen.training(this, demoFamily()))));
         addRenderableWidget(new TutorialButton(width-114,8,78,20,Component.translatable("tutorial.blacklight.configure"),b->minecraft.setScreen(new KeyBindsScreen(this,minecraft.options))));
         addRenderableWidget(new TutorialButton(width-31,8,22,20,Component.literal("×"),b->onClose()));
         purchase=addRenderableWidget(new TutorialButton(detailX,height-25,Math.max(60,detailWidth),20,Component.empty(),b->activate()));
         rebuild();
-        if(!selected.isEmpty()&&category!=Category.SETTINGS&&category!=Category.ATTRIBUTES&&category!=Category.ORGANS&&category!=Category.EVOLUTION)gif.select(SkillTutorial.forSkill(selected).family());
+        if (!demoFamily().isEmpty()) demo.select(demoFamily());
     }
     private void rebuild(){
         entries.clear();
@@ -173,8 +182,8 @@ public final class UpgradeScreen extends Screen {
         return Component.empty().append(label(e.id)).append(Component.literal(" ["+learned+"/"+ids.size()+"]"));
     }
     private void select(String id){
-        selected=id;detailScroll=0;selectedAt=System.nanoTime();paused=false;
-        if(!id.isEmpty()&&category!=Category.SETTINGS&&category!=Category.ORGANS&&category!=Category.EVOLUTION)gif.select(SkillTutorial.forSkill(id).family());else gif.close();
+        selected=id;detailScroll=0;videoTop=Integer.MIN_VALUE;
+        if (!demoFamily().isEmpty()) demo.select(demoFamily()); else demo.close();
     }
     private Entry entry(){return entries.stream().filter(e->e.id.equals(selected)).findFirst().orElse(null);}
     private Component label(String id){return Component.translatable((category==Category.SETTINGS?"setting.blacklight.":"upgrade.blacklight.")+id);}
@@ -274,9 +283,10 @@ public final class UpgradeScreen extends Screen {
     @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){}
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
         BlacklightUi.backdrop(g,width,height);g.fill(0,38,rail,height,0xFF151519);
-        BlacklightUi.title(g,font,title,10,14);
+        videoTop = Integer.MIN_VALUE;
+        BlacklightUi.title(g,font,Component.literal(BlacklightUi.fit(font,title.getString(),width-204)),10,14);
         var ep=Component.translatable("screen.blacklight.ep_balance",balance());
-        if(width>460)g.drawString(font,ep,width-126-font.width(ep),14,0xFFE6C68A,false);
+        if(width>220+font.width(ep)+font.width(title))g.drawString(font,ep,width-185-font.width(ep),14,0xFFE6C68A,false);
         int step=Math.max(14,Math.min(27,(height-54)/Category.values().length)),y=TOP;
         for(var c:Category.values()){
             if(c==category){g.fill(4,y,rail-3,y+step-2,0xFF50292D);g.fill(4,y,6,y+step-2,RED);}
@@ -353,10 +363,18 @@ public final class UpgradeScreen extends Screen {
         if(category!=Category.SETTINGS&&category!=Category.ORGANS&&category!=Category.EVOLUTION&&!e.id.equals(RicochetRules.ID)){
             var tutorial=SkillTutorial.forSkill(e.id);int previewHeight=previewHeight();
             g.fill(detailX,y,detailX+detailWidth,y+previewHeight,0xFF121318);
-            long elapsed=((paused?pausedAt:System.nanoTime())-selectedAt)/1_000_000;
-            if(!gif.render(g,detailX+(detailWidth-previewHeight*16/9)/2,y,previewHeight*16/9,previewHeight,elapsed))
-                g.drawCenteredString(font,Component.translatable(gif.failed?"tutorial.blacklight.preview_missing":"tutorial.blacklight.loading"),detailX+detailWidth/2,y+previewHeight/2,DIM);
-            y+=previewHeight+4;y=paragraph(g,Component.translatable(paused?"tutorial.blacklight.paused":List.of("vision","critical","health","adrenaline").contains(tutorial.family())?"tutorial.blacklight.diagram":"tutorial.blacklight.playing"),y,DIM)+8;
+            videoTop = y;
+            if (!demo.draw(g, detailX + (detailWidth-previewHeight*16/9)/2, y, previewHeight*16/9, previewHeight))
+                g.drawCenteredString(font,Component.translatable(demo.failed()?"tutorial.blacklight.preview_missing":"tutorial.blacklight.loading"),detailX+detailWidth/2,y+previewHeight/2,DIM);
+            y += previewHeight;
+            var lesson = guide.lessons.get(tutorial.family());
+            if (lesson != null) {
+                g.fill(detailX,y,detailX+detailWidth,y+15,0xFF40272D);
+                String cue = lesson.current(demo.position()).line();
+                g.drawCenteredString(font,BlacklightUi.fit(font,cue,detailWidth-6),detailX+detailWidth/2,y+3,BlacklightUi.GOLD);
+                y += 15;
+            }
+            y=paragraph(g,Component.translatable(demo.paused()?"tutorial.blacklight.paused":"guide.blacklight.expand"),y+4,DIM)+8;
             y=paragraph(g,Component.translatable("tutorial.blacklight.controls"),y,RED)+4;
             y=paragraph(g,tutorial.controls(),y,TEXT)+6;y=paragraph(g,tutorial.steps(),y,DIM)+10;
             for(var key:tutorial.keyLabels())y=paragraph(g,key,y,0xFFD6C5AE)+3;y+=5;
@@ -420,8 +438,10 @@ public final class UpgradeScreen extends Screen {
             if(x>=4&&x<rail&&y>=TOP&&y<TOP+step*Category.values().length){category=Category.values()[(int)(y-TOP)/step];listScroll=detailScroll=0;rebuild();return true;}
             if(x>=listX&&x<listX+listWidth&&y>=TOP&&y<bottom){int index=((int)y-TOP+listScroll)/ROW;if(index<rows.size()){var row=rows.get(index);if(row.header())toggleWeapon(row.group);else selectRow(row);return true;}}
             if(category!=Category.ATTRIBUTES&&category!=Category.SETTINGS&&category!=Category.ORGANS&&category!=Category.EVOLUTION&&x>=detailX&&x<detailX+detailWidth&&y>=TOP&&y<bottom){
-                int start=TOP-detailScroll+font.split(label(selected),Math.max(50,detailWidth-6)).size()*11+6;
-                if(y>=start&&y<start+previewHeight()+15){if(paused){selectedAt+=System.nanoTime()-pausedAt;paused=false;}else{pausedAt=System.nanoTime();paused=true;}return true;}
+                if(videoTop != Integer.MIN_VALUE && y >= videoTop && y < videoTop+previewHeight()+15) {demo.toggle();return true;}
+                if(videoTop != Integer.MIN_VALUE && y >= videoTop+previewHeight()+15 && y < videoTop+previewHeight()+34) {
+                    minecraft.setScreen(FieldManualScreen.training(this,demoFamily()));return true;
+                }
             }
         }
         return super.mouseClicked(x,y,button);
@@ -456,7 +476,7 @@ public final class UpgradeScreen extends Screen {
         }
         return super.keyPressed(key,scan,mods);
     }
-    @Override public void removed(){gif.close();}
+    @Override public void removed(){demo.close();}
     @Override public boolean isPauseScreen(){return false;}
     private static boolean owned(BlacklightState state,String id){
         if(state==null)return false;

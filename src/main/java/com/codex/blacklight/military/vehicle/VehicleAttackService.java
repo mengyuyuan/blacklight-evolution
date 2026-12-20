@@ -64,7 +64,10 @@ public final class VehicleAttackService {
             end=mechanical.point();impact=VehicleDamageBridge.hurt(actor,mechanical.vehicle(),definition,definition.damage(),null,end,direction)?0:3;
         }else if(surface!=null){
             end=surface.getLocation();impact=2;var target=CombatTargeting.resolveTarget(surface.getEntity());
-            if(surface.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft){
+            if (actor instanceof ServerPlayer player && com.codex.blacklight.combat.ExternalHull.matches(surface.getEntity())) {
+                impact = 3;
+                com.codex.blacklight.combat.ExternalOrdnance.hit(player, surface.getEntity(), origin, start, end, definition.damage(), false);
+            } else if(surface.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft){
                 impact=3;
                 if(!VehicleDamageBridge.protectedAircraft(actor,craft))craft.hurtAt(actor.damageSources().mobProjectile(origin,actor),definition.damage(),end);
             }else if(target!=null&&!FirearmsCombat.protectedTarget(actor,target)&&(!(actor instanceof Player p)||!(target instanceof Player q)||p.canHarmPlayer(q)&&level.getServer().isPvpAllowed()))

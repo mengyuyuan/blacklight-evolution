@@ -17,7 +17,7 @@ import java.util.*;
 /** Bounded local geometry from server receipts; no damage, collision or client-to-server messages. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class GunplayVisuals {
-    private record Effect(GunplayFeedbackPayload data,double at){}
+    private record Effect(GunplayFeedbackPayload data,double at,float yaw){}
     private static final ArrayDeque<Effect> ACTIVE=new ArrayDeque<>();
     private record Muzzle(int weapon,Vec3 position,long tick){}
     private static final Map<com.codex.blacklight.entity.MilitarySoldier,Muzzle> MILITARY_MUZZLES=new WeakHashMap<>();
@@ -33,16 +33,24 @@ public final class GunplayVisuals {
     }
     private static ClientLevel world;
     private static long window=-1,received;
-    private static int count;
+    private static int count, strikes;
     private static double kickAt=-1000,kickStrength;
     public static long received(){return received;}
     public static void accept(GunplayFeedbackPayload p){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!p.valid())return;
         if(world!=mc.level){ACTIVE.clear();world=mc.level;window=-1;kickAt=-1000;}
         var point=new Vec3(p.x(),p.y(),p.z());if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(mc.player.position(),point,new Vec3(p.endX(),p.endY(),p.endZ()),112):mc.player.position().distanceToSqr(point)>112*112)return;
-        long now=mc.level.getGameTime();if(window!=now){window=now;count=0;}
-        if(count++>=32&&p.event()==0)return;
-        while(ACTIVE.size()>=com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get())ACTIVE.removeFirst();ACTIVE.addLast(new Effect(p,now));received++;
+        long now=mc.level.getGameTime();if(window!=now){window=now;count=0;strikes=0;}
+        if(p.event()==0 && count++>=32)return;
+        boolean contact = p.event()==GunplayFeedbackPayload.HULL_STRIKE;
+        var hull = contact ? mc.level.getEntity(p.actor()) : null;
+        if (contact) {
+            com.codex.blacklight.client.vehicle.HullKinetics.receive(hull,p,now);
+            if (com.codex.blacklight.combat.HullImpact.byId(p.weapon()) == com.codex.blacklight.combat.HullImpact.HAMMER)
+                com.codex.blacklight.client.animation.HammerPlatePose.hit(mc.level,p,now);
+            if (strikes++ >= 12) return;
+        }
+        while(ACTIVE.size()>=com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get())ACTIVE.removeFirst();ACTIVE.addLast(new Effect(p,now,hull == null ? Float.NaN : hull.getYRot()));received++;
         boolean own=p.actor()==mc.player.getId()||mc.player.getVehicle()!=null&&p.actor()==mc.player.getVehicle().getId();
         if(own&&p.event()==0&&!(mc.player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)){kickAt=now;kickStrength=GunplayEffects.cannon(p.weapon())?.65:.14;}
     }
@@ -56,7 +64,7 @@ public final class GunplayVisuals {
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world){ACTIVE.clear();world=mc.level;return;}
-        double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);ACTIVE.removeIf(f->now<f.at||now-f.at>(f.data.event()==1?(f.data.weapon()==13?60:f.data.weapon()==14?20:24):f.data.weapon()==15?30:24));
+        double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);ACTIVE.removeIf(f->now<f.at||now-f.at>(f.data.event()==GunplayFeedbackPayload.HULL_STRIKE?HullStrikeVisuals.LIFE:f.data.event()==1?(f.data.weapon()==13?60:f.data.weapon()==14?20:24):f.data.weapon()==15?30:24));
         if(ACTIVE.isEmpty())return;
         var pose=e.getPoseStack();var camera=e.getCamera().getPosition();var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(type);
         pose.pushPose();
@@ -64,6 +72,10 @@ public final class GunplayVisuals {
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=new Vec3(p.x(),p.y(),p.z()),end=new Vec3(p.endX(),p.endY(),p.endZ());
                 if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(camera,start,end,112):start.distanceToSqr(camera)>96*96)continue;
+                if (p.event() == GunplayFeedbackPayload.HULL_STRIKE) {
+                    HullStrikeVisuals.draw(pose, out, mc.level, p, start, end, age, fx.yaw, (float)(now - mc.level.getGameTime()));
+                    continue;
+                }
                 if(p.event()==1){explosion(pose,out,end,p,age);continue;}
                 if(p.event()==2){if(age<10)impact(pose,out,end,p,age);continue;}
                 if(mc.level.getEntity(p.actor()) instanceof com.codex.blacklight.entity.MilitarySoldier soldier){

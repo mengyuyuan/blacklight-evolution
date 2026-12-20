@@ -1,226 +1,457 @@
 {
-  "gaze_vacuole": {
-    "file": "gaze_vacuole.gif",
-    "frames": 102,
-    "duration_ms": 10200,
-    "source": "In-game footage of the inherited gaze, ground and airborne casts",
-    "sha256": "72744f5fd492410edee057694897d58bfb3e489042b7842ee58617f4fecdfac0"
+  "mode": {
+    "file": "mode.gif",
+    "frames": 46,
+    "duration_ms": 4600,
+    "source": "In-game recording / Minecraft 1.21.1 / Blacklight mode",
+    "sha256": "a8436f3f3ee042c671bd0e00e84bdc5145c2a5aceb90d4d81044247472a0b070"
   },
-  "adrenaline": {
-    "file": "adrenaline.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "68e4830d830b1c04372e7e5ed5d42545161e995a855bf38ef8107f46953936df"
+  "wheel": {
+    "file": "wheel.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Weapon wheel",
+    "sha256": "d6b0e34f298022c8b6a7cb4251403260820012ac867565fcf4384e71dbbb4423"
   },
-  "armor": {
-    "file": "armor.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "3e7598f4f3c6bb4d5cb278122e011bf53e7378003d4a3e023a9573eb1c47a5f1"
+  "wheel_page": {
+    "file": "wheel_page.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Utility wheel",
+    "sha256": "aaac69c66cfbfdf90b63df015a72104cbd72903257233f6056682ff590a2d3c6"
   },
-  "backspines": {
-    "file": "backspines.gif",
-    "frames": 69,
-    "duration_ms": 3450,
-    "source": "native game capture / alternating and charged shoulder quills",
-    "sha256": "142651ffaa4604b81aba654547304f61814ff7eec01929eb59961761afe377f7"
-  },
-  "barrage": {
-    "file": "barrage.gif",
-    "frames": 95,
-    "duration_ms": 7600,
-    "source": "native game effect",
-    "sha256": "c4a8e3320ae2b175d49f313ea848c9b753b73a192d50c1fe9f23f8c63aca59f4"
-  },
-  "blade": {
-    "file": "blade.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "2c206917943a0dbe30fdaab12283bfa1379c6dcbf3dd30b9c528aecfb16d8d9a"
-  },
-  "claws": {
-    "file": "claws.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "ec05256e9f0f052c7712e46021a83103cfdc4aebdf0b58496d2af493df946e4b"
-  },
-  "consume": {
-    "file": "consume.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "a04c84e9060b00e3cd7a03abbe3b86af89a4033cb0d52b78793168fd4fb0fb5f"
-  },
-  "critical": {
-    "file": "critical.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "18ad1d4018183decee872beed3e50891d82ba62ccac441bc895df97e5f3f0ed8"
-  },
-  "dash": {
-    "file": "dash.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "346c6aa9aa03387ebbaff79dcd034d4c40e8eb194fe9b79ec2aa58477e25a576"
-  },
-  "disguise": {
-    "file": "disguise.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "cac596b789cd67e97960565c7f5f5df1a4e3f9288524c00ec84c6d1557bb25b5"
-  },
-  "dive": {
-    "file": "dive.gif",
-    "frames": 85,
-    "duration_ms": 6800,
-    "source": "native game effect",
-    "sha256": "2d9af4816ccb1cefb98524a993ef7730104db5c01e1f4a7db6792bc83d02a767"
-  },
-  "glide": {
-    "file": "glide.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "28a0db812bcd11485bf5c6a20775d1b649f925c7d231317a8f02cd905a15cba1"
-  },
-  "graveyard": {
-    "file": "graveyard.gif",
-    "frames": 111,
-    "duration_ms": 8880,
-    "source": "native game effect",
-    "sha256": "25cf832952addbea9ad309068bdd3232f045599e81b3cd180615cff416fe6bd0"
-  },
-  "groundspike": {
-    "file": "groundspike.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "14be5b812607ea051dd2066db50914e44ce6da426ce4fcaf33923ad7f5d4cc78"
-  },
-  "hammer": {
-    "file": "hammer.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "0693bc0c21d55be764d8906d0ce7083fb61497ebc0d5751e2045c0699774b477"
-  },
-  "health": {
-    "file": "health.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "68e4830d830b1c04372e7e5ed5d42545161e995a855bf38ef8107f46953936df"
-  },
-  "jump": {
-    "file": "jump.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "005826bd44b7df75b480f5c9f84c41331f21681d0fc134d64762c6cb4a1b9055"
+  "toggle": {
+    "file": "toggle.gif",
+    "frames": 38,
+    "duration_ms": 3800,
+    "source": "In-game recording / Minecraft 1.21.1 / Toggle claws",
+    "sha256": "8f87b5c8a0369304c5e1e1e7330ce2d650cf2732bd33659c1d51890696a5d8c9"
   },
   "lock": {
     "file": "lock.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "fa656723963921e277bd815f94d0130ca691fbe57afdbc5521d97a6342ff2c79"
-  },
-  "mode": {
-    "file": "mode.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "af7b8f369ae7cdcfdd93e10f05d286d591ad0d706c0c18f061558c8e90d4fd09"
-  },
-  "muscle": {
-    "file": "muscle.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "84c20ceef3b17af7302ab8d80b016f1d3c5bf671a070141c0a27ff9e4cec28d6"
-  },
-  "pain": {
-    "file": "pain.gif",
-    "frames": 111,
-    "duration_ms": 8880,
-    "source": "native game effect",
-    "sha256": "10bd5adda1c5565e1daaefbc31dd5ae73ba86329f0b265831115a944aa6c602d"
-  },
-  "reach": {
-    "file": "reach.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "2c206917943a0dbe30fdaab12283bfa1379c6dcbf3dd30b9c528aecfb16d8d9a"
-  },
-  "shield": {
-    "file": "shield.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "75cda4aa5bd28aaa1be0e073283ca770daaa96865e2a3171dd12269621450b61"
-  },
-  "slice": {
-    "file": "slice.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "feda3e598f7959a51d329c0ecb0120658720c8404378be52d48838872fd891e4"
+    "frames": 43,
+    "duration_ms": 4300,
+    "source": "In-game recording / Minecraft 1.21.1 / Target lock",
+    "sha256": "04c849bb02ff7f9470940a9c16aeba6abd9051c7fc7f21a27f801234d994f20a"
   },
   "sprint": {
     "file": "sprint.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "c3b79238281259cc412f2bb6d6949059e706004ea4f899ce3611c0fda074651e"
+    "frames": 21,
+    "duration_ms": 2100,
+    "source": "In-game recording / Minecraft 1.21.1 / Sprint start",
+    "sha256": "af2117c4a9c1531cac13dd95ed70eff365323f7c0826c75a968dcb39b5f6a8f3"
   },
-  "vision": {
-    "file": "vision.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "d0b7124f8a3488cce57a61bff36671ceb4f8447722cb9e8e7ec284cfa857de0d"
+  "dodge": {
+    "file": "dodge.gif",
+    "frames": 21,
+    "duration_ms": 2100,
+    "source": "In-game recording / Minecraft 1.21.1 / Ground dodge",
+    "sha256": "cbbf90692fabddd93de6753ce5d1ac2149ab4138f998644ce919a3a60dcf771e"
+  },
+  "jump": {
+    "file": "jump.gif",
+    "frames": 32,
+    "duration_ms": 3200,
+    "source": "In-game recording / Minecraft 1.21.1 / Charged jump",
+    "sha256": "3a69ee000562e73f09f33b9bfa74268bad2bf1e361a27818498943ffd85449cb"
   },
   "wall": {
     "file": "wall.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "cf5b1a92afcf3dadcb7244b87d09eebf7d14a317925e7476fd61e472aa036c3d"
+    "frames": 27,
+    "duration_ms": 2700,
+    "source": "In-game recording / Minecraft 1.21.1 / Wall run and exit",
+    "sha256": "84e91f46e76be02e7a638b8b938ffaf1627d88fd705f2e3534179cec29fe92dc"
   },
-  "whip": {
-    "file": "whip.gif",
-    "frames": 60,
-    "duration_ms": 4200,
-    "source": "native model motion / mechanic diagram",
-    "sha256": "83ebd223d0e85ed1e1ba9d630016ff1f9b61949ef40e4a66bd2f9bffc4b02c33"
+  "glide": {
+    "file": "glide.gif",
+    "frames": 14,
+    "duration_ms": 1400,
+    "source": "In-game recording / Minecraft 1.21.1 / Start gliding",
+    "sha256": "e46312eb3276343ab9e015d67b04e15a746a1ab426c0d93c12120821bd3446cb"
   },
-  "biomass": {
-    "file": "biomass.gif",
-    "frames": 120,
-    "duration_ms": 8000,
-    "source": "native game models, liquid coating and biomass renderer",
-    "sha256": "f2abb4057a9dcf2a55bfd955c7da8bd81de8b8ce6330aca20dc7adcd1e13fdff"
-  },
-  "block_throw": {
-    "file": "block_throw.gif",
-    "frames": 76,
-    "duration_ms": 4500,
-    "source": "original mechanic diagram: charged Musclemass block throw tiers",
-    "sha256": "640abbbfa40e860252a4a24c88aa0fcf39c03f736367bc6435be913d7c0328b9"
+  "dash": {
+    "file": "dash.gif",
+    "frames": 18,
+    "duration_ms": 1800,
+    "source": "In-game recording / Minecraft 1.21.1 / Air dash",
+    "sha256": "090c1ec324270dd2c64e452b09cfc64d436246233b34d438a07d75d26ecca159"
   },
   "sovereign_wings": {
     "file": "sovereign_wings.gif",
-    "frames": 160,
-    "duration_ms": 17000,
-    "source": "actual NeoForge 1.21.1 wings.11 integrated-client capture: continuous model-v15, independent back attachment, takeoff, cruise, acceleration, landing and retraction; original gameplay timing within each selected segment; current run frame inventory verified",
-    "sha256": "01b22118758008af42d1a1021154946f7202d39709f539438380c66bdedd5309"
+    "frames": 42,
+    "duration_ms": 4200,
+    "source": "In-game recording / Minecraft 1.21.1 / Take off and land",
+    "sha256": "e79d47960840844e7c022bb5d4aeac18715f31fb2a6744277ce654648e9517fb"
+  },
+  "dive": {
+    "file": "dive.gif",
+    "frames": 32,
+    "duration_ms": 3200,
+    "source": "In-game recording / Minecraft 1.21.1 / Glide to bulletdive",
+    "sha256": "fa4b7d65f1d388a333266c1286024862bfdc0da3fdb25df2edefaa8e31da8c6e"
+  },
+  "consume": {
+    "file": "consume.gif",
+    "frames": 56,
+    "duration_ms": 5600,
+    "source": "In-game recording / Minecraft 1.21.1 / Grab and consume",
+    "sha256": "ca7bc727759b84f85960672b41c19aa7e239a135ad19ead9aa0de77cd05a4971"
+  },
+  "walking": {
+    "file": "walking.gif",
+    "frames": 71,
+    "duration_ms": 7100,
+    "source": "In-game recording / Minecraft 1.21.1 / Moving consume",
+    "sha256": "a6dea7dcaf85323c50e3c3b060de085b0d7d2771c3b94183076fc90a487d4cee"
+  },
+  "grab_throw": {
+    "file": "grab_throw.gif",
+    "frames": 37,
+    "duration_ms": 3700,
+    "source": "In-game recording / Minecraft 1.21.1 / Throw a captive",
+    "sha256": "35be6f0151807f5055c4b3d7e468dffb138b59087d992a5441c582f2bc2fb2d4"
+  },
+  "bio_bomb": {
+    "file": "bio_bomb.gif",
+    "frames": 50,
+    "duration_ms": 5000,
+    "source": "In-game recording / Minecraft 1.21.1 / Bio-bomb",
+    "sha256": "918a395001edd7990655612c80ead8f8c0f23c232af4dab1eb0a899982bcbef3"
+  },
+  "whip_grab": {
+    "file": "whip_grab.gif",
+    "frames": 52,
+    "duration_ms": 5200,
+    "source": "In-game recording / Minecraft 1.21.1 / Whip pull and consume",
+    "sha256": "02cbc397591605e828f21bf616a81abda0fde8bc44ab433132255e52e4415285"
+  },
+  "heavy": {
+    "file": "heavy.gif",
+    "frames": 45,
+    "duration_ms": 4500,
+    "source": "In-game recording / Minecraft 1.21.1 / Hammer vs broodmother",
+    "sha256": "ed623a22ad82fdf0f3ee249bacb7cdb3ef26abdc621223d1d2b9b6668c6d88dc"
+  },
+  "rake": {
+    "file": "rake.gif",
+    "frames": 45,
+    "duration_ms": 4500,
+    "source": "In-game recording / Minecraft 1.21.1 / Claws vs warden",
+    "sha256": "30e8a96f7215297abb4c661e1ec3216dfe51f7e5809b776d0f6c60d3a37cb2f0"
+  },
+  "flurry": {
+    "file": "flurry.gif",
+    "frames": 45,
+    "duration_ms": 4500,
+    "source": "In-game recording / Minecraft 1.21.1 / Tendrils vs golem",
+    "sha256": "17ea366b2eb19fb55a7b878ed526a2be5aa8ef17738b4b657b9e1b9941678c86"
+  },
+  "stomp": {
+    "file": "stomp.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Ground stomp",
+    "sha256": "eea084bd42dd9189b7ce622f026349513b3e71f632428fe29aede0de793205d7"
+  },
+  "held_slam": {
+    "file": "held_slam.gif",
+    "frames": 43,
+    "duration_ms": 4300,
+    "source": "In-game recording / Minecraft 1.21.1 / Slam a captive",
+    "sha256": "e6c3d8085bf3d26a4a5957ec4c486567d94cc86241ed006179d0f03f3fd27884"
+  },
+  "block_throw": {
+    "file": "block_throw.gif",
+    "frames": 46,
+    "duration_ms": 4600,
+    "source": "In-game recording / Minecraft 1.21.1 / Lift and throw terrain",
+    "sha256": "6b1700a05d60d93dd01bcc02d800079ade1e478a8d37cdfb73ce6e960c1e264d"
+  },
+  "block_slam": {
+    "file": "block_slam.gif",
+    "frames": 39,
+    "duration_ms": 3900,
+    "source": "In-game recording / Minecraft 1.21.1 / Terrain slam",
+    "sha256": "b1713d550adbc081b3ad03eb6102c5367e9f828f4d8b3fb16dda1a04961fcb51"
+  },
+  "disguise": {
+    "file": "disguise.gif",
+    "frames": 48,
+    "duration_ms": 4800,
+    "source": "In-game recording / Minecraft 1.21.1 / Change identity",
+    "sha256": "a936d0b8d68abdeea04736906e14b1cdc5bf64b9e09370ee475a3122ce0ae55c"
+  },
+  "species": {
+    "file": "species.gif",
+    "frames": 46,
+    "duration_ms": 4600,
+    "source": "In-game recording / Minecraft 1.21.1 / Ravager skill slot",
+    "sha256": "b19c456f8be1afb137ac85d21e331286508c10aa9394ff6089b86b61cfc86c24"
+  },
+  "biomass": {
+    "file": "biomass.gif",
+    "frames": 41,
+    "duration_ms": 4100,
+    "source": "In-game recording / Minecraft 1.21.1 / Leave the host",
+    "sha256": "c896815d61c70c084cea853e065da9edd28b896ecf6c3b2ec5655b3cdc73b140"
+  },
+  "vision": {
+    "file": "vision.gif",
+    "frames": 47,
+    "duration_ms": 4700,
+    "source": "In-game recording / Minecraft 1.21.1 / Thermal and infected",
+    "sha256": "367db3c3bb5bf8f787ab470701b4ace0097acc97fa42a48eb7cd8c384ecbcf1b"
+  },
+  "gaze_vacuole": {
+    "file": "gaze_vacuole.gif",
+    "frames": 37,
+    "duration_ms": 3700,
+    "source": "In-game recording / Minecraft 1.21.1 / Gaze vacuole",
+    "sha256": "9bf26b9c38da3e9fcca9ad79787850a26ec9d6e3cf44e8988da9e8b3901f9b92"
+  },
+  "stance": {
+    "file": "stance.gif",
+    "frames": 53,
+    "duration_ms": 5300,
+    "source": "In-game recording / Minecraft 1.21.1 / Switching weapons",
+    "sha256": "c8a1aac2f66bc42efde4885e911080c0bd349ad683ec3efaaa30a51d25112870"
+  },
+  "claws": {
+    "file": "claws.gif",
+    "frames": 35,
+    "duration_ms": 3500,
+    "source": "In-game recording / Minecraft 1.21.1 / Claw chain",
+    "sha256": "dcd4892b4a3f7b2d3a0f1256dbbda8636d238d61de18c43c24d1636a889e21bc"
+  },
+  "groundspike": {
+    "file": "groundspike.gif",
+    "frames": 36,
+    "duration_ms": 3600,
+    "source": "In-game recording / Minecraft 1.21.1 / Lock and spike",
+    "sha256": "361cf11203a5db2eecbc6b9f900e764d5fbcbfee4909c382b3a0910dc9aee700"
+  },
+  "slice": {
+    "file": "slice.gif",
+    "frames": 24,
+    "duration_ms": 2400,
+    "source": "In-game recording / Minecraft 1.21.1 / Sprinting slash",
+    "sha256": "faedab8f3b2908e55f5b135ba633483d87ca8af3c0589378e7bbd9eaad38b248"
+  },
+  "pounce": {
+    "file": "pounce.gif",
+    "frames": 25,
+    "duration_ms": 2500,
+    "source": "In-game recording / Minecraft 1.21.1 / Aerial pounce",
+    "sha256": "4ca3c4d452cefffe6c307141becbc39371ef6c5b733288338158f3686f746f81"
+  },
+  "blade": {
+    "file": "blade.gif",
+    "frames": 32,
+    "duration_ms": 3200,
+    "source": "In-game recording / Minecraft 1.21.1 / Blade chain",
+    "sha256": "881b772a6f1192b8bf8e16d29918a31067b06155e24c9971c69362ec8437edf2"
+  },
+  "blade_dash": {
+    "file": "blade_dash.gif",
+    "frames": 40,
+    "duration_ms": 4000,
+    "source": "In-game recording / Minecraft 1.21.1 / Blade rush",
+    "sha256": "5f8599c4947970d1a8659cb409c67fda95207685a117b28b24ccfd398a52cf19"
+  },
+  "reach": {
+    "file": "reach.gif",
+    "frames": 38,
+    "duration_ms": 3800,
+    "source": "In-game recording / Minecraft 1.21.1 / Melee reach",
+    "sha256": "bbbab2c812a8f013b55ea2208828ab8bf3426574c84a522fc64f0f87b21616dc"
+  },
+  "hammer": {
+    "file": "hammer.gif",
+    "frames": 40,
+    "duration_ms": 4000,
+    "source": "In-game recording / Minecraft 1.21.1 / Hammer chain",
+    "sha256": "82a1739fc18e76286fd62a54a9e873c4ac2c9f182432ba495215220917902d3d"
+  },
+  "hammer_slam": {
+    "file": "hammer_slam.gif",
+    "frames": 45,
+    "duration_ms": 4500,
+    "source": "In-game recording / Minecraft 1.21.1 / Charged quake",
+    "sha256": "9d1d11b15cb4a5969d40ae2cbc6338336fb38f27653b6834752b1d9e368d7b0d"
+  },
+  "muscle": {
+    "file": "muscle.gif",
+    "frames": 30,
+    "duration_ms": 3000,
+    "source": "In-game recording / Minecraft 1.21.1 / Muscle chain",
+    "sha256": "141be3d3fd8120ba752a34faeb8509df31d6ad6bb06796cbd3c95dfe42706c52"
+  },
+  "muscle_special": {
+    "file": "muscle_special.gif",
+    "frames": 28,
+    "duration_ms": 2800,
+    "source": "In-game recording / Minecraft 1.21.1 / Knee strike",
+    "sha256": "aa4b858f02344ddf89fd5707bf51f2b2c3776e4ed4c4c9b4cf124c8e438cc78b"
+  },
+  "whip": {
+    "file": "whip.gif",
+    "frames": 38,
+    "duration_ms": 3800,
+    "source": "In-game recording / Minecraft 1.21.1 / Whip chain",
+    "sha256": "8716783a0ecdcdc8141e7417a9e2d94e1d7d298352bab5050b974eae99595fca"
+  },
+  "whip_stab": {
+    "file": "whip_stab.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Long shot",
+    "sha256": "c7ff9d89eb72cfd0193df59e5331bd6ab1e28ec39031a9a7b95763722df52830"
+  },
+  "tendrils": {
+    "file": "tendrils.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Tendril chain",
+    "sha256": "5568a83dbefc74dd87f037de5713932b2903e34138a2cb1774d534f33b2d0c96"
+  },
+  "net": {
+    "file": "net.gif",
+    "frames": 35,
+    "duration_ms": 3500,
+    "source": "In-game recording / Minecraft 1.21.1 / Tendril web",
+    "sha256": "48e61dcac2c60310d7a0c28cb913be22b03d58183a2a0ce11700b55d2456be2a"
+  },
+  "backspines": {
+    "file": "backspines.gif",
+    "frames": 39,
+    "duration_ms": 3900,
+    "source": "In-game recording / Minecraft 1.21.1 / Backspine volley",
+    "sha256": "ee34a5d6e773f515d23cb1a14bbfb56afe4771529d1d4de04fef6a1492ce47c3"
+  },
+  "quill_heavy": {
+    "file": "quill_heavy.gif",
+    "frames": 33,
+    "duration_ms": 3300,
+    "source": "In-game recording / Minecraft 1.21.1 / Heavy quills",
+    "sha256": "a7dc0fab457712596db1bfcba8f514beb3db03a4f7b1ccdb375fa5a7b6ee62af"
+  },
+  "quill_link": {
+    "file": "quill_link.gif",
+    "frames": 29,
+    "duration_ms": 2900,
+    "source": "In-game recording / Minecraft 1.21.1 / Light into heavy",
+    "sha256": "9c0cfb0a1f10394a932bd396e81904a0f4bcdecab62902760ed4f007260aed82"
+  },
+  "quill_mix": {
+    "file": "quill_mix.gif",
+    "frames": 25,
+    "duration_ms": 2500,
+    "source": "In-game recording / Minecraft 1.21.1 / Shoulder combo",
+    "sha256": "9eb2c95c0fe0696e65725d6b950f776537e07d5ba1b0cecaf2a06ee9d93c403d"
+  },
+  "quill_recall": {
+    "file": "quill_recall.gif",
+    "frames": 41,
+    "duration_ms": 4100,
+    "source": "In-game recording / Minecraft 1.21.1 / Recall quills",
+    "sha256": "55d231b9c95d835d7b3be6dcc47da36a3d6626b93322d0adcb9ba3374cac6b01"
+  },
+  "shield": {
+    "file": "shield.gif",
+    "frames": 27,
+    "duration_ms": 2700,
+    "source": "In-game recording / Minecraft 1.21.1 / Frontal shield",
+    "sha256": "54db3d78a00c7de9e73498d820208a377656a695454c7cce3d8d13c915e3686d"
+  },
+  "parry": {
+    "file": "parry.gif",
+    "frames": 25,
+    "duration_ms": 2500,
+    "source": "In-game recording / Minecraft 1.21.1 / Front parry",
+    "sha256": "2472d392ab699de0594335b06967baa22405ab4b8a83bf6bb9932a5696ddc633"
+  },
+  "back_parry": {
+    "file": "back_parry.gif",
+    "frames": 26,
+    "duration_ms": 2600,
+    "source": "In-game recording / Minecraft 1.21.1 / Rear guard",
+    "sha256": "ee8e71742853fbeccd4a9db6d027ee4c7e9afa08b68faeb08aa269aaee69f6bb"
+  },
+  "shield_borer": {
+    "file": "shield_borer.gif",
+    "frames": 26,
+    "duration_ms": 2600,
+    "source": "In-game recording / Minecraft 1.21.1 / Shield borer",
+    "sha256": "dc75e02631cfcba06f08e44e154a8455375f4cc6f6a42eade09ee32b0f4d3955"
+  },
+  "armor": {
+    "file": "armor.gif",
+    "frames": 50,
+    "duration_ms": 5000,
+    "source": "In-game recording / Minecraft 1.21.1 / Armor growth",
+    "sha256": "094babacc1dafb5ad953fe6325bef2651ceb8f8db0f175d2713cd97c170da881"
+  },
+  "health": {
+    "file": "health.gif",
+    "frames": 61,
+    "duration_ms": 6100,
+    "source": "In-game recording / Minecraft 1.21.1 / Recover by consuming",
+    "sha256": "2b9ecab89abcb591792d701a8b5d87662c0f7b520bee3dc0fb7aa34e188da8f5"
+  },
+  "critical": {
+    "file": "critical.gif",
+    "frames": 45,
+    "duration_ms": 4500,
+    "source": "In-game recording / Minecraft 1.21.1 / Bank critical mass",
+    "sha256": "fb5eafaf73b812977688df25b07d6a484228b8c94f596ffb234f424c9e239d3a"
+  },
+  "adrenaline": {
+    "file": "adrenaline.gif",
+    "frames": 34,
+    "duration_ms": 3400,
+    "source": "In-game recording / Minecraft 1.21.1 / Adrenaline surge",
+    "sha256": "fa24f4bf602a43780f2c276558ed0b2385a61712102eae00e64bc1912aa4e236"
+  },
+  "pound": {
+    "file": "pound.gif",
+    "frames": 27,
+    "duration_ms": 2700,
+    "source": "In-game recording / Minecraft 1.21.1 / Quick ground pound",
+    "sha256": "87d9e4390990a86d949583232100d5c91aaa54f1ffb951d12001569e9bef1dab"
+  },
+  "graveyard": {
+    "file": "graveyard.gif",
+    "frames": 50,
+    "duration_ms": 5000,
+    "source": "In-game recording / Minecraft 1.21.1 / Hold for Graveyard",
+    "sha256": "a9db4d72362be2d9e983d220e521d767e3e35f1d2189fc2c2b8d17047714419d"
+  },
+  "clap": {
+    "file": "clap.gif",
+    "frames": 26,
+    "duration_ms": 2600,
+    "source": "In-game recording / Minecraft 1.21.1 / Quick clap",
+    "sha256": "a34a05dbd118d8c034990233a436980d0cafd7d5568b3808a0bc58bf09fbeb6f"
+  },
+  "barrage": {
+    "file": "barrage.gif",
+    "frames": 50,
+    "duration_ms": 5000,
+    "source": "In-game recording / Minecraft 1.21.1 / Hold for Barrage",
+    "sha256": "1fdfeb3529f93cbede79bd0edef2cd73a65fc9b4c0d04d9b6994ea1cbebf5b1f"
+  },
+  "strike": {
+    "file": "strike.gif",
+    "frames": 29,
+    "duration_ms": 2900,
+    "source": "In-game recording / Minecraft 1.21.1 / Quick pain strike",
+    "sha256": "01a7983cefc91b601f70d4a63d91af2ae200fb05872674c1a1512fb158228267"
+  },
+  "pain": {
+    "file": "pain.gif",
+    "frames": 50,
+    "duration_ms": 5000,
+    "source": "In-game recording / Minecraft 1.21.1 / Hold for Critical Pain",
+    "sha256": "cf65b687a6caf1c5ea514d5d847d37bbb3c30d9935a4bbfd293bdd523dcd70e4"
   }
 }

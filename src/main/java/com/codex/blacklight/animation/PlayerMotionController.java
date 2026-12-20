@@ -275,7 +275,14 @@ public final class PlayerMotionController {
         if(shooting&&runtime.override!=null&&runtime.override.key.startsWith("basic_"))runtime.override=null;
         if(!shooting&&runtime.phase==LocomotionPhase.CHARGING&&entity.getData(ModAttachments.WEAPON_VISUAL).spec()==null)
             return base;
-        var activeWeapon=entity.getData(ModAttachments.WEAPON_VISUAL).spec();
+        var visual=entity.getData(ModAttachments.WEAPON_VISUAL);
+        var activeWeapon=visual.spec();
+        // Cache the plate recovery with the actor itself. The transition to
+        // walking must not blend from the unused floor-smash frame.
+        if (!visual.charging() && com.codex.blacklight.combat.HullImpact.brace(activeWeapon)) {
+            var braced=com.codex.blacklight.client.animation.HammerPlatePose.adjust(entity,visual,partial,base);
+            if (braced!=null) return braced;
+        }
         if(activeWeapon!=null&&(activeWeapon.id.startsWith("dev_")||activeWeapon==com.codex.blacklight.combat.WeaponMove.BULLETDIVE_DROP))
             runtime.override=null; // The synchronized skill owns airborne holds and aim blending.
         if (runtime.override != null) {

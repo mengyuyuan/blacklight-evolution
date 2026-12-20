@@ -23,6 +23,18 @@ public final class ConsumeAbsorptionFx {
     public static Vec3 destination(LivingEntity victim,float partial,Vec3 placement) {
         var data=ModAttachments.peekData(victim,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
         var owner=victim.level().getEntity(data.consumerId());if(owner==null)return Vec3.ZERO;
+        if((data.stage()==ConsumeVisual.MOUNT_CONSUME || data.stage()==ConsumeVisual.HUNTER_CONSUME) && HeavyConsume.braced(victim) && owner instanceof LivingEntity actor){
+            Vec3 chest=ConsumeTrauma.chest(actor,partial);
+            if (chest == null && data.heavyMove() != HeavyConsumeMove.ORIGINAL)
+                chest = ConsumeTrauma.heavySockets(actor, victim, data, partial).chest();
+            if (chest == null && data.stage() == ConsumeVisual.HUNTER_CONSUME) {
+                var sockets = HunterConsume.sockets(actor, victim, data.facing(),
+                        HunterConsume.seconds(data, victim.level().getGameTime(), partial), partial);
+                if (sockets != null) chest = sockets.chest();
+            }
+            if(chest==null)chest=actor.getPosition(partial).add(0,actor.getBbHeight()*.63,0);
+            return chest.subtract(victim.getPosition(partial).add(placement));
+        }
         if(data.stage()==ConsumeVisual.MOBILE_CONSUME && owner instanceof LivingEntity actor){
             if(ChestConsumeTendrils.matches(data))
                 return ChestConsumeTendrils.actorPoints(actor,partial)[0].subtract(victim.getPosition(partial).add(placement));
@@ -77,6 +89,19 @@ public final class ConsumeAbsorptionFx {
                     &&!(mobRenderer instanceof InfectedHostRenderer)
                     &&!(mobRenderer instanceof SupremeHunterRenderer);
             if(!mounted&&!custom)continue;
+            // The paired skin already emits strands from its displaced surface.
+            // Drawing the original body centre as well leaves fibres in empty air.
+            if (visual.stage()==ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(mob)) {
+                if (HeavyConsumeLinks.active(visual.heavyMove())
+                        && mc.level.getEntity(visual.consumerId()) instanceof LivingEntity owner
+                        && !(owner == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson()
+                                && !mc.gameRenderer.getMainCamera().isDetached())) {
+                    if (segmentType == null) segmentType = RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE);
+                    HeavyConsumeLinks.draw(stack, buffers.getBuffer(segmentType),
+                            mc.getEntityRenderDispatcher().getPackedLightCoords(mob, partial), camera, mob, owner, visual, partial);
+                }
+                continue;
+            }
             var phase=ConsumeFracture.phase(mob,partial);if(phase.opening()<=0)continue;
             var placement=ClientCarryPlacement.consumeOffset(mob,partial);
             Vec3 position=mob.getPosition(partial).add(placement).subtract(camera);
@@ -87,13 +112,24 @@ public final class ConsumeAbsorptionFx {
                 // A small receiver can switch the immediate buffer to the fibre atlas between bodies.
                 var out=buffers.getBuffer(type);
                 drewBody=true;
-                draw(mob,partial,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
+                draw(mob,visual,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
             }finally{stack.popPose();}
         }
         if(drewBody)buffers.endBatch(type);
         if(segmentType!=null)buffers.endBatch(segmentType);
     }
-    private static void draw(LivingEntity mob,float partial,PoseStack stack,VertexConsumer out,int light,Vec3 to,ConsumeFracture.Phase phase) {
+    private static void draw(LivingEntity mob,ConsumeVisual visual,PoseStack stack,VertexConsumer out,int light,Vec3 to,ConsumeFracture.Phase phase) {
+        if(visual.stage()==ConsumeVisual.MOUNT_CONSUME && HeavyConsume.braced(mob)){
+            var center=ConsumePresentation.localSocket(HeavyConsume.impact(mob,visual.facing()),mob.position());
+            var front=Vec3.directionFromRotation(0,visual.facing());
+            double r=net.minecraft.util.Mth.clamp(mob.getBbWidth()*.14,.12,.40);
+            var side=new Vec3(-front.z,0,front.x).scale(r);
+            var roots=java.util.List.of(new ConsumeTendrils.Attachment(center,r),
+                    new ConsumeTendrils.Attachment(center.add(side).add(0,r*.78,0),r*.75),
+                    new ConsumeTendrils.Attachment(center.subtract(side).add(0,-r*.60,0),r*.70));
+            drawPosed(stack,out,light,roots,to,phase,mob.getId());
+            return;
+        }
         Vec3 center=ConsumePresentation.localSocket(ConsumeSequence.contact(mob),mob.position());
         float radius=net.minecraft.util.Mth.clamp(mob.getBbWidth()*.20F,.24F,.55F);
         java.util.List<ConsumeTendrils.Attachment> roots=mob.getBbWidth()>=1.4F||mob.getBbHeight()>=2.2F

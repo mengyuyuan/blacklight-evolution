@@ -1,0 +1,32 @@
+{
+  "name": "Context actions",
+  "category": "blacklight:powers",
+  "sortnum": 5,
+  "icon": "blacklight:hive_carapace",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/slam.png"
+      ],
+      "border": true,
+      "text": "Grab a humanoid to slam."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Check your hands$()$(br2)Context stomps on the ground. With empty hands or muscle mass, grab an adult humanoid to switch to a body slam. Leave room to swing on dry ground."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/blocks.png"
+      ],
+      "border": true,
+      "text": "Lift terrain, then slam it."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Carried terrain$()$(br2)Equip muscle mass and aim clear of prey. Hold grab to select terrain, release to lift. Attack throws, use sets it down and context slams it nearby."
+    }
+  ]
+}

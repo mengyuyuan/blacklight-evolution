@@ -107,6 +107,10 @@ public final class ConsumeBodyImpact {
         return new Frame(pivot,turn,feet,height,stroke.heavy());
     }
     static Frame receiver(LivingEntity victim,ConsumeVisual visual,float partial){
+        // These receivers fold at their own joints. Pitching the entire body
+        // as well would tip them over and lift the hind feet.
+        if ((visual.stage()==ConsumeVisual.MOUNT_CONSUME || visual.stage()==ConsumeVisual.HUNTER_CONSUME)
+                && com.codex.blacklight.combat.HeavyConsume.braced(victim)) return null;
         Hit h=VICTIMS.get(victim);
         if(h==null||!h.matches(visual))return null;
         Vec3 feet=victim.getPosition(partial);

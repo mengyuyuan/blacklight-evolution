@@ -1,0 +1,32 @@
+{
+  "name": "抓持与地形砸击",
+  "category": "blacklight:powers",
+  "sortnum": 5,
+  "icon": "blacklight:hive_carapace",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/slam.png"
+      ],
+      "border": true,
+      "text": "抓稳人形再抡砸。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)先看双手$()$(br2)地面空手时，情境键触发踩踏。用空手或肌肉强化抓稳普通成人人形后，情境键改为抓持抡砸。请在干燥地面留出挥动空间。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/blocks.png"
+      ],
+      "border": true,
+      "text": "抬起地形后就地砸下。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)举起地形$()$(br2)肌肉强化下，避开可抓生物。按住抓取选块，松开举起。攻击投出，使用放下，情境键就地砸击。"
+    }
+  ]
+}

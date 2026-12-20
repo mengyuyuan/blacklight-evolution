@@ -5,12 +5,28 @@
   "icon": "blacklight:military_circuit",
   "pages": [
     {
-      "type": "patchouli:text",
-      "text": "Consume eligible creatures to collect identities. Tap transform (X) to toggle a disguise. Hold it and choose the identity collection to change your selection. Each entry lists its species ability and binding. Collect a military identity before infiltrating dispatch."
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/shape.png"
+      ],
+      "border": true,
+      "text": "Try a captured skill."
     },
     {
       "type": "patchouli:text",
-      "text": "Watch for witnesses: attacks or vehicle theft at a checkpoint can raise the alarm. Break sight around corners or on rooftops. Once unlocked, use your defensive and sensory powers to cover an approach or identify infected targets."
+      "text": "$(l)Forms and slots$()$(br2)Tap disguise to revert. Hold it for the collection. Check each form’s slots, cooldown and bindings. Rebind skills separately. Stage and mod support affect availability."
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/vision.png"
+      ],
+      "border": true,
+      "text": "Thermal and infected vision."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Infiltration$()$(br2)Acquire a military identity before entering dispatch. Avoid scanners and witnesses. Break line of sight if exposed.$(br2)Senses toggles your most recent vision."
     }
   ]
 }

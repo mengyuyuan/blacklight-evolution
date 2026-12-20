@@ -160,6 +160,17 @@ public final class HydraContact {
         }
         private Vec3 local(Vec3 p){var d=p.subtract(center);var basis=dual==null?axes:dual;return new Vec3(d.dot(basis[0]),d.dot(basis[1]),d.dot(basis[2]));}
         private Vec3 world(Vec3 p){return center.add(axes[0].scale(p.x)).add(axes[1].scale(p.y)).add(axes[2].scale(p.z));}
+        /** Outward normal of the nearest box face. Contact points can be slightly
+         * inside the hull after a swept overlap, particularly on a sloped plate. */
+        Vec3 surfaceNormal(Vec3 point, Vec3 viewer) {
+            var p = local(point);
+            int axis = 0;
+            double min = half.x - Math.abs(p.x);
+            if (half.y - Math.abs(p.y) < min) { axis = 1; min = half.y - Math.abs(p.y); }
+            if (half.z - Math.abs(p.z) < min) axis = 2;
+            var normal = normals[axis].normalize();
+            return viewer.dot(normal) < 0 ? normal.scale(-1) : normal;
+        }
         public Vec3 localPoint(Vec3 point){return local(point);}
         public Vec3 worldPoint(Vec3 point){return world(point);}
         private AABB localBounds(){return new AABB(-half.x,-half.y,-half.z,half.x,half.y,half.z);}

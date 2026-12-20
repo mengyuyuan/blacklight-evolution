@@ -1,0 +1,44 @@
+{
+  "name": "三组双键与毁灭技",
+  "category": "blacklight:powers",
+  "sortnum": 6,
+  "icon": "blacklight:nutrient_node",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/mass.png"
+      ],
+      "border": true,
+      "text": "普通震地与地刺墓园。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)攻击 + 使用$()$(br2)短按震地。学会地刺墓园后，先积攒临界储备，同时按住两键等待自动发动。$(br2)装备骨刺会优先触发双肩组合，先切其他武器。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/clap.png"
+      ],
+      "border": true,
+      "text": "震掌与卷须弹幕。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)使用 + 抓取$()$(br2)保持双手空闲。两键同按后尽早松开是震掌。保持到蓄满会向四周释放卷须弹幕。$(br2)检查临界储备。储备不足一整次时，差额会扣生命。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/pain.png"
+      ],
+      "border": true,
+      "text": "重创与致命痛楚。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)攻击 + 抓取$()$(br2)短按打出重创。长按蓄满后朝目标释放致命痛楚。注意站位和出招方向。$(br2)在随身手册里点「招式」，按武器名或当前键位搜索动作。"
+    }
+  ]
+}
