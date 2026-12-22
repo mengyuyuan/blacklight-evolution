@@ -1,0 +1,28 @@
+{
+  "name": "Penn Station",
+  "category": "blacklight:ecology",
+  "sortnum": 110,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "New York · Spoilers for both games"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Blackwatch shot Dr. Alex Mercer dead in Penn Station. Later, someone flew a ticking nuclear bomb away from Manhattan. The dead man was at the controls."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A year later, a camera at Penn Station caught his face again.$(br2)About the sky"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A memory taken from Lt. Schneider offers a theory. Imagine all life on Earth shares a body. What would Greene change it into?"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "The opening and five changes in the sky are this mod’s take on that question. The Sun and Moon are images in a memory. The files below retell events from the two games."
+    }
+  ]
+}

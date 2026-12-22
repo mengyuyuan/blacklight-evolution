@@ -1,0 +1,20 @@
+{
+  "name": "Ⅲ · 妹妹",
+  "category": "blacklight:ecology",
+  "sortnum": 114,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 一代 · 第一只怪物$(br2)猎手带走了戴娜。墨瑟吞噬了一头猎手首领，第一次看清了人群里的感染携带者。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "他接连吞噬携带者，接入了感染者共同的意识。沿着这条线索，他追到了囚禁戴娜的母巢，把她带了回来。$(br2)当时，麦克马伦还没有告诉他真相。回头再听停尸房里那句关于亲属的问话，答案忽然变得很难说。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "戴娜的哥哥死在了车站。$(br2)那两次赶去救她的，又是谁？"
+    }
+  ]
+}

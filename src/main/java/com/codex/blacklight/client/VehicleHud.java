@@ -49,7 +49,7 @@ public final class VehicleHud {
         var mc=Minecraft.getInstance();
         if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
         var g=event.getGuiGraphics();
-        if(mc.options.getCameraType().isFirstPerson()&&!vehicle.chassisId().equals("truck")) {
+        if(mc.options.getCameraType().isFirstPerson()&&!vehicle.onGrip(mc.player.getUUID())&&!vehicle.chassisId().equals("truck")) {
             int w=g.guiWidth(),h=g.guiHeight(),side=w/10,top=h/7;
             g.fill(0,0,w,top,0xFF121819);g.fill(0,h-top,w,h,0xFF121819);
             g.fill(0,top,side,h-top,0xFF121819);g.fill(w-side,top,w,h-top,0xFF121819);
@@ -57,12 +57,14 @@ public final class VehicleHud {
     }
     @SubscribeEvent public static void render(RenderGuiEvent.Post event){
         var mc=Minecraft.getInstance();
+        if(com.codex.blacklight.client.vehicle.BoardingView.hud(event.getGuiGraphics()))return;
         if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft){
             com.codex.blacklight.client.vehicle.HelicopterControls.hud(event.getGuiGraphics(),craft);return;
         }
         if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
         var g=event.getGuiGraphics();
         if(mc.options.hideGui)return;
+        VehicleGunsight.draw(g,mc,vehicle);
         String seat=vehicle.seatOf(mc.player.getUUID());
         var seatName=Component.translatable("seat.blacklight."+(seat==null?"passenger":seat));
         if(com.codex.blacklight.config.GunplayClientConfig.COMPACT_VEHICLE_HUD.get()&&!ClientClawEvents.targetInfoKey().isDown()){
@@ -74,7 +76,7 @@ public final class VehicleHud {
             g.drawString(mc.font,Component.literal(Math.round(vehicle.health())+" / "+Math.round(vehicle.maxHealth())+" HP"),x,y,0xFFE8EDD9,false);
             g.fill(x,y+12,x+w,y+15,0xFF333A42);g.fill(x,y+12,x+(int)(w*Math.clamp(vehicle.health()/vehicle.maxHealth(),0,1)),y+15,0xFFCA7B65);
             String selected=vehicle.selectedPrimaryWeapon();var def=vehicle.definition().weapons().get(selected);
-            if(def!=null){var text=Component.translatable("weapon.blacklight."+selected).getString()+"  "+vehicle.inventory().ammunition(def.ammunitionId());g.drawString(mc.font,mc.font.plainSubstrByWidth(text,w),x,y+20,0xFFF7D699,false);}
+            if(def!=null){var text=Component.translatable("weapon.blacklight."+selected).getString()+"  "+vehicle.ammunition(def.ammunitionId());g.drawString(mc.font,mc.font.plainSubstrByWidth(text,w),x,y+20,0xFFF7D699,false);}
             return;
         }
         int width=layout(g.guiWidth(),g.guiHeight(),0).width();var rows=new ArrayList<Row>();
@@ -85,15 +87,14 @@ public final class VehicleHud {
         if(!weapon.isEmpty()) {
             var definition=vehicle.definition().weapons().get(weapon);
             if(definition!=null) {
-                var inventory=vehicle.inventory();
                 var primary=Component.translatableWithFallback("hud.blacklight.vehicle_primary","Primary: %s",Component.translatable("hud.blacklight.vehicle_ammo",
-                        Component.translatable("weapon.blacklight."+weapon),inventory.ammunition(definition.ammunitionId())));
+                        Component.translatable("weapon.blacklight."+weapon),vehicle.ammunition(definition.ammunitionId())));
                 if(vehicle.chassisId().equals("tank"))primary.append(Component.literal("  |  ")).append(Component.translatable("item.blacklight."+(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")))
-                        .append(Component.literal(": "+inventory.ammunition(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")));
+                        .append(Component.literal(": "+vehicle.ammunition(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")));
                 add(rows,mc.font,primary,width,0xFFF7D699);
                 var secondary=vehicle.definition().weapons().get(vehicle.secondaryWeapon());
                 if(secondary!=null)add(rows,mc.font,Component.translatableWithFallback("hud.blacklight.vehicle_secondary","Secondary: %s",
-                        Component.translatable("hud.blacklight.vehicle_ammo",Component.translatable("weapon.blacklight."+secondary.id()),inventory.ammunition(secondary.ammunitionId()))),width,0xFFF7D699);
+                        Component.translatable("hud.blacklight.vehicle_ammo",Component.translatable("weapon.blacklight."+secondary.id()),vehicle.ammunition(secondary.ammunitionId()))),width,0xFFF7D699);
             }
         }
         var layout=layout(g.guiWidth(),g.guiHeight(),rows.size());

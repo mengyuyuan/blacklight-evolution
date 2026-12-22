@@ -46,6 +46,11 @@ public final class VehicleKinematics {
             double x=start.x+Math.sin(radians)*stride,z=start.z+Math.cos(radians)*stride;
             var support = support(vehicle,x,start.y,z,vehicle.getYRot());
             if (support.reason != StopReason.NONE) { setMotion(vehicle,before); return result(vehicle,completed,turned,support.reason); }
+            // Coasting is unpowered. Never step up into an exterior rider's headroom or drive off an edge.
+            if (vehicle.boarding()!=null && Math.abs(support.height-start.y)>EPSILON) {
+                setMotion(vehicle,before);
+                return result(vehicle,completed,turned,StopReason.BLOCKED);
+            }
             Vec3 destination = new Vec3(x,support.height,z);
             // A step rises before forward motion; a descent moves above the edge before lowering.
             Vec3 bend = destination.y > start.y ? new Vec3(start.x,destination.y,start.z) : new Vec3(destination.x,start.y,destination.z);

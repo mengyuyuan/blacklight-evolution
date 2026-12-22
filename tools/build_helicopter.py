@@ -1,7 +1,8 @@
 """Authored Blackwatch transport mesh and UV atlas. No extracted game meshes or textures."""
 from pathlib import Path
 import json
-from PIL import Image, ImageDraw, ImageColor
+import math
+from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
 bones={'body':[0,0,0],'rotor':[0,4.05,0],'tail_rotor':[-.45,2.85,-5.8],
@@ -10,8 +11,9 @@ bones={'body':[0,0,0],'rotor':[0,4.05,0],'tail_rotor':[-.45,2.85,-5.8],
        'gun':[0,1,3.6],'pod_left':[-1.9,1.4,1.3],'pod_right':[1.9,1.4,1.3],
        'rapid_left':[-2.66,1.4,1.3],'rapid_right':[2.66,1.4,1.3]}
 parts=[]
-colors={'armor':'#283439','edge':'#52616A','dark':'#121A1E','glass':'#46717C',
-        'rubber':'#202426','metal':'#9BA9AC','seat':'#374844','white':'#A5B2A8','red':'#BE4237','green':'#439A70','yellow':'#BA9B47'}
+colors={'armor':'#35424E','armor_dark':'#202931','armor_light':'#52616C','edge':'#58676F','dark':'#161E25','glass':'#224857',
+        'rubber':'#13171D','metal':'#687985','seat':'#384444','white':'#C8D1D0','red':'#F34831','green':'#48CB99','yellow':'#D19F44',
+        'hub':'#404E58','steel':'#839299','marker':'#CAD9DC','hazard':'#E6A638','vent':'#101820'}
 
 def box(name,lo,hi,material='armor',bone='body',rotation=None):
     pivot=bones[bone]
@@ -50,9 +52,6 @@ for side in (-1,1):
     box(f'exhaust_bore_{side}',[side*.72-.25,3.05,-1.7],[side*.72+.25,3.28,-1.64],'dark')
     box(f'landing_strut_{side}',[side*1.15-.1,.35,-1.9],[side*1.15+.1,1.2,-1.67],'metal')
     box(f'landing_axle_{side}',[min(side*1.15,side*1.58),.38,-1.92],[max(side*1.15,side*1.58),.55,-1.66],'metal')
-    for j,(yy,zz,hh,dd) in enumerate(((0,-2.0,.85,.48),(.15,-2.18,.55,.84))):
-        box(f'main_tire_{side}_{j}',[side*1.48-.18,yy,zz],[side*1.48+.18,yy+hh,zz+dd],'rubber')
-    box(f'main_wheel_hub_{side}',[side*1.48-.2,.27,-1.95],[side*1.48+.2,.57,-1.67],'metal')
     # Tie the visible step into the belly at both ends.
     for j,z in enumerate((-1.53,.73)):
         box(f'step_bracket_{side}_{j}',[min(side*1.17,side*1.6),.79,z],
@@ -76,8 +75,8 @@ box('rotor_mast',[-.12,3.55,-.12],[.12,4.05,.12],'metal')
 box('main_hub',[-.45,3.95,-.45],[.45,4.2,.45],'edge','rotor')
 for i in range(4):
     angle=i*90
-    box(f'rotor_blade_{i}',[.35,4.01,-.17],[5.55,4.09,.22],'dark','rotor',{'axis':'y','degrees':angle})
-    box(f'rotor_tip_{i}',[5.55,4.01,-.17],[6.05,4.09,.22],'white','rotor',{'axis':'y','degrees':angle})
+    box(f'rotor_blade_{i}',[.35,4.01,-.17],[5.55,4.09,.22],'armor_dark','rotor',{'axis':'y','degrees':angle})
+    box(f'rotor_tip_{i}',[5.55,4.01,-.17],[6.05,4.09,.22],'hub','rotor',{'axis':'y','degrees':angle})
     box(f'rotor_pitch_link_{i}',[.15,3.9,-.08],[.85,4.01,.08],'metal','rotor',{'axis':'y','degrees':angle})
 for i in range(4):
     radius=.62-i*.11;z=-2.55-i*.8
@@ -92,8 +91,6 @@ box('tail_rotor_hub',[-.6,2.71,-5.94],[-.25,2.99,-5.66],'metal','tail_rotor')
 for i in range(4):
     box(f'tail_rotor_blade_{i}',[-.48,2.88,-5.9],[-.4,3.85,-5.72],'dark','tail_rotor',{'axis':'x','degrees':i*90})
 box('front_gear_strut',[-.09,.35,2.25],[.09,1.15,2.46],'metal')
-box('front_tire',[-.18,0,2.05],[.18,.7,2.6],'rubber')
-box('front_hub',[-.2,.22,2.2],[.2,.47,2.45],'metal')
 box('searchlight_body',[-.32,1.03,3.3],[.32,1.42,3.66],'dark')
 box('searchlight_lens',[-.24,1.08,3.66],[.24,1.36,3.7],'white')
 box('roof_beacon',[-.1,2.9,-2.3],[.1,3.1,-2.1],'red')
@@ -102,7 +99,6 @@ box('nose_sensor',[-.2,1.75,3.45],[.2,2.0,3.72],'dark')
 box('chin_gun_mount',[-.28,.85,3.3],[.28,1.15,3.73],'edge')
 box('gun_receiver',[-.19,.81,3.55],[.19,1.19,4.0],'dark','gun')
 for i in range(6):
-    import math
     angle=i*math.pi/3;x=math.cos(angle)*.105;y=1+math.sin(angle)*.105
     box(f'gun_barrel_{i}',[x-.035,y-.035,3.9],[x+.035,y+.035,4.8],'metal','gun')
 box('gun_forward_collar',[-.16,.84,4.5],[.16,1.16,4.61],'dark','gun')
@@ -144,40 +140,120 @@ for side in (-1,1):
             box(f'rapid_port_lip_{side}_{n}',[tx-.026,ty-.026,2.057],[tx+.026,ty+.026,2.079],'metal',pod)
             box(f'rapid_port_dark_{side}_{n}',[tx-.018,ty-.018,2.079],[tx+.018,ty+.018,2.082],'dark',pod);n+=1
 
-# Unique UV net for each cuboid, packed into a 1024 atlas.
-image=Image.new('RGB',(1024,1024),'#142028');draw=ImageDraw.Draw(image);x=y=2;row_h=0
-for part in parts:
-    w,h,d=[max(1,int(__import__('math').ceil(v))) for v in part['box'][3:]]
-    uw,uh=2*w+2*d,h+d
+# Tubular, staggered main undercarriage. Gear pivots are at the axle, so
+# rolling the wheels and stroking the oleos never shifts the cabin or gun.
+for side in (-1, 0, 1):
+    front = side == 0
+    x, y, z = (0,.35,2.325) if front else (side*1.48,.425,-1.79)
+    width = .24 if front else .326
+    bone = 'gear_nose' if front else 'gear_port' if side < 0 else 'gear_starboard'
+    bones[bone] = [x,y,z]
+    for j in range(4):
+        w = width-j*.004
+        box(bone+f'_tire_{j}', [x-w/2,y-y,z-y*.4142], [x+w/2,y+y,z+y*.4142],
+            'rubber',bone,{'axis':'x','degrees':45*j})
+    for j in (0,1):
+        r = .187 if front else .226
+        l = width/2+.024-.003*j
+        box(bone+f'_rim_{j}',[x-l,y-r,z-r*.42],[x+l,y+r,z+r*.42],
+            'hub',bone,{'axis':'x','degrees':45*j})
+        box(bone+f'_rim_side_{j}',[x-l+.009,y-r*.42,z-r],[x+l-.009,y+r*.42,z+r],
+            'hub',bone,{'axis':'x','degrees':45*j})
+    box(bone+'_cap',[x-width/2-.041,y-.082,z-.082],[x+width/2+.041,y+.082,z+.082],'metal',bone)
+    box(bone+'_stop',[x-width/2-.035,y+.09,z-.029],[x+width/2+.035,y+.16,z+.029],'steel',bone)
+
+box('front_gear_fork',[-.179,.279,2.257],[.179,.792,2.39],'hub')
+box('front_gear_collar',[-.144,.654,2.196],[.144,.841,2.534],'armor_dark')
+box('radar_well',[-.411,1.636,3.272],[.411,1.946,3.692],'hub')
+box('radar_hood',[-.325,1.945,3.35],[.325,2.036,3.722],'armor')
+box('radar_optic',[-.13,1.806,3.714],[.13,1.929,3.767],'glass')
+box('nose_ridge',[-.88,1.55,3.636],[.88,1.679,3.837],'hub')
+box('chin_turret_base',[-.452,.93,3.15],[.452,1.168,3.662],'metal')
+box('gun_block',[-.243,.77,3.687],[.243,1.23,3.87],'armor','gun')
+box('gun_band',[-.172,.828,4.075],[.172,1.172,4.191],'hub','gun')
+box('gun_flange',[-.165,.835,4.636],[.165,1.165,4.689],'steel','gun')
+box('radar_mast',[-.155,2.88,1.245],[.155,3.238,1.517],'armor_dark')
+box('mast_head',[-.234,3.175,1.158],[.234,3.306,1.562],'edge')
+for side in (-1,1):
+    def panel(name, cx, y, z, w, h, d, material='armor', bone='body', axis='x', angle=0):
+        x = side*cx
+        center = [x,y+h/2,z+d/2]
+        if angle:
+            r = {'axis':axis, 'degrees':angle, 'origin':[round(q-p,5) for q,p in zip(center,bones[bone])]}
+        else:
+            r = None
+        box(str(side)+'_'+name,[x-w/2,y,z],[x+w/2,y+h,z+d],material,bone,r)
+
+    door = 'door_left' if side<0 else 'door_right'
+    cockpit = 'cockpit_left' if side<0 else 'cockpit_right'
+    panel('nose_bevel',1.208,1.259,2.61,.438,.465,1.032,'armor','body','y',side*-22.5)
+    panel('nose_chine',.988,1.631,2.804,.424,.248,.839,'armor_light','body','x',22.5)
+    panel('cheek_optics',.893,1.397,3.606,.302,.152,.165,'glass')
+    panel('canopy_lintel',1.391,2.499,1.152,.177,.201,1.681,'armor_dark',cockpit)
+    panel('canopy_strip',1.446,1.81,1.744,.103,.113,.852,'hub',cockpit)
+    panel('canopy_pillar',1.442,1.91,2.263,.086,.692,.072,'armor_dark',cockpit,'x',-22.5)
+    panel('canopy_sill',1.442,1.227,1.25,.104,.125,1.308,'edge',cockpit)
+    panel('cowl',1.244,2.625,-1.818,.671,.334,3.748,'armor','body','z',-side*22.5)
+    panel('door_sill',1.483,1.204,-1.799,.117,.126,2.727,'hub',door)
+    panel('door_mullion',1.475,1.929,-.489,.14,.679,.094,'edge',door)
+    panel('door_brow',1.488,2.475,-1.812,.115,.153,2.733,'armor',door)
+    panel('door_gusset',1.533,1.372,-1.65,.062,.478,.417,'armor_dark',door)
+    panel('unit_plate',1.537,1.355,-1.139,.064,.525,.957,'armor',door)
+    panel('belly_chine',1.289,.805,-1.993,.374,.359,4.312,'armor_dark','body','z',side*-22.5)
+    panel('oleo',1.156,.456,-1.93,.268,.428,.258,'hub')
+    panel('drag_brace',1.137,.412,-1.778,.115,.711,.154,'steel','body','x',45)
+    panel('fuel_fairing',1.218,1.26,-2.788,.533,1.075,.517,'armor_dark','body','x',-22.5)
+    panel('exhaust_shield',.865,3.131,-1.805,.803,.339,.772,'armor_light','body','x',-22.5)
+    panel('exhaust_nozzle',.727,2.994,-1.844,.612,.367,.308,'metal')
+    panel('exhaust_recess',.727,3.041,-1.861,.49,.246,.038,'vent')
+    panel('turbine_cap',.741,3.349,-1.033,.669,.193,2.359,'armor_light')
+    panel('compressor_lip',.726,3.336,1.325,.844,.162,.477,'hub')
+    panel('cowling_access',1.154,3.044,-.699,.095,.329,1.747,'armor_dark')
+    for j in range(5):
+        panel('turbine_slit_'+str(j),1.199,3.056,-.594+j*.209,.084,.284,.086,'steel','body','x',22.5)
+    panel('spar_cap',2.165,1.729,.668,1.154,.151,.281,'armor')
+    panel('spar_fence',2.819,1.636,.569,.097,.26,1.26,'armor_dark')
+    panel('wing_lamp',2.835,1.765,1.694,.117,.101,.16,'red' if side<0 else 'green')
+    panel('tail_rail',.383,2.279,-5.235,.126,.203,1.943,'armor_dark')
+    panel('tail_stripe',.442,2.271,-4.463,.072,.406,.628,'hub')
+    panel('tailplane_tip',1.342,2.019,-5.806,.141,.337,.907,'armor','body','x',-22.5)
+    panel('tailplane_lamp',1.344,2.241,-5.886,.15,.104,.183,'red' if side<0 else 'green')
+box('rear_spine',[-.23,2.581,-4.917],[.23,2.828,-2.593],'hub')
+box('trailing_fin',[-.112,2.742,-6.433],[.112,3.776,-5.905],'armor',
+    rotation={'axis':'x','degrees':-22.5,'origin':[0,3.15,-6.14]})
+box('tail_cap',[-.152,3.65,-6.509],[.152,3.787,-5.834],'hub')
+box('tail_beacon',[-.089,3.784,-6.228],[.089,3.926,-6.034],'red')
+box('rotor_swash',[-.376,3.752,-.376],[.376,3.861,.376],'hub','rotor')
+box('rotor_crown',[-.261,4.189,-.261],[.261,4.283,.261],'armor_dark','rotor')
+for i in range(4):
+    r={'axis':'y','degrees':i*90}
+    box(f'blade_grip_{i}',[.328,3.948,-.212],[1.021,4.146,.222],'hub','rotor',r)
+    box(f'blade_spar_{i}',[1.009,4.043,-.193],[5.471,4.094,-.131],'steel','rotor',r)
+    box(f'blade_mark_{i}',[5.239,4.006,-.175],[5.411,4.103,.228],'hazard','rotor',r)
+    box(f'blade_pin_{i}',[.62,3.941,-.104],[.8,4.201,.104],'steel','rotor',r)
+    box(f'blade_link_{i}',[.276,3.786,-.081],[.369,4.015,.081],'metal','rotor',r)
+    box(f'tail_rotor_tip_{i}',[-.49,3.692,-5.91],[-.39,3.855,-5.702],'hazard','tail_rotor',
+        {'axis':'x','degrees':i*90})
+
+# Use the real fractional MC net, not a six-face layout rounded to whole blocks.
+# The shared workshop palette keeps the same glass, dark steel and unit markings.
+import hashlib
+from vehicle_finishes import cube_faces, finish
+pixels=bytearray(b'\x14\x20\x28'*(1024*1024))
+x=y=2
+row_h=0
+for part in sorted(parts,key=lambda p:-(p['box'][4]+p['box'][5])):
+    w,h,d=part['box'][3:]
+    uw,uh=math.ceil(2*w+2*d),math.ceil(h+d)
     if x+uw+2>1024:x=2;y+=row_h+3;row_h=0
     if y+uh+2>1024:raise ValueError('Helicopter atlas overflow')
-    part['uv']=[x,y];color=colors[part['material']]
-    draw.rectangle((x,y,x+uw,y+uh),fill=color)
-    base=ImageColor.getrgb(color)
-    def tone(value):return tuple(max(0,min(255,c+value)) for c in base)
-    # Paint each ModelPart face separately. Inset seams follow panel edges,
-    # and the glass reflection stays inside the glazing at oblique angles.
-    for fx,fy,fw,fh in ((d,0,w,d),(d+w,0,w,d),(0,d,d,h),(d,d,w,h),(d+w,d,d,h),(2*d+w,d,w,h)):
-        if fw<4 or fh<4:continue
-        left,top=x+fx,y+fy
-        right,bottom=left+fw-1,top+fh-1
-        material=part['material']
-        if material=='glass':
-            for row in range(fh):
-                draw.line((left,top+row,right,top+row),fill=tone(round(14-23*row/max(1,fh-1))))
-            for col in range(fw):
-                row=fh//4+(fw-col)//4
-                if row<fh-1:draw.point((left+col,top+row),fill=tone(19))
-        elif material in ('armor','edge','metal') and fw>=9 and fh>=6:
-            draw.line((left,top,right,top),fill=tone(9))
-            draw.line((left,bottom,right,bottom),fill=tone(-8))
-            if fw>=17 and fh>=12:
-                draw.line((left+2,top+2,left+2,bottom-2),fill=tone(-7))
-                for corner in (left+3,right-3):
-                    for row in (top+3,bottom-3):draw.point((corner,row),fill=tone(18))
+    part['uv']=[x,y]
+    seed=int(hashlib.sha256(part['name'].encode('ascii')).hexdigest()[:4],16)
+    finish(pixels,1024,cube_faces(w,h,d,x,y),colors,'blackwatch','air',part['name'],part['material'],seed)
     x+=uw+3;row_h=max(row_h,uh)
+image=Image.frombytes('RGB',(1024,1024),bytes(pixels))
 model={'schemaVersion':1,'textureWidth':1024,'textureHeight':1024,'bones':bones,'parts':parts}
 for root in (ROOT,):
     asset=root/'src/main/resources/assets/blacklight';(asset/'military').mkdir(parents=True,exist_ok=True)
-    (asset/'military/helicopter-model.json').write_text(json.dumps(model,indent=2)+'\n','utf8')
+    (asset/'military/helicopter-model.json').write_bytes((json.dumps(model,indent=2)+'\n').encode('utf8'))
     image.save(asset/'textures/entity/blackwatch_helicopter.png')

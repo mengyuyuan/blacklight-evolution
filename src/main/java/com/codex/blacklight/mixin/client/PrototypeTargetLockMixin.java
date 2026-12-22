@@ -22,6 +22,9 @@ public abstract class PrototypeTargetLockMixin {
     @WrapOperation(method="turnPlayer",at=@At(value="INVOKE",
             target="Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
     private void blacklight$sourceMouse(LocalPlayer player,double x,double y,Operation<Void> original){
-        if(!PrototypeChaseCamera.mouse(x,y))original.call(player,x,y);
+        if(!PrototypeChaseCamera.mouse(x,y)){
+            double zoom=com.codex.blacklight.client.vehicle.VehicleCamera.magnification(1);
+            original.call(player,x/zoom,y/zoom);
+        }
     }
 }

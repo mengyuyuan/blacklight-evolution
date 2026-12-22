@@ -1,0 +1,20 @@
+{
+  "name": "Ⅴ · 再次归零",
+  "category": "blacklight:ecology",
+  "sortnum": 116,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 二代 · 空中桥梁$(br2)一年后，纽约成了零区。海军陆战队中士詹姆斯·海勒以为妻女都死了。墨瑟亲手感染了他，又把矛头指向 GENTEK 和黑色守望。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "古拉神父让海勒看了两次疫情的源头。两个标记落在同一个地方。$(br2)宾州车站。$(br2)接着，神父放出了那段录像。第二次释放病毒的，正是当年把核弹带离曼哈顿的墨瑟。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "第一次，那个男人走投无路，摔碎了试管。$(br2)第二次，那张脸自己回到了车站。"
+    }
+  ]
+}

@@ -246,7 +246,9 @@ public final class ModNetwork {
                                 && allowRate(STRUGGLE_RATE, player, 4L, 4L)) {
                             com.codex.blacklight.combat.ConsumeSystem.struggle(player);
                         }
-                    }));
+                    }))
+                .playToServer(VehicleBoardingPayload.TYPE,VehicleBoardingPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{if(context.player() instanceof ServerPlayer p)payload.handle(p);}));
     }
 
     private static boolean canAct(ServerPlayer player) {

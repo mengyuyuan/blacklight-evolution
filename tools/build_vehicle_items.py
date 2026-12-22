@@ -208,7 +208,12 @@ def generate(root,forge,check,recipes_only=False):
         else:old.update(entries);path.write_bytes(json_bytes(old))
     for name,data in results.items():
         path=root/'src/main/resources'/name
-        if check:assert path.is_file() and path.read_bytes()==data,'Stale generated vehicle item/recipe: '+name
+        if check:
+            # Windows checkouts may have CRLF in tracked JSON. PNGs must match byte-for-byte.
+            actual = path.read_bytes() if path.is_file() else None
+            if actual is not None and path.suffix == '.json':
+                actual = actual.replace(b'\r\n', b'\n')
+            assert actual == data, 'Stale generated vehicle item/recipe: '+name
         elif not path.is_file() or path.read_bytes()!=data:
             path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
     active=sorted(name for name in recipes if name!='military_fuel_can')

@@ -1,0 +1,20 @@
+{
+  "name": "Ⅱ · 碎玻璃",
+  "category": "blacklight:ecology",
+  "sortnum": 113,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 一代 · 宾州车站与麦克马伦的证词$(br2)黑光计划泄密，黑色守望开始灭口。GENTEK 的墨瑟博士带走了一支黑光样本，想用它保住自己的命。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "在宾州车站，他被堵住了。$(br2)他亲手摔碎了试管。随后，枪声响了。$(br2)麦克马伦后来告诉追查此事的“墨瑟”，博士当时就死了。黑光从伤口进入血液，重构了那具身体。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "那个在停尸台上醒来、一路追杀凶手的东西，终于找到了释放病毒的人。$(br2)它每天都在镜子里看见他。"
+    }
+  ]
+}

@@ -15,7 +15,9 @@ public final class JacketLayer extends RenderLayer<AbstractClientPlayer,PlayerMo
     public JacketLayer(RenderLayerParent<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> owner){super(owner);}
     @Override public void render(PoseStack stack,MultiBufferSource buffers,int light,AbstractClientPlayer player,
                                 float swing,float amount,float partial,float age,float yaw,float pitch){
-        if(!(getParentModel() instanceof BlacklightPlayerModel model) || !model.hasClothing(player))return;
+        if(!(getParentModel() instanceof BlacklightPlayerModel model))return;
+        com.codex.blacklight.client.tuning.MercerAppearance.noteNativePreview(player);
+        if(!model.hasClothing(player))return;
         model.renderJacket(player,stack,buffers,light);
     }
 }

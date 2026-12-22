@@ -17,6 +17,16 @@ class VehicleDeformationTest {
             assertEquals(Vec3.ZERO,VehicleDeformation.offset(List.of(dent),dent.point().add(-4,0,0)));
         }
     }
+    @Test void dentOnCantedSkirtUsesTheRenderedSurfaceNormal(){
+        var dent=VehicleDeformation.contact("tank",new Vec3(2.1,1.305,.407),new Vec3(-1,0,0),0,0,40,420);
+        assertNotNull(dent);
+        assertEquals("body",dent.bone());
+        double slope=Math.toRadians(1);
+        assertEquals(1.894+.0915/Math.cos(slope),dent.point().x,1e-6);
+        assertEquals(-Math.cos(slope),dent.inward().x,1e-6);
+        assertEquals(Math.sin(slope),dent.inward().y,1e-6);
+    }
+
     @Test void boneCoordinatesFollowTurretAndPitchWithoutSliding(){
         Vec3 point=new Vec3(.3,.2,1.5);
         for(String chassis:List.of("tank","apc"))for(String bone:List.of("body","turret_yaw","gun_pitch"))for(double yaw:new double[]{0,90,-135}){

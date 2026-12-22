@@ -26,5 +26,13 @@ public final class VehicleDestruction {
         if(t>impact){double after=t-impact;y=floor+Math.max(0,velocity.y*.2*after-4.5*after*after);}
         double slide=Math.min(t,impact+.65);return new Vec3(velocity.x*slide,y,velocity.z*slide);
     }
+    /** Short, distance-damped angular displacement in degrees. No world
+     * movement, view-angle writes to the player or cumulative shake. */
+    public static double pressure(Chassis kind,double age,double distance){
+        if(!Double.isFinite(age+distance)||age<0||age>=10||distance<0)return 0;
+        double gain=Math.max(0,1-distance/(kind.radius*8));
+        double strength=kind==Chassis.UAV?.18:kind.radius*.39;
+        return strength*gain*gain*Math.sin(age*1.43)*Math.exp(-age*.34)*(1-age/10);
+    }
     private VehicleDestruction(){}
 }

@@ -18,6 +18,8 @@ import struct
 import uuid
 import zlib
 
+from vehicle_finishes import finish
+
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "art/military-vehicles"
 SOURCE = ART / "vehicle-authoring.json"
@@ -48,6 +50,8 @@ def resize_authoring(source, sizes):
         pivots = {bone["name"]: bone["pivot"][:] for bone in chassis["bones"]}
         for bone in chassis["bones"]:
             bone["pivot"] = [round(v*s, 8) for v, s in zip(bone["pivot"], scale)]
+            if "rollingRadius" in bone:
+                bone["rollingRadius"] = round(bone["rollingRadius"]*min(sy, sz), 8)
         for part in chassis["parts"]:
             box = part["box"]
             resized = [round(v*scale[i % 3], 8) for i, v in enumerate(box)]
@@ -58,7 +62,20 @@ def resize_authoring(source, sizes):
                 for i in (1, 2):
                     resized[i] = round(pivot[i]*scale[i] + (box[i]-pivot[i])*radial, 8)
                     resized[i+3] = round(box[i+3]*radial, 8)
+            if "origin" in part:
+                old_origin = part["origin"]
+                part["origin"] = [round(x*s, 8) for x, s in zip(old_origin, scale)]
+                if "wheel_" in part["bone"]:
+                    for i in (1, 2):
+                        part["origin"][i] = round(pivot[i]*scale[i] + (old_origin[i]-pivot[i])*radial, 8)
             part["box"] = resized
+        if "wheelRadius" in chassis:
+            chassis["wheelRadius"] = round(chassis["wheelRadius"]*min(sy,sz), 8)
+        if "track" in chassis:
+            path = chassis["track"]
+            path["span"] = round(path["span"]*sz, 8)
+            path["centerY"] = round(path["centerY"]*sy, 8)
+            path["radius"] = round(path["radius"]*min(sy,sz), 8)
         for anchor_name, anchor in chassis["anchors"].items():
             anchor["position"] = [round(v*s, 8) for v, s in zip(anchor["position"], scale)]
             if anchor_name.startswith("exit_"):
@@ -88,11 +105,31 @@ def validate(source):
             assert all(math.isfinite(v) for v in bone["pivot"])
             known.add(bone["name"])
         assert len({p["name"] for p in chassis["parts"]}) == len(chassis["parts"])
+        if "track" in chassis:
+            path = chassis["track"]
+            assert path["span"] > 0 and 0 < path["radius"] < path["centerY"]
+            assert 0 < path["teeth"] < path["count"]
+            for side in ("track_left","track_right"):
+                links = [p["link"] for p in chassis["parts"] if p["bone"] == side and "link" in p]
+                assert sorted(links) == list(range(path["count"]))
+                teeth = [p for p in chassis["parts"] if p["name"].startswith(side+"_wheel_1_tooth_")]
+                assert len(teeth) == path["teeth"]
+                assert sum(1 for b in chassis["bones"] if b["name"].startswith(side) and b.get("mount") == "drive") == 1
+        for bone in chassis["bones"]:
+            if "_wheel_" in bone["name"]:
+                assert math.isfinite(bone["rollingRadius"]) and bone["rollingRadius"] > 0
+        parts_by_name = {p["name"]: p for p in chassis["parts"]}
         width, length, height = chassis["dimensions"]
         for part in chassis["parts"]:
             assert part["bone"] in known and part["material"] in source["palettes"]["military"]
             assert len(part["box"]) == 6 and all(math.isfinite(n) for n in part["box"])
             assert all(n > 0 for n in part["box"][3:])
+            if "origin" in part or "rotation" in part:
+                for key in ("origin","rotation"):
+                    assert len(part[key]) == 3 and all(math.isfinite(n) for n in part[key])
+            if "bind" in part:
+                parent = parts_by_name[part["bind"]]
+                assert "link" in parent and all(parent[k] == part[k] for k in ("bone","origin","rotation"))
             if not part.get("weaponOverhang", False):
                 x, y, z, w, h, d = part["box"]
                 assert -width / 2 - 1e-7 <= x and x + w <= width / 2 + 1e-7, (name, part["name"], "width")
@@ -136,62 +173,14 @@ def atlas(source, rectangles, faction):
     for name, chassis in source["chassis"].items():
         for part in chassis["parts"]:
             u, v, width, height = rectangles[(name, part["name"])]
-            base = bytes.fromhex(palette[part["material"]].lstrip("#"))
-            paint = part["material"] in {"armor", "armor_light", "armor_dark", "canvas"}
             seed = int(hashlib.sha256(part["name"].encode("ascii")).hexdigest()[:4], 16)
-            for y in range(v, v+height):
-                for x in range(u, u+width):
-                    # Small authored pixel variation; no photo textures or random seed.
-                    jitter = ((x*17 + y*31 + (x//5)*7) % 9) - 4
-                    pigment = base
-                    lx, ly = x-u, y-v
-                    if paint:
-                        patch = (lx//13 + ly//9 + (lx+ly)//19 + seed) % 7
-                        if faction == "military" and patch in (0, 1, 4):
-                            pigment = bytes.fromhex(palette["armor_dark" if patch < 2 else "armor_light"][1:])
-                        elif faction == "blackwatch":
-                            pigment = bytes.fromhex(palette["armor_dark" if patch < 3 else part["material"]][1:])
-                            if ("side" in part["name"] or "skirt" in part["name"] or "door" in part["name"]) and (lx+ly//2+seed) % 53 < 2:
-                                pigment = bytes.fromhex(palette["marker"][1:])
-                    if part["material"] in {"glass", "lamp", "marker", "tail_lamp"}:
-                        jitter = 0
-                    color = bytes(max(0, min(255, c+jitter)) for c in pigment)
-                    pos = (y*ATLAS+x)*3
-                    pixels[pos:pos+3] = color
-            def pixel(x, y, color):
-                if u <= x < u+width and v <= y < v+height:
-                    pos = (y*ATLAS+x)*3
-                    pixels[pos:pos+3] = bytes.fromhex(color[1:])
             uv_faces = faces_uv(part, (u, v))
-            for a,b,c,d in uv_faces.values():
-                left,top,right,bottom=math.ceil(a),math.ceil(b),math.floor(c)-1,math.floor(d)-1
-                if right-left<3 or bottom-top<3:continue
-                material=part["material"]
-                if material=="glass":
-                    for yy in range(top,bottom+1):
-                        for xx in range(left,right+1):
-                            # Cooler skylight at the top of cab windows and camera glass.
-                            lift=round(11-17*(yy-top)/(bottom-top))
-                            if yy-top==1+(right-xx)//5:lift+=8
-                            offset=3*(yy*ATLAS+xx)
-                            pixels[offset:offset+3]=bytes(max(0,min(255,ch+lift)) for ch in base)
-                if material=="rubber" and "wheel" in part["name"]:
-                    for xx in range(left+1,right,4):
-                        pixel(xx,top,palette["metal"])
-                if paint and right-left>=12 and bottom-top>=8:
-                    for xx in range(left+1,right):
-                        offset=3*(bottom*ATLAS+xx)
-                        pixels[offset:offset+3]=bytes(max(0,ch-9) for ch in pixels[offset:offset+3])
-            if paint and any(word in part["name"] for word in ("door", "skirt", "canvas_side")):
-                for face in uv_faces.values():
-                    a, b, c, d = face
-                    if c-a >= 12 and d-b >= 8:
-                        cx, cy = int((a+c)/2), int((b+d)/2)
-                        for dy in range(5):
-                            for dx in range(5):
-                                mark = dy in (0, 2, 4) and dx < 4 if faction == "military" else (dx == 0 or dy == 0 or dx+dy == 5)
-                                if mark:
-                                    pixel(cx+dx-2, cy+dy-2, palette["marker"])
+            finish(pixels, ATLAS, uv_faces, palette, faction, name, part["name"], part["material"], seed)
+
+            def pixel(x, y, color):
+                i = (int(y)*ATLAS + int(x))*3
+                pixels[i:i+3] = bytes.fromhex(color.lstrip("#"))
+
             # Small original optical slits are painted at the exact authored camera ports.
             bx, by, bz, bw, bh, bd = part["box"]
             for anchor_id in part.get("viewports", []):
@@ -236,7 +225,8 @@ def blockbench(name, chassis, rectangles, textures):
         element_id = uid(name+"/part/"+part["name"])
         elements.append({"name": part["name"], "uuid": element_id, "type": "cube", "box_uv": False,
             "from": [x*16, y*16, z*16], "to": [(x+w)*16, (y+h)*16, (z+d)*16],
-            "origin": groups[part["bone"]]["origin"], "rotation": [0, 0, 0],
+            "origin": [q*16 for q in part["origin"]] if "origin" in part else groups[part["bone"]]["origin"],
+            "rotation": part.get("rotation", [0, 0, 0]),
             "faces": {f: {"uv": coords, "texture": 0} for f, coords in faces_uv(part, rectangles[(name, part["name"])]).items()}})
         groups[part["bone"]]["children"].append(element_id)
     for anchor_name, anchor in chassis["anchors"].items():
@@ -278,14 +268,26 @@ def outputs(source):
             parent_pivot = pivots[bone["parent"]] if bone["parent"] else [0,0,0]
             bones.append({"name": bone["name"], "parent": bone["parent"],
                 "pivot": [round((a-b)*16, 6) for a,b in zip(bone["pivot"], parent_pivot)], "pivotBlocks": bone["pivot"]})
+            for key in ("rollingRadius", "mount"):
+                if key in bone:
+                    bones[-1][key] = bone[key]
         parts = []
         for part in chassis["parts"]:
             pivot = pivots[part["bone"]]
             box = [round((part["box"][i]-pivot[i])*16, 6) for i in range(3)] + [round(v*16, 6) for v in part["box"][3:]]
             parts.append({"name": part["name"], "parent": part["bone"], "box": box,
                 "uv": rects[(name,part["name"])][:2], "material": part["material"], "weaponOverhang": part.get("weaponOverhang", False)})
+            if "origin" in part:
+                parts[-1]["origin"] = [round((a-b)*16, 6) for a,b in zip(part["origin"],pivot)]
+                parts[-1]["rotation"] = part["rotation"]
+            for key in ("link", "bind"):
+                if key in part:
+                    parts[-1][key] = part[key]
         runtime["chassis"][name] = {"dimensions": chassis["dimensions"], "referenceStatus": chassis["referenceStatus"],
             "bones": bones, "parts": parts, "anchors": chassis["anchors"]}
+        for key in ("wheelRadius", "track"):
+            if key in chassis:
+                runtime["chassis"][name][key] = chassis[key]
         mounts["chassis"][name] = {"turretPivot": pivots.get("turret_yaw",[0,0,0]), "gunPivot": pivots.get("gun_pitch",[0,0,0]),
             "barrelRadius": chassis["barrelRadius"], "anchors": chassis["anchors"]}
         generated[ART/(name+".bbmodel")] = encoded_json(blockbench(name,chassis,rects,textures))

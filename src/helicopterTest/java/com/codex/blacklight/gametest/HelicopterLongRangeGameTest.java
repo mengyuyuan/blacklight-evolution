@@ -16,9 +16,9 @@ import net.neoforged.neoforge.gametest.*;
 /** Real connection/seat/input, ordinary world ticks, one projectile or cannon round, no direct fire call. */
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class HelicopterLongRangeGameTest {
-    @GameTest(template="helicopter_arena",batch="airLongCannon",timeoutTicks=460)
+    @GameTest(template="helicopter_arena",batch="airLongCannon",timeoutTicks=920)
     public static void playerCannonHitsGroundEnemyAt160Blocks(GameTestHelper h){run(h,false,340000);}
-    @GameTest(template="helicopter_arena",batch="airLongMissile",timeoutTicks=460)
+    @GameTest(template="helicopter_arena",batch="airLongMissile",timeoutTicks=920)
     public static void playerHellfireLaunchesAndDamagesGroundEnemyAt160Blocks(GameTestHelper h){run(h,true,341024);}
     private static void run(GameTestHelper h,boolean missile,int x){
         var f=new HelicopterPilotGameTest.Fixture(h,x);var level=f.level;
@@ -48,6 +48,11 @@ public final class HelicopterLongRangeGameTest {
                 ready[0]=true;
             }
             int t=++time[0];
+            if(t>440){
+                done[0]=true;
+                String details="no long-range hit in 440 active ticks, input="+accepted[0]+" shots="+craft.combat().shots()+" firstShot="+shotGeometry[0];
+                f.close();h.fail(details);return;
+            }
             if(!target.isAlive()||target.isRemoved()||level.getEntity(target.getUUID())!=target){
                 done[0]=true;String message="long-range fixture lost its actual target: tick="+t+" removed="+target.isRemoved()+" registered="+(level.getEntity(target.getUUID())==target);f.close();h.fail(message);return;
             }
@@ -68,7 +73,8 @@ public final class HelicopterLongRangeGameTest {
                 done[0]=true;f.close();h.succeed();
             }
         });
-        h.runAfterDelay(440,()->{if(!done[0]){done[0]=true;String message="long-range actual weapon failed: missile="+missile+" ready="+ready[0]+" activeTicks="+time[0]+" input="+accepted[0]+" shots="+craft.combat().shots()+" phase="+craft.phase()+" rotor="+craft.rotor()+" target="+target.getHealth()+" distance="+shotDistance[0]+" firstShot="+shotGeometry[0];f.close();h.fail(message);}});
+        // The 440 combat ticks above start after the 160-block corridor is visible.
+        h.runAfterDelay(900,()->{if(!done[0]){done[0]=true;String message="long-range actual weapon failed: missile="+missile+" ready="+ready[0]+" activeTicks="+time[0]+" input="+accepted[0]+" shots="+craft.combat().shots()+" phase="+craft.phase()+" rotor="+craft.rotor()+" target="+target.getHealth()+" distance="+shotDistance[0]+" firstShot="+shotGeometry[0];f.close();h.fail(message);}});
     }
     private static String geometry(net.minecraft.server.level.ServerLevel level,BlackwatchHelicopter craft,BlacklightCommonInfected target){
         Vec3 direction=HelicopterArmament.rotate(HelicopterArmament.direction(craft.gunYaw(),craft.gunPitch()),craft.getYRot(),craft.bank());

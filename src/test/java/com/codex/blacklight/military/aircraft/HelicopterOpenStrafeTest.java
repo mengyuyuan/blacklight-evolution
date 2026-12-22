@@ -4,11 +4,43 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Deferred source scenarios. These cases have not been executed. */
+/** Corridor geometry, approach, firing entry and release of a swept pass. */
 class HelicopterOpenStrafeTest {
     private static final Vec3 FORWARD=new Vec3(0,0,1);
     private static final HelicopterOpenStrafe.Area FLAT=(point,width)->{assertEquals(20F,width);return 0;};
     private static HelicopterOpenStrafe.Route normal(){return HelicopterOpenStrafe.find(new Vec3(0,8,-20),Vec3.ZERO,false,1,FLAT);}
+    @Test void steepReturnPassRepositionsInsteadOfLoopingOverAnUnreachableTarget(){
+        var aim=new Vec3(0,.975,0);
+        assertFalse(HelicopterOpenStrafe.gunEntry(new Vec3(0,25,-12.13),aim));
+        assertFalse(HelicopterOpenStrafe.gunEntry(new Vec3(0,9,-10),aim));
+        assertTrue(HelicopterOpenStrafe.gunEntry(new Vec3(0,16,-12),aim));
+        assertTrue(HelicopterOpenStrafe.gunEntry(new Vec3(0,25,-23),aim));
+    }
+    @Test void closeRollingEntryWaitsForGunUntilShotButNeverFreezesBehindCover(){
+        var start=new Vec3(0,16,-13);
+        var route=HelicopterOpenStrafe.find(start,Vec3.ZERO,false,1,FLAT);
+        var run=new HelicopterOpenStrafe.Run(route,start,FORWARD);
+        for(int i=0;i<12;i++)assertTrue(run.settleGun(start,Vec3.ZERO,false));
+        assertFalse(run.settleGun(start,Vec3.ZERO,true));
+        assertFalse(run.settleGun(start,Vec3.ZERO,false));
+        var blocked=new HelicopterOpenStrafe.Run(route,start,FORWARD);
+        for(int i=0;i<24;i++)assertTrue(blocked.settleGun(start,Vec3.ZERO,false));
+        assertFalse(blocked.settleGun(start,Vec3.ZERO,false));
+        assertEquals(HelicopterOpenStrafe.Run.Stage.RUN,blocked.stage());
+    }
+    @Test void longRunCannotBrakeMidPassOrInsideMinimumAndApproachDoesNotConsumeWait(){
+        var start=new Vec3(0,16,-14);
+        var route=HelicopterOpenStrafe.find(start,Vec3.ZERO,false,1,FLAT);
+        var run=new HelicopterOpenStrafe.Run(route,start,FORWARD);
+        assertFalse(run.settleGun(start.add(0,0,-9),Vec3.ZERO,false));
+        assertFalse(run.settleGun(start,Vec3.ZERO,false));
+        var shortRun=new HelicopterOpenStrafe.Run(route,start,FORWARD);
+        assertFalse(shortRun.settleGun(start.add(0,0,4),Vec3.ZERO,false));
+        var turning=new HelicopterOpenStrafe.Run(route,start,new Vec3(1,0,0));
+        for(int i=0;i<40;i++)assertFalse(turning.settleGun(start,Vec3.ZERO,false));
+        turning.tick(start,FORWARD,Vec3.ZERO,true);
+        assertTrue(turning.settleGun(start,Vec3.ZERO,false));
+    }
     @Test void ordinaryCorridorRaisesStartAndUsesStrictCellIndices(){
         var route=normal();assertNotNull(route);
         assertEquals(new Vec3(0,15,-20),route.start());assertEquals(new Vec3(0,10,0),route.aim());

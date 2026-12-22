@@ -1,0 +1,28 @@
+{
+  "name": "I   Hope, Idaho",
+  "category": "blacklight:ecology",
+  "sortnum": 112,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype · Web of Intrigue 6 and 8"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Long before Mercer took up his work, Hope, Idaho, was a testing ground. In 1969, troops met resistance outside town. They shelled Hope and took it back."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "The report lists two survivors. Elizabeth Greene, nineteen. A boy whose identity was classified."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Later records use the names MOTHER and PARIAH. Tests on Greene found fourteen DX-1118 variants. The child tested negative for every viral agent."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Decades later, in a Gentek building in New York, Mercer found Greene and let her out."
+    }
+  ]
+}
