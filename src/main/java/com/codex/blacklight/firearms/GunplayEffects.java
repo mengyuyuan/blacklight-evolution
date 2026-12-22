@@ -23,7 +23,7 @@ public final class GunplayEffects {
         if(packet.valid())PacketDistributor.sendToPlayersNear(level,null,at.x,at.y,at.z,96,packet);
         level.playSound(null,at.x,at.y,at.z,bullet?net.minecraft.sounds.SoundEvents.CHAIN_HIT:net.minecraft.sounds.SoundEvents.ANVIL_HIT,
                 net.minecraft.sounds.SoundSource.HOSTILE,bullet?.35F:.8F+strength*.5F,bullet?1.35F:.65F);
-        if(!bullet)GunplaySounds.impact(level,at,.5F+strength);
+        if(!bullet&&vehicle.health()>0)GunplaySounds.impact(level,at,.5F+strength);
     }
     public static void metalContact(LivingEntity actor,Vec3 at,Vec3 normal){
         if(!(actor.level() instanceof ServerLevel level))return;
@@ -52,6 +52,15 @@ public final class GunplayEffects {
     public static void explosion(ServerLevel level,LivingEntity actor,WeaponDefinition d,Vec3 at,Vec3 normal){
         var packet=new GunplayFeedbackPayload(actor==null?-1:actor.getId(),weapon(d),1,1,at.x,at.y,at.z,at.x,at.y,at.z,(float)normal.x,(float)normal.y,(float)normal.z,Math.clamp(d.radius(),.5F,5),level.random.nextLong());
         if(packet.valid())PacketDistributor.sendToPlayersNear(level,null,at.x,at.y,at.z,112,packet);
-        GunplaySounds.impact(level,at,d.radius());
+        String impact=switch(packet.weapon()){
+            case 8 -> "auto_hit";
+            case 9,10 -> "he_burst";
+            case 11 -> "ap_hit";
+            default -> "";
+        };
+        if(impact.isEmpty())GunplaySounds.impact(level,at,d.radius());
+        else level.playSound(null,at.x,at.y,at.z,com.codex.blacklight.military.vehicle.VehicleSounds.event(impact),
+                net.minecraft.sounds.SoundSource.HOSTILE,packet.weapon()==8?1.12F:2.04F,
+                (packet.weapon()==9?1.14F:.97F)+level.random.nextFloat()*.06F);
     }
 }

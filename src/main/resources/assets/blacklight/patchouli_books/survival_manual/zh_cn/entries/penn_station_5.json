@@ -1,0 +1,20 @@
+{
+  "name": "Ⅳ · 一千个太阳",
+  "category": "blacklight:ecology",
+  "sortnum": 115,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 一代 · 里根号航母$(br2)兰德尔将军准备以核爆结束曼哈顿的疫情。里根号甲板上，至尊猎手披着克罗斯上尉的脸，等着吞噬墨瑟，借他的力量熬过爆炸。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "倒计时已经开始。墨瑟杀死了它。$(br2)接着他驾驶直升机，带着核弹飞向大西洋。爆炸发生在海上。$(br2)一只乌鸦落在岸边，啄了啄一摊黑色的残骸。残骸吞掉了它。墨瑟又站了起来。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "黑色守望想抹掉一座城。替这座城把炸弹带走的，是他们追捕的病毒。"
+    }
+  ]
+}

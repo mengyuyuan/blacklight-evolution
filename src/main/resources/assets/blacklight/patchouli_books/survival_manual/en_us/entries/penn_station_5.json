@@ -1,0 +1,32 @@
+{
+  "name": "IV   A Thousand Suns",
+  "category": "blacklight:ecology",
+  "sortnum": 115,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype · USS Ronald Reagan"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "General Randall planned to end the outbreak with a nuclear strike. On the flight deck, the Supreme Hunter wore Captain Cross’s face."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "It meant to consume Mercer and survive the blast.$(br2)The clock was running. Mercer killed it."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "He flew the bomb out over the Atlantic in a helicopter. It went off at sea."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A crow landed on the shore and pecked at a scrap of black tissue. The tissue ate the crow. Mercer rose again."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Blackwatch was prepared to erase a city. The virus they hunted carried the bomb away."
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Ⅰ · 两名幸存者",
+  "category": "blacklight:ecology",
+  "sortnum": 112,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 一代 · 阴谋之网，第六与第八组记忆$(br2)墨瑟走进实验室以前，爱达荷州的霍普镇就已成了试验场。1969 年，军队在镇外遭遇抵抗。炮击之后，他们重新控制了小镇。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "行动记录上只有两名幸存者。伊丽莎白·格林，十九岁。另一个是男婴，身份绝密。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "后来的记录给了他们两个代号。MOTHER 和 PARIAH。格林身上检出了十四种 DX-1118 变体，那个孩子的病毒检测结果却全是阴性。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "几十年后，在纽约的 GENTEK 大楼里，墨瑟找到了格林，也放走了她。"
+    }
+  ]
+}

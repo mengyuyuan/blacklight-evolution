@@ -1,0 +1,20 @@
+{
+  "name": "序 · 最近亲属",
+  "category": "blacklight:ecology",
+  "sortnum": 111,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 一代 · GENTEK 停尸房$(br2)研究员认得这具尸体。黑光项目的人，阿历克斯·墨瑟。他接着念到最近亲属，戴娜·墨瑟，顺口问了一句，是他太太吗？"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "同事不知道。他只想拿到那把八英寸长的解剖刀，先从躯干下刀。$(br2)停尸台上的人睁开了眼睛。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "逃出大楼后，他吞噬了一名黑色守望军官。军官脑子里有个地址，克里斯托弗街 2215 号，15A 室。$(br2)他知道那个问题的答案了。$(br2)戴娜是他妹妹。他得在黑色守望杀她之前赶过去。"
+    }
+  ]
+}

@@ -41,6 +41,8 @@ public final class GunplayVisuals {
         if(world!=mc.level){ACTIVE.clear();world=mc.level;window=-1;kickAt=-1000;}
         var point=new Vec3(p.x(),p.y(),p.z());if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(mc.player.position(),point,new Vec3(p.endX(),p.endY(),p.endZ()),112):mc.player.position().distanceToSqr(point)>112*112)return;
         long now=mc.level.getGameTime();if(window!=now){window=now;count=0;strikes=0;}
+        if(p.event()==0 && p.weapon()==15 && mc.level.getEntity(p.actor()) instanceof com.codex.blacklight.entity.BlackwatchHelicopter helicopter)
+            helicopter.mechanics().cannonShot();
         if(p.event()==0 && count++>=32)return;
         boolean contact = p.event()==GunplayFeedbackPayload.HULL_STRIKE;
         var hull = contact ? mc.level.getEntity(p.actor()) : null;
@@ -88,7 +90,11 @@ public final class GunplayVisuals {
                 }
                 var axis=end.subtract(start).normalize();if(axis.lengthSqr()<.01)axis=new Vec3(0,0,1);
                 boolean local=mc.player!=null&&p.actor()==mc.player.getId()&&mc.options.getCameraType().isFirstPerson();
-                if(age<1.8&&!local){double size=(GunplayEffects.cannon(p.weapon())?.85:GunplayEffects.bullet(p.weapon())?.23:.4)*(1-age/1.8);
+                if(p.weapon()>=8&&p.weapon()<=12){
+                    var released=new Vec3(p.x(),p.y(),p.z());
+                    ArmorBlast.muzzle(pose,out,start,released,end.subtract(released).normalize(),p.weapon(),
+                            age,p.seed(),camera.distanceToSqr(released)<56*56);
+                }else if(age<1.8&&!local){double size=(GunplayEffects.cannon(p.weapon())?.85:GunplayEffects.bullet(p.weapon())?.23:.4)*(1-age/1.8);
                     GunplayGeometry.rod(pose,out,start,start.add(axis.scale(size*2.2)),size*.45,0,0xffffc15b,LightTexture.FULL_BRIGHT);
                     GunplayGeometry.rod(pose,out,start,start.add(axis.scale(size*1.2)),size*.24,0,0xfffff5c3,LightTexture.FULL_BRIGHT);
                 }
@@ -110,6 +116,29 @@ public final class GunplayVisuals {
                 }
             }
         }finally{pose.popPose();buffers.endBatch(type);}
+        // Keep the atlas separate from the packed white-geometry batch.
+        // Only bind a second texture for a visible, active shell or muzzle.
+        if(com.codex.blacklight.client.PresentationSettings.effects()<=0)return;
+        ArmorCloud gas=null;
+        for(var fx:ACTIVE){
+            var p=fx.data;
+            if(p.weapon()<8||p.weapon()>11||p.event()!=0&&p.event()!=1)continue;
+            double age=now-fx.at;
+            if(age<0||age>=(p.event()==1?23:14))continue;
+            var start=new Vec3(p.x(),p.y(),p.z());
+            var end=new Vec3(p.endX(),p.endY(),p.endZ());
+            if(p.event()==1){
+                if(end.distanceToSqr(camera)>96*96)continue;
+                var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();
+                if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
+                if(gas==null)gas=new ArmorCloud(pose,buffers);
+                gas.shell(end.subtract(camera),normal,p.weapon(),age,p.seed());
+            }else if(start.distanceToSqr(camera)<56*56){
+                if(gas==null)gas=new ArmorCloud(pose,buffers);
+                gas.muzzle(start.subtract(camera),end.subtract(start).normalize(),p.weapon(),age,p.seed());
+            }
+        }
+        if(gas!=null)buffers.endBatch(ArmorCloud.pass());
     }
     private static void casing(PoseStack pose,VertexConsumer out,Vec3 start,Vec3 axis,long seed,double age){
         var right=axis.cross(new Vec3(0,1,0)).normalize();double t=age/20;
@@ -144,6 +173,11 @@ public final class GunplayVisuals {
     private static void explosion(PoseStack pose,VertexConsumer out,Vec3 at,GunplayFeedbackPayload p,double age){
         boolean hellfire=p.weapon()==13,rapid=p.weapon()==14;double radius=Math.max(.5,p.size()),t=age/20,fade=Math.max(0,1-age/(hellfire?60:rapid?20:24));boolean infected=p.weapon()==7;
         var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
+        if(p.weapon()>=8&&p.weapon()<=11){
+            ArmorBlast.shellHit(pose,out,at,normal,p.weapon(),age,p.seed(),
+                    Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(at)<60*60);
+            return;
+        }
         var side=normal.cross(new Vec3(0,1,0));if(side.lengthSqr()<.01)side=new Vec3(1,0,0);side=side.normalize();var up=normal.cross(side);
         if(age<5){double r=radius*.32*(1-age/5);GunplayGeometry.box(pose,out,at.add(normal.scale(.12)),r,r,r,GunplayGeometry.alpha(infected?0x8d2856:0xfff0c6,1-age/5),LightTexture.FULL_BRIGHT);}
         if(age<8)for(int i=0;i<7;i++){

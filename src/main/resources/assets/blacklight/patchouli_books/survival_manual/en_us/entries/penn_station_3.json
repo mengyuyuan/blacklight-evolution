@@ -1,0 +1,28 @@
+{
+  "name": "II   Glass",
+  "category": "blacklight:ecology",
+  "sortnum": 113,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype · Penn Station and McMullen"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "When word got out about Blacklight, Blackwatch began silencing the project staff. Dr. Mercer took a sample from Gentek for insurance.$(br2)They cornered him at Penn Station."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "He smashed the vial himself. Then came the gunfire."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "McMullen eventually told the man investigating the case that Dr. Mercer had died there. Blacklight entered his wounds and rebuilt the body."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "The thing that woke up on the slab had finally found the man who released the virus.$(br2)It saw him in the mirror every day."
+    }
+  ]
+}

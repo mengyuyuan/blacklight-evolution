@@ -19,6 +19,21 @@ public final class JacketScreen extends Screen {
     private static Component text(String key){return Component.translatable("setting.blacklight.outfit"+key);}
     @Override public void onClose(){minecraft.setScreen(parent);}
     @Override public boolean isPauseScreen(){return false;}
+
+    private boolean gearCoversOutfit(net.minecraft.client.player.AbstractClientPlayer player,float partial) {
+        int cut=com.codex.blacklight.client.tuning.JacketPreference.jacketCut(choice);
+        if(cut==0)return false;
+        var armor=com.codex.blacklight.client.model.BlockArmorModel.get();
+        var chest=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+        if((!chest.isEmpty() && !chest.is(net.minecraft.world.item.Items.ELYTRA))
+                ||armor.covers(player,"torso",partial))return true;
+        if(cut==1 && (!player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()
+                ||armor.regionGrowth(player,"head",partial)>.12F))return true;
+        return (choice==4 || choice==5) && (
+                !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty()
+                ||!player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()
+                ||armor.covers(player,"left_leg",partial)||armor.covers(player,"right_leg",partial));
+    }
     private Component shareLabel(){return text(choice!=1&&choice!=2?".local":share?".public":".private");}
     private void select(int value){
         choice=value;
@@ -68,15 +83,20 @@ public final class JacketScreen extends Screen {
         if(player==null || com.codex.blacklight.disguise.DisguiseSystem.active(player)
                 ||com.codex.blacklight.disguise.DisguiseSystem.morphing(player)
                 ||com.codex.blacklight.power.BiomassSystem.active(player))notice=".human";
+        else if(!player.isAlive()||player.isInvisible()||player.isSpectator())notice=".invisible";
         else if(MercerAppearance.external(player))notice=".external";
         else if(state==null||!state.isPrototypeMode())notice=".mode";
+        else if(state.isDisguised())notice=".human";
+        else if(com.codex.blacklight.client.renderer.StandalonePlayerRendering.rendererFor(player)==null)notice=".not_ready";
         else if(com.codex.blacklight.client.tuning.JacketPreference.jacketCut(choice)!=0&&!MercerAppearance.fabricAvailable())notice=".missing";
         poseButton.active=notice==null;
         if(notice==null){
+            boolean nativePreview;
             var dispatcher=minecraft.getEntityRenderDispatcher();
             var pose=g.pose();g.flush();pose.pushPose();
+            g.enableScissor(cx-137,cy-70,cx-8,cy+59);
             try{
-                pose.translate(cx-72,cy+43,80);
+                pose.translate(cx-72,cy+31,80);
                 pose.scale(49,49,-49);
                 pose.mulPose(Axis.ZP.rotationDegrees(180));
                 pose.mulPose(Axis.YP.rotationDegrees(com.codex.blacklight.client.animation.BlacklightRenderPose.facing(player,partial)+angle));
@@ -85,11 +105,29 @@ public final class JacketScreen extends Screen {
                 MercerAppearance.preview(choice,motion,(player.tickCount+partial)/20F);
                 dispatcher.render(player,0,0,0,player.getYRot(),partial,pose,g.bufferSource(),15728880);
                 g.flush();
+                nativePreview=MercerAppearance.nativePreview();
             }finally{
                 MercerAppearance.preview(-1);
                 dispatcher.setRenderShadow(true);
                 Lighting.setupFor3DItems();
                 pose.popPose();
+                g.disableScissor();
+            }
+            // Replacement renderers can write depth in front of normal GUI text.
+            boolean replaced=choice!=0 && !nativePreview;
+            if(replaced || gearCoversOutfit(player,partial)){
+                pose.pushPose();
+                try{
+                    pose.translate(0,0,300);
+                    g.fill(cx-137,cy+(replaced?32:45),cx-8,cy+59,0xf510131c);
+                    if(replaced){
+                        boolean ysm=net.neoforged.fml.ModList.get().isLoaded("yes_steve_model");
+                        g.drawCenteredString(font,text(".replaced"),cx-72,cy+36,0xffffd391);
+                        g.drawCenteredString(font,text(ysm?".ysm_hint":".native_hint"),cx-72,cy+48,0xfff1e9df);
+                    }else g.drawCenteredString(font,text(".covered"),cx-72,cy+48,0xffffd391);
+                }finally{
+                    pose.popPose();
+                }
             }
         }else g.drawWordWrap(font,text(notice),cx-131,cy-15,116,0xffc9c4be);
         if(failed)g.drawCenteredString(font,text(".failed"),cx,cy+101,0xffff6666);

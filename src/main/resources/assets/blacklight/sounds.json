@@ -1,4 +1,70 @@
 {
+  "sky.telemetry": {
+    "subtitle": "subtitle.blacklight.sky.telemetry",
+    "sounds": [
+      "blacklight:sky/telemetry"
+    ]
+  },
+  "sky.approach": {
+    "subtitle": "subtitle.blacklight.sky.approach",
+    "sounds": [
+      "blacklight:sky/approach"
+    ]
+  },
+  "sky.contact": {
+    "subtitle": "subtitle.blacklight.sky.contact",
+    "sounds": [
+      "blacklight:sky/contact"
+    ]
+  },
+  "sky.umbra": {
+    "subtitle": "subtitle.blacklight.sky.umbra",
+    "sounds": [
+      "blacklight:sky/umbra"
+    ]
+  },
+  "sky.orbit": {
+    "subtitle": "subtitle.blacklight.sky.orbit",
+    "sounds": [
+      "blacklight:sky/orbit"
+    ]
+  },
+  "sky.return": {
+    "subtitle": "subtitle.blacklight.sky.return",
+    "sounds": [
+      "blacklight:sky/return"
+    ]
+  },
+  "sky.stage_1": {
+    "subtitle": "subtitle.blacklight.sky.stage_1",
+    "sounds": [
+      "blacklight:sky/stage_1"
+    ]
+  },
+  "sky.stage_2": {
+    "subtitle": "subtitle.blacklight.sky.stage_2",
+    "sounds": [
+      "blacklight:sky/stage_2"
+    ]
+  },
+  "sky.stage_3": {
+    "subtitle": "subtitle.blacklight.sky.stage_3",
+    "sounds": [
+      "blacklight:sky/stage_3"
+    ]
+  },
+  "sky.stage_4": {
+    "subtitle": "subtitle.blacklight.sky.stage_4",
+    "sounds": [
+      "blacklight:sky/stage_4"
+    ]
+  },
+  "sky.stage_5": {
+    "subtitle": "subtitle.blacklight.sky.stage_5",
+    "sounds": [
+      "blacklight:sky/stage_5"
+    ]
+  },
   "weapon.none.swing": {
     "subtitle": "subtitle.blacklight.weapon.none.swing",
     "sounds": [
@@ -1335,6 +1401,106 @@
       }
     ]
   },
+  "vehicle.brake_air": {
+    "subtitle": "subtitles.blacklight.vehicle.brake_air",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/brake_air",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.brake_tread": {
+    "subtitle": "subtitles.blacklight.vehicle.brake_tread",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/brake_tread",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.strut": {
+    "subtitle": "subtitles.blacklight.vehicle.strut",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/strut",
+        "attenuation_distance": 17,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.turret_latch": {
+    "subtitle": "subtitles.blacklight.vehicle.turret_latch",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/turret_latch",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.canopy_latch": {
+    "subtitle": "subtitles.blacklight.vehicle.canopy_latch",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/canopy_latch",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.turret_strain": {
+    "subtitle": "subtitles.blacklight.vehicle.turret_strain",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/turret_strain",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.turret_close": {
+    "subtitle": "subtitles.blacklight.vehicle.turret_close",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/turret_close",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.turret_inside": {
+    "subtitle": "subtitles.blacklight.vehicle.turret_inside",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/turret_inside",
+        "attenuation_distance": 14,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.hinge_stop": {
+    "subtitle": "subtitles.blacklight.vehicle.hinge_stop",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/hinge_stop",
+        "attenuation_distance": 24,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.gear_touch": {
+    "subtitle": "subtitles.blacklight.vehicle.gear_touch",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/gear_touch",
+        "attenuation_distance": 30,
+        "preload": true
+      }
+    ]
+  },
   "vehicle.autocannon": {
     "subtitle": "subtitles.blacklight.vehicle.autocannon",
     "sounds": [
@@ -1365,17 +1531,117 @@
       }
     ]
   },
+  "vehicle.he_burst": {
+    "subtitle": "subtitles.blacklight.vehicle.he_burst",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/he_burst",
+        "attenuation_distance": 78,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.ap_hit": {
+    "subtitle": "subtitles.blacklight.vehicle.ap_hit",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/ap_hit",
+        "attenuation_distance": 69,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.auto_hit": {
+    "subtitle": "subtitles.blacklight.vehicle.auto_hit",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/auto_hit",
+        "attenuation_distance": 52,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_tank": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_tank",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_tank",
+        "attenuation_distance": 84,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_apc": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_apc",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_apc",
+        "attenuation_distance": 66,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_truck": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_truck",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_truck",
+        "attenuation_distance": 53,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_helicopter": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_helicopter",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_helicopter",
+        "attenuation_distance": 86,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_uav": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_uav",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_uav",
+        "attenuation_distance": 38,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.wreck_water": {
+    "subtitle": "subtitles.blacklight.vehicle.wreck_water",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/wreck_water",
+        "attenuation_distance": 40,
+        "preload": true
+      }
+    ]
+  },
+  "vehicle.breech_ready": {
+    "subtitle": "subtitles.blacklight.vehicle.breech_ready",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/breech_ready",
+        "attenuation_distance": 14,
+        "preload": true
+      }
+    ]
+  },
   "vehicle.cannon": {
     "subtitle": "subtitles.blacklight.vehicle.cannon",
     "sounds": [
       {
-        "name": "blacklight:firearms/cannon_1",
-        "attenuation_distance": 64,
+        "name": "blacklight:vehicles/main_report_1",
+        "attenuation_distance": 72,
         "preload": true
       },
       {
-        "name": "blacklight:firearms/cannon_2",
-        "attenuation_distance": 64,
+        "name": "blacklight:vehicles/main_report_2",
+        "attenuation_distance": 72,
         "preload": true
       }
     ]

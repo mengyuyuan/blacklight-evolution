@@ -68,8 +68,16 @@ class VehicleItemTest(unittest.TestCase):
                 names = {p["name"] for p in parts}
                 body = [e for e in model["elements"] if e["name"] in names]
                 self.assertEqual([p["name"] for p in parts], [e["name"] for e in body])
-                ratios = [(e["to"][i]-e["from"][i])/p["box"][i+3]
-                          for p,e in zip(parts,body) for i in range(3)]
+                # Quarter turns rotate the dimensions but must not stretch
+                # a single axis, including linked cleats on the return run.
+                ratios = [a/b for p,e in zip(parts,body)
+                          for a,b in zip(sorted(y-x for x,y in zip(e["from"],e["to"])),sorted(p["box"][3:]))]
+                for e in body:
+                    if 'rotation' in e:
+                        self.assertIn(e['rotation']['angle'], (-45,-22.5,22.5,45))
+                        self.assertIn(e['rotation']['axis'], 'xyz')
+                if kind!='truck':
+                    self.assertTrue(any('_tread_' in e['name'] and 'rotation' in e for e in body))
                 self.assertLess(max(ratios)-min(ratios), .00002, "body and fittings share one scale")
                 wheels = [e["name"] for e in model["elements"] if e["name"] not in names]
                 self.assertEqual(len(wheels),len(set(wheels)))

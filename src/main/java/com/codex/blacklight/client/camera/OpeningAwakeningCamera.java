@@ -1,20 +1,17 @@
 package com.codex.blacklight.client.camera;
 
-import com.codex.blacklight.client.BlacklightUi;
+import com.codex.blacklight.client.audio.SkySoundscape;
+import net.minecraft.client.multiplayer.ClientLevel;
 import com.codex.blacklight.client.renderer.CosmicOpeningRenderer;
 import com.codex.blacklight.client.screen.OpeningChoiceScreen;
 import com.codex.blacklight.mixin.client.PrototypeCameraAccess;
 import com.codex.blacklight.network.ApexPayloads;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
@@ -31,11 +28,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.lwjgl.glfw.GLFW;
 
-/**
- * Director's Cut voxel solar-system opening cutscene:
- * Solar System Overview -> Boiling Sunspots & Incoming Coalescing Meteorite -> Impact Eclipse ->
- * Lunar Shatter & Wrap -> 3D Voxel Earth & Plasma Re-entry -> Smooth descent back to player perspective.
- */
+/** Only the skippable introduction takes the camera. Live sky changes use the player's own view. */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class OpeningAwakeningCamera {
     public enum Phase {
@@ -45,11 +38,11 @@ public final class OpeningAwakeningCamera {
         ACT2_COSMIC_MOON,
         ACT3_COSMIC_EARTH,
         ACT4_WORLD_DESCENT,
-        ACT5_CHOICE,
-        ACT6_SKY_CRESCENDO
+        ACT5_CHOICE
     }
 
-    private static final int ACT6_TICKS = 80;
+    private static final int HANDOFF = CosmicOpeningTimeline.DESCENT_END_TICKS - 5;
+    private static ClientLevel origin;
 
     private static Phase phase = Phase.IDLE;
     private static int ticks;
@@ -81,6 +74,8 @@ public final class OpeningAwakeningCamera {
         if (mc.screen instanceof com.codex.blacklight.client.screen.OpeningChoiceScreen) {
             mc.setScreen(null);
         }
+        SkySoundscape.stopOpening();
+        origin = mc.level;
         detectedMods = payload.detectedParasiteMods();
         if (previousCamera == null) previousCamera = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -88,25 +83,12 @@ public final class OpeningAwakeningCamera {
         ticks = 0;
         prevTicks = 0;
         updatePose(0.0F);
-        mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.AMBIENT, 0.78F, 0.55F, false);
+        SkySoundscape.opening(0);
     }
 
     public static void beginSkyCrescendo() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) {
-            release();
-            return;
-        }
-        if (previousCamera == null) previousCamera = mc.options.getCameraType();
-        mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        phase = Phase.ACT6_SKY_CRESCENDO;
-        ticks = 0;
-        prevTicks = 0;
-        mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                SoundEvents.WITHER_SPAWN, SoundSource.AMBIENT, 0.55F, 0.55F, false);
-        mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                SoundEvents.SCULK_SHRIEKER_SHRIEK, SoundSource.AMBIENT, 0.45F, 0.55F, false);
+        // Wait for the authoritative burst. Other players may have already activated this world.
+        release();
     }
 
     public static void finishDeferred() {
@@ -115,6 +97,7 @@ public final class OpeningAwakeningCamera {
 
     public static void skipToChoice() {
         if (!isCosmicOrDescent()) return;
+        SkySoundscape.stopOpening();
         restorePreviousCameraType();
         phase = Phase.ACT5_CHOICE;
         ticks = CosmicOpeningTimeline.DESCENT_END_TICKS;
@@ -140,28 +123,15 @@ public final class OpeningAwakeningCamera {
     private static void restorePreviousCameraType() {
         Minecraft mc = Minecraft.getInstance();
         if (previousCamera != null && mc.options != null) {
-            if (mc.player != null && com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player)) {
-                if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK) {
-                    mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                }
-                PrototypeModeCamera.adoptActive(previousCamera);
-            } else if (mc.options.getCameraType() != previousCamera) {
-                mc.options.setCameraType(previousCamera);
-            }
+            mc.options.setCameraType(previousCamera);
         }
+        previousCamera = null;
     }
 
     private static void release() {
-        Minecraft mc = Minecraft.getInstance();
-        if (previousCamera != null && mc.options != null) {
-            if (mc.player != null && com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player)) {
-                mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                PrototypeModeCamera.adoptActive(previousCamera);
-            } else {
-                mc.options.setCameraType(previousCamera);
-            }
-        }
-        previousCamera = null;
+        SkySoundscape.stopOpening();
+        restorePreviousCameraType();
+        origin = null;
         phase = Phase.IDLE;
         ticks = 0;
         prevTicks = 0;
@@ -173,105 +143,25 @@ public final class OpeningAwakeningCamera {
     public static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (phase == Phase.IDLE) return;
-        if (mc.player == null || mc.level == null || !mc.player.isAlive()) {
+        if (mc.player == null || mc.level == null || mc.level != origin || !mc.player.isAlive()) {
             release();
             return;
         }
         if (mc.isPaused() && phase != Phase.ACT5_CHOICE) return;
 
-        prevTicks = ticks;
-        ticks++;
-
-        double px = mc.player.getX();
-        double py = mc.player.getY();
-        double pz = mc.player.getZ();
-
-        if ((phase == Phase.ACT4_WORLD_DESCENT || phase == Phase.ACT6_SKY_CRESCENDO) && ticks % 2 == 0) {
-            var r = mc.level.random;
-            mc.level.addParticle(ParticleTypes.CRIMSON_SPORE,
-                    px + (r.nextDouble() - 0.5) * 5.0,
-                    py + 0.5 + r.nextDouble() * 3.0,
-                    pz + (r.nextDouble() - 0.5) * 5.0,
-                    0.0, 0.045, 0.0);
-        }
-
-        if (phase == Phase.ACT0_SOLAR_OVERVIEW) {
-            if (ticks >= CosmicOpeningTimeline.OVERVIEW_END_TICKS) {
-                phase = Phase.ACT1_COSMIC_SUN;
-                mc.level.playLocalSound(px, py, pz, SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.AMBIENT, 0.72F, 0.65F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.ELYTRA_FLYING, SoundSource.AMBIENT, 0.45F, 0.68F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.AMBIENT, 0.35F, 0.90F, false);
+        if (phase != Phase.ACT5_CHOICE) {
+            prevTicks = ticks++;
+            SkySoundscape.opening(ticks);
+            switch (ticks) {
+                case CosmicOpeningTimeline.OVERVIEW_END_TICKS -> phase = Phase.ACT1_COSMIC_SUN;
+                case CosmicOpeningTimeline.SUN_END_TICKS -> phase = Phase.ACT2_COSMIC_MOON;
+                case CosmicOpeningTimeline.MOON_END_TICKS -> phase = Phase.ACT3_COSMIC_EARTH;
+                case CosmicOpeningTimeline.EARTH_END_TICKS -> phase = Phase.ACT4_WORLD_DESCENT;
+                case HANDOFF -> restorePreviousCameraType();
+                case CosmicOpeningTimeline.DESCENT_END_TICKS -> skipToChoice();
             }
-        } else if (phase == Phase.ACT1_COSMIC_SUN) {
-            if (ticks == CosmicOpeningTimeline.METEOR_IMPACT_TICKS) {
-                mc.level.playLocalSound(px, py, pz, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.AMBIENT, 0.68F, 0.48F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.AMBIENT, 0.52F, 0.58F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.WITHER_SPAWN, SoundSource.AMBIENT, 0.44F, 0.55F, false);
-            }
-            if (ticks >= CosmicOpeningTimeline.SUN_END_TICKS) {
-                phase = Phase.ACT2_COSMIC_MOON;
-                mc.level.playLocalSound(px, py, pz, SoundEvents.ENDERMAN_TELEPORT, SoundSource.AMBIENT, 0.52F, 0.55F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.AMBIENT, 0.38F, 1.10F, false);
-            }
-        } else if (phase == Phase.ACT2_COSMIC_MOON) {
-            if (ticks == CosmicOpeningTimeline.MOON_IMPACT_TICKS) {
-                mc.level.playLocalSound(px, py, pz, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.AMBIENT, 0.55F, 0.72F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.WARDEN_HEARTBEAT, SoundSource.AMBIENT, 0.80F, 0.74F, false);
-            }
-            if (ticks >= CosmicOpeningTimeline.MOON_END_TICKS) {
-                phase = Phase.ACT3_COSMIC_EARTH;
-                mc.level.playLocalSound(px, py, pz, SoundEvents.SCULK_SHRIEKER_SHRIEK, SoundSource.AMBIENT, 0.44F, 0.62F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.AMBIENT, 0.42F, 1.25F, false);
-            }
-        } else if (phase == Phase.ACT3_COSMIC_EARTH) {
-            if (ticks == 164) {
-                mc.level.playLocalSound(px, py, pz, SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.AMBIENT, 0.58F, 1.45F, false);
-            } else if (ticks == 178) {
-                mc.level.playLocalSound(px, py, pz, SoundEvents.ELYTRA_FLYING, SoundSource.AMBIENT, 0.68F, 0.75F, false);
-            }
-            if (ticks >= CosmicOpeningTimeline.EARTH_END_TICKS) {
-                phase = Phase.ACT4_WORLD_DESCENT;
-                mc.level.playLocalSound(px, py, pz, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.AMBIENT, 0.38F, 0.52F, false);
-                mc.level.playLocalSound(px, py, pz, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.AMBIENT, 0.48F, 0.62F, false);
-            }
-        } else if (phase == Phase.ACT4_WORLD_DESCENT) {
-            if (ticks == 206 || ticks == 212 || ticks == 218) {
-                double ringR = ticks == 206 ? 1.5 : (ticks == 212 ? 2.9 : 4.3);
-                spawnGroundArrivalShockwave(mc, px, py + 0.15, pz, ringR);
-            }
-            if (ticks >= CosmicOpeningTimeline.DESCENT_END_TICKS - 5) {
-                restorePreviousCameraType();
-            }
-            if (ticks >= CosmicOpeningTimeline.DESCENT_END_TICKS) {
-                phase = Phase.ACT5_CHOICE;
-                mc.level.playLocalSound(px, py, pz, SoundEvents.BEACON_ACTIVATE, SoundSource.AMBIENT, 0.52F, 0.78F, false);
-                if (!(mc.screen instanceof OpeningChoiceScreen)) {
-                    mc.setScreen(new OpeningChoiceScreen(detectedMods));
-                }
-            }
-        } else if (phase == Phase.ACT5_CHOICE) {
-            if (!(mc.screen instanceof OpeningChoiceScreen)) {
-                mc.setScreen(new OpeningChoiceScreen(detectedMods));
-            }
-        } else if (phase == Phase.ACT6_SKY_CRESCENDO && ticks >= ACT6_TICKS) {
-            release();
-        }
-    }
-
-    private static void spawnGroundArrivalShockwave(Minecraft mc, double cx, double cy, double cz, double radius) {
-        if (mc.level == null) return;
-        int count = 20;
-        for (int i = 0; i < count; i++) {
-            double ang = (i / (double) count) * Mth.TWO_PI;
-            double vx = Math.cos(ang) * 0.18;
-            double vz = Math.sin(ang) * 0.18;
-            mc.level.addParticle(ParticleTypes.CRIMSON_SPORE,
-                    cx + Math.cos(ang) * radius, cy, cz + Math.sin(ang) * radius, vx, 0.08, vz);
-            if ((i & 1) == 0) {
-                mc.level.addParticle(ParticleTypes.ASH,
-                        cx + Math.cos(ang) * radius * 0.85, cy + 0.15, cz + Math.sin(ang) * radius * 0.85,
-                        vx * 1.1, 0.05, vz * 1.1);
-            }
+        } else if (!(mc.screen instanceof OpeningChoiceScreen)) {
+            mc.setScreen(new OpeningChoiceScreen(detectedMods));
         }
     }
 
@@ -295,7 +185,7 @@ public final class OpeningAwakeningCamera {
     }
 
     public static boolean update() {
-        return active();
+        return active() && isCosmicOrDescent() && ticks < HANDOFF;
     }
 
     private static void updatePose(float partial) {
@@ -309,6 +199,10 @@ public final class OpeningAwakeningCamera {
         float configuredFov = mc.options != null ? mc.options.fov().get() : 70.0F;
 
         Vec3 targetPos = computeTargetPlayerCamPos(mc, eye, pTick);
+        if (previousCamera == CameraType.THIRD_PERSON_FRONT) {
+            playerYaw += 180;
+            playerPitch = -playerPitch;
+        }
 
         Vec3 skyProbe = eye.add(0.0, 46.0, 0.0);
         var upHit = mc.level.clip(new ClipContext(eye, skyProbe, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player));
@@ -319,16 +213,16 @@ public final class OpeningAwakeningCamera {
         Vec3 startPos;
         float startPitch;
         float startFov;
-        if (startHeight >= 8.0) {
+        if (startHeight >= 8.0 && !mc.player.isInWater()) {
             Vec3 rawStart = eye.subtract(lookHoriz.scale(8.5)).add(0.0, startHeight, 0.0);
             startPos = clipSafe(mc, eye, rawStart, 0.55);
             startPitch = 74.0F;
             startFov = 92.0F;
         } else {
-            Vec3 rawStart = eye.subtract(lookHoriz.scale(5.5)).add(0.0, Math.min(2.2, Math.max(0.6, startHeight)), 0.0);
-            startPos = clipSafe(mc, eye, rawStart, 0.45);
-            startPitch = Mth.clamp(playerPitch + 18.0F, -75.0F, 78.0F);
-            startFov = Math.min(82.0F, configuredFov + 12.0F);
+            // A roof, low tunnel or fluid: reveal the existing view through the cloud instead.
+            startPos = targetPos;
+            startPitch = playerPitch;
+            startFov = configuredFov;
         }
 
         if (phase == Phase.ACT0_SOLAR_OVERVIEW
@@ -346,9 +240,9 @@ public final class OpeningAwakeningCamera {
         if (phase == Phase.ACT4_WORLD_DESCENT) {
             float rawP = Mth.clamp(
                     (t - CosmicOpeningTimeline.EARTH_END_TICKS)
-                            / (float) (CosmicOpeningTimeline.DESCENT_END_TICKS - CosmicOpeningTimeline.EARTH_END_TICKS),
+                            / (float) (HANDOFF - CosmicOpeningTimeline.EARTH_END_TICKS),
                     0.0F, 1.0F);
-            float ease = 1.0F - (float) Math.pow(1.0F - rawP, 3.0);
+            float ease = 1.0F - (1.0F - rawP) * (1.0F - rawP);
 
             Vec3 desired = startPos.lerp(targetPos, ease);
             if (rawP < 0.90F) {
@@ -356,42 +250,18 @@ public final class OpeningAwakeningCamera {
             }
             camPos = desired;
 
-            Vec3 toEye = eye.subtract(startPos);
-            float startYaw = (float) (Math.toDegrees(Math.atan2(toEye.z, toEye.x)) - 90.0);
-            camYaw = Mth.rotLerp(ease, startYaw, playerYaw);
+            camYaw = playerYaw;
             camPitch = Mth.lerp(ease, startPitch, playerPitch);
-            float shake = (1.0F - ease) * 1.35F;
-            camRoll = Mth.sin(t * 1.9F) * shake;
+            camRoll = 0.0F;
             camFov = Mth.lerp(ease, startFov, configuredFov);
             return;
         }
+    }
 
-        if (phase == Phase.ACT5_CHOICE) {
-            camPos = targetPos;
-            camYaw = playerYaw;
-            camPitch = playerPitch;
-            camRoll = 0.0F;
-            camFov = configuredFov;
-            return;
-        }
-
-        // ACT6_SKY_CRESCENDO
-        float p = Mth.clamp(t / ACT6_TICKS, 0.0F, 1.0F);
-        float ease = 1.0F - (float) Math.pow(1.0F - p, 3.0);
-        double baseYaw = Math.toRadians(mc.player.getYRot() + 180.0F);
-        double angle = baseYaw + 1.25 + ease * 0.45;
-        double dist = Mth.lerp(ease, 4.2, 5.1);
-        double heightOffset = Mth.lerp(ease, -0.2, -0.85);
-        Vec3 focus = eye.add(0.0, 0.15, 0.0);
-        Vec3 desired = focus.add(Math.cos(angle) * dist, heightOffset, Math.sin(angle) * dist);
-        camPos = clipSafe(mc, focus, desired, 0.45);
-
-        Vec3 dir = focus.subtract(camPos);
-        camYaw = (float) (Math.toDegrees(Math.atan2(dir.z, dir.x)) - 90.0);
-        float basePitch = (float) -Math.toDegrees(Math.atan2(dir.y, Math.max(0.001, dir.horizontalDistance())));
-        camPitch = Mth.clamp(basePitch + Mth.lerp(ease, 0.0F, -54.0F), -84.0F, 80.0F);
-        camRoll = Mth.sin(t * 1.7F) * ((1.0F - p) * 0.85F);
-        camFov = Mth.lerp(ease, 63.0F, 74.0F);
+    public static boolean detachPlayer() {
+        if (previousCamera != CameraType.FIRST_PERSON) return true;
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && camPos.distanceToSqr(mc.player.getEyePosition()) > 0.8;
     }
 
     private static Vec3 computeTargetPlayerCamPos(Minecraft mc, Vec3 eye, float partial) {
@@ -409,7 +279,7 @@ public final class OpeningAwakeningCamera {
         if (hit.getType() != HitResult.Type.MISS) {
             Vec3 back = origin.subtract(desired);
             if (back.lengthSqr() > 1.0e-6) {
-                return hit.getLocation().add(back.normalize().scale(pullBack));
+                return hit.getLocation().add(back.normalize().scale(Math.min(pullBack, hit.getLocation().distanceTo(origin))));
             }
             return hit.getLocation();
         }
@@ -417,7 +287,7 @@ public final class OpeningAwakeningCamera {
     }
 
     public static void apply(Camera camera, float partial) {
-        if (!active()) return;
+        if (!update()) return;
         updatePose(partial);
         var access = (PrototypeCameraAccess) camera;
         access.blacklight$setPosition(camPos);
@@ -426,7 +296,7 @@ public final class OpeningAwakeningCamera {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void angles(ViewportEvent.ComputeCameraAngles event) {
-        if (!active()) return;
+        if (!update()) return;
         event.setYaw(camYaw);
         event.setPitch(camPitch);
         event.setRoll(camRoll);
@@ -434,14 +304,14 @@ public final class OpeningAwakeningCamera {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void fov(ViewportEvent.ComputeFov event) {
-        if (active() && event.usedConfiguredFov()) {
+        if (update() && event.usedConfiguredFov()) {
             event.setFOV(camFov);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void renderOverlay(RenderGuiEvent.Post event) {
-        if (!active()) return;
+        if (!hidesGameplayHud()) return;
         Minecraft mc = Minecraft.getInstance();
         int w = mc.getWindow().getGuiScaledWidth();
         int h = mc.getWindow().getGuiScaledHeight();
@@ -450,60 +320,21 @@ public final class OpeningAwakeningCamera {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float t = Mth.lerp(partial, prevTicks, ticks);
 
-        CosmicOpeningTimeline.Frame cosmicFrame = null;
-        if (isCosmicOrDescent()) {
-            cosmicFrame = CosmicOpeningTimeline.evaluate(t);
-            CosmicOpeningRenderer.render(
-                    g,
-                    mc.getWindow().getWidth(),
-                    mc.getWindow().getHeight(),
-                    w, h,
-                    cosmicFrame);
-        }
+        CosmicOpeningTimeline.Frame cosmicFrame = CosmicOpeningTimeline.evaluate(t);
+        CosmicOpeningRenderer.render(g, mc.getWindow().getWidth(), mc.getWindow().getHeight(), w, h, cosmicFrame);
 
-        int targetBar = Math.max(18, h / 9);
-        float barAlpha;
-        if (phase == Phase.ACT6_SKY_CRESCENDO) {
-            barAlpha = Mth.clamp(1.0F - (t - (ACT6_TICKS - 18.0F)) / 18.0F, 0.0F, 1.0F);
-        } else if (phase == Phase.ACT4_WORLD_DESCENT) {
-            barAlpha = Mth.clamp(1.0F - (t - (CosmicOpeningTimeline.DESCENT_END_TICKS - 16.0F)) / 16.0F, 0.35F, 1.0F);
-        } else if (phase == Phase.ACT5_CHOICE) {
-            barAlpha = 0.35F;
-        } else {
-            barAlpha = Mth.clamp(t / 10.0F, 0.0F, 1.0F);
-        }
-        int barH = Math.round(targetBar * barAlpha);
-        if (barH > 0) {
-            g.fill(0, 0, w, barH, 0xF007060A);
-            g.fill(0, h - barH, w, h, 0xF007060A);
-            g.fill(0, barH, w, barH + 1, 0x88B5282C);
-            g.fill(0, h - barH - 1, w, h - barH, 0x88B5282C);
-        }
-
-        float pulse = 0.5F + 0.5F * Mth.sin(t * 0.16F);
-        int vigAlpha = Math.round((phase == Phase.ACT6_SKY_CRESCENDO ? 72 : 34) * (0.65F + 0.35F * pulse));
-        int vigColor = (vigAlpha << 24) | 0x6E1014;
-        g.fillGradient(0, barH, w, barH + 24, vigColor, 0x006E1014);
-        g.fillGradient(0, h - barH - 24, w, h - barH, 0x006E1014, vigColor);
-
-        if (cosmicFrame != null) {
-            renderCosmicHudTelemetry(mc, g, w, h, barH, cosmicFrame);
-        } else if (phase == Phase.ACT6_SKY_CRESCENDO) {
-            Component title = Component.translatable("hud.blacklight.apex.banner_title");
-            Component sub = Component.translatable("hud.blacklight.apex.banner_stage");
-            float fade = Mth.clamp(t / 14.0F, 0.0F, 1.0F)
-                    * Mth.clamp((ACT6_TICKS - t) / 18.0F, 0.0F, 1.0F);
-            int a = Math.round(fade * 255.0F);
-            if (a > 8) {
-                int cy = h / 4;
-                g.drawCenteredString(mc.font, title, w / 2, cy, (a << 24) | 0xF25C58);
-                g.drawCenteredString(mc.font, sub, w / 2, cy + 14, (a << 24) | 0xEFE6DE);
-            }
-        }
+        float opacity = 1.0F - CosmicOpeningTimeline.smoothstep(224, 246, t);
+        int alpha = Math.round(255 * opacity);
+        if (alpha < 5) return;
+        int barH = Math.max(19, h / 10);
+        int color = (alpha << 24) | 0x050610;
+        g.fill(0, 0, w, barH, color);
+        g.fill(0, h - barH, w, h, color);
+        renderCosmicHudTelemetry(mc, g, w, h, barH, cosmicFrame, alpha);
     }
 
     private static void renderCosmicHudTelemetry(Minecraft mc, GuiGraphics g, int w, int h, int barH,
-                                                 CosmicOpeningTimeline.Frame frame) {
+                                                 CosmicOpeningTimeline.Frame frame, int alpha) {
         Component statusLine = switch (frame.stage()) {
             case SOLAR_OVERVIEW -> Component.translatable("hud.blacklight.apex.cosmic_solar");
             case SUN_WRAP -> frame.ticks() < CosmicOpeningTimeline.METEOR_IMPACT_TICKS
@@ -514,53 +345,22 @@ public final class OpeningAwakeningCamera {
             case WORLD_DESCENT -> Component.translatable("hud.blacklight.apex.cosmic_descent");
         };
 
-        int tx = 18;
-        int ty = Math.max(barH + 10, h - barH - 40);
-        g.drawString(mc.font, statusLine, tx, ty, BlacklightUi.TEXT, true);
-
-        if (!detectedMods.isEmpty() && frame.stage() != CosmicOpeningTimeline.Stage.WORLD_DESCENT) {
-            Component modAlert = Component.translatable("hud.blacklight.apex.boot_2_mods", String.join(", ", detectedMods));
-            g.drawString(mc.font, modAlert, tx, ty + 12, BlacklightUi.RED, true);
-        } else {
-            Component boot = frame.stage() == CosmicOpeningTimeline.Stage.SOLAR_OVERVIEW
-                    || frame.stage() == CosmicOpeningTimeline.Stage.SUN_WRAP
-                    ? Component.translatable("hud.blacklight.apex.boot_1")
-                    : Component.translatable("hud.blacklight.apex.boot_3");
-            g.drawString(mc.font, boot, tx, ty + 12, BlacklightUi.GOLD, true);
-        }
-
-        String altLabel;
-        if (frame.altitudeKm() >= 1_000_000_000.0) {
-            altLabel = String.format(Locale.ROOT, "SYS // DIST: %.2fB KM", frame.altitudeKm() / 1_000_000_000.0);
-        } else if (frame.altitudeKm() >= 1_000_000.0) {
-            altLabel = String.format(Locale.ROOT, "ORBIT // DIST: %.1fM KM", frame.altitudeKm() / 1_000_000.0);
-        } else if (frame.altitudeKm() >= 1_000.0) {
-            altLabel = String.format(Locale.ROOT, "ORBIT // DIST: %.0f KM", frame.altitudeKm());
-        } else {
-            altLabel = String.format(Locale.ROOT, "RE-ENTRY // ALT: %.0f KM", frame.altitudeKm());
-        }
-        g.drawString(mc.font, altLabel, 18, Math.max(6, barH - 12), 0xCCEFE6DE, true);
-
-        // Prototype-style tactical callout badge near top-right below letterbox bar
-        String badge = switch (frame.stage()) {
-            case SOLAR_OVERVIEW -> "SYS // SOL-01";
-            case SUN_WRAP -> frame.ticks() < CosmicOpeningTimeline.METEOR_IMPACT_TICKS
-                    ? "ALERT // METEOR IMPACT"
-                    : "SOL // ECLIPSE CORONA";
-            case MOON_WRAP -> "LUNA // BREACHED";
-            case EARTH_WRAP -> "TERRA // DX-1118 LOCK";
-            case WORLD_DESCENT -> "SYNC // HOST VIEW";
-        };
-        int bw = mc.font.width(badge);
-        int bx = w - bw - 22;
-        int by = barH + 10;
-        g.fill(bx - 6, by - 3, bx + bw + 6, by + 11, 0x9012080B);
-        g.fill(bx - 6, by - 3, bx + bw + 6, by - 2, 0xCCF25C58);
-        g.fill(bx - 6, by - 3, bx - 5, by + 11, 0xCCF25C58);
-        g.drawString(mc.font, badge, bx, by, 0xFFF25C58, true);
-
+        int ink = alpha << 24;
+        int center = (barH - mc.font.lineHeight) / 2;
         Component skip = Component.translatable("hud.blacklight.apex.skip_hint");
-        int sw = mc.font.width(skip);
-        g.drawString(mc.font, skip, w - sw - 18, Math.max(6, barH - 12), 0xCCB8B2AF, true);
+        g.drawString(mc.font, skip, w - mc.font.width(skip) - 10, center, ink | 0xA4ACBD, false);
+        // Progress and shot changes remain legible even at GUI scale 4.
+        for (int i = 0; i < 6; i++) {
+            int shot = frame.stage() == CosmicOpeningTimeline.Stage.SOLAR_OVERVIEW ? 0
+                    : frame.ticks() < CosmicOpeningTimeline.METEOR_IMPACT_TICKS ? 1 : frame.stage().ordinal() + 1;
+            int x = 10 + 11 * i;
+            g.fill(x, barH / 2 - 1, x + 8, barH / 2 + 1, ink | (i == shot ? 0xF16E4D : i < shot ? 0xBAAC9E : 0x373545));
+        }
+        float scale = Math.min(1.0F, (w - 16.0F) / Math.max(1, mc.font.width(statusLine)));
+        g.pose().pushPose();
+        g.pose().translate(w * 0.5F, h - barH * 0.5F, 0);
+        g.pose().scale(scale, scale, 1);
+        g.drawString(mc.font, statusLine, -mc.font.width(statusLine) / 2, -mc.font.lineHeight / 2, ink | 0xFFF4E8, false);
+        g.pose().popPose();
     }
 }

@@ -12,11 +12,13 @@ public final class HelicopterView {
         var type=mc.options.getCameraType();var origin=craft.getPosition(partial);float body=Mth.rotLerp(partial,craft.yRotO,craft.getYRot());
         float yaw=mc.player.getViewYRot(partial)+(type.isMirrored()?180:0),pitch=Mth.clamp(mc.player.getViewXRot(partial),10,75);
         Vec3 pivot=origin.add(0,2.5,0),position;
-        if(craft.pilot().hijack().actor(mc.player.getUUID())){
-            position=origin.add(new Vec3(craft.pilot().hijack().side()*6,3.3,5).yRot((float)Math.toRadians(body)));var look=pivot.subtract(position);
-            yaw=(float)Math.toDegrees(Math.atan2(-look.x,look.z));pitch=(float)-Math.toDegrees(Math.atan2(look.y,look.horizontalDistance()));
-        }else if(type.isFirstPerson()){
-            int slot=craft.pilot().slot(mc.player.getUUID());position=origin.add(new Vec3(slot%2==0?-.65:.65,2.3,3.2).yRot((float)Math.toRadians(body)));
+        if(type.isFirstPerson()){
+            int slot=craft.pilot().slot(mc.player.getUUID());
+            var local=new Vec3(slot%2==0?-.65:.65,2.3,3.2);
+            boolean motion=com.codex.blacklight.config.GunplayClientConfig.CAMERA_KICK.get()
+                    &&!com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView();
+            position=origin.add(motion?VehicleRide.airPoint(local,craft,partial,body)
+                    :local.yRot((float)Math.toRadians(body)));
             yaw=-body+Mth.clamp(Mth.wrapDegrees(mc.player.getViewYRot(partial)+body),-70,70);pitch=Mth.clamp(mc.player.getViewXRot(partial),-35,50);pivot=position;
         }else{
             position=pivot.subtract(Vec3.directionFromRotation(pitch,yaw).scale(12));

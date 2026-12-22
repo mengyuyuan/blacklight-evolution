@@ -706,6 +706,9 @@ public final class ConsumeSystem {
         return com.codex.blacklight.power.BiomassSystem.claimant(mob)==null&&eligibleBiomass(mob);
     }
     public static boolean eligibleBiomass(Mob mob) {
+        return eligibleBody(mob,false);
+    }
+    private static boolean eligibleBody(Mob mob,boolean operator) {
         if(isGreeneShell(mob))return false;
         if(com.codex.blacklight.infection.TissueCompetition.controls(mob))return false;
         if(mob instanceof com.codex.blacklight.entity.BlacklightHydra hydra&&hydra.planted())return false;
@@ -715,7 +718,7 @@ public final class ConsumeSystem {
                 && !(mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon && dragon.getPhaseManager().getCurrentPhase().getPhase()==net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.DYING)
                 && !ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
                 && !(mob instanceof BlacklightHunter h && h.isBeingConsumed())
-                && !mob.isPassenger() && !mob.isVehicle() && !mob.isLeashed()
+                && (operator || !mob.isPassenger()) && !mob.isVehicle() && !mob.isLeashed()
                 && !(mob instanceof TamableAnimal pet && pet.isTame())
                 && !(mob instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse && horse.isTamed());
     }
@@ -1473,12 +1476,52 @@ public final class ConsumeSystem {
                 && settledScene.started() >= player.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).started()) {
             player.setData(ModAttachments.CONSUME_RESIDUE_VISUAL, settledScene);
         }
+        assimilated(player,mobTarget,identity,session.reward,session.sound("finish"));
+    }
+
+    private static void assimilated(ServerPlayer player,Mob mobTarget,com.codex.blacklight.disguise.DisguiseIdentity identity,
+                                    com.codex.blacklight.power.AssimilationSystem.Yield reward,String sound) {
         com.codex.blacklight.city.MilitaryCampaignSystem.consumed(player,mobTarget);
         com.codex.blacklight.disguise.DisguiseSystem.consumed(player,mobTarget);
         com.codex.blacklight.disguise.DisguiseSystem.captured(player,identity);
         com.codex.blacklight.apex.ApexVirusEngine.awardEvolutionProgress(player, mobTarget, true);
-        ConsumeSounds.phase(player,session.sound("finish"),player.position().add(0,1,0),.96F,1F);
-        FieldNotes.record(player, Component.translatable("message.blacklight.consume_complete", session.heal()*com.codex.blacklight.power.CombatScale.units(player), session.biomass(), session.ep()));
+        if(sound!=null)ConsumeSounds.phase(player,sound,player.position().add(0,1,0),.96F,1F);
+        FieldNotes.record(player, Component.translatable("message.blacklight.consume_complete", reward.healing()*com.codex.blacklight.power.CombatScale.units(player), reward.biomass(), reward.ep()));
+    }
+
+    /** Boarding owns both roots. Only its locked operator is exempt from the ordinary passenger check. */
+    public static boolean boardingTarget(com.codex.blacklight.entity.MilitarySoldier soldier) {
+        return eligibleBody(soldier,true) && !ConsumeControl.protectedEntity(soldier)
+                && com.codex.blacklight.power.BiomassSystem.claimant(soldier)==null
+                && !com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(soldier);
+    }
+
+    /** Called on the server after checking the other crew's exits and before granting a seat. */
+    public static boolean finishBoarding(ServerPlayer player,com.codex.blacklight.entity.MilitarySoldier soldier,
+                                         com.codex.blacklight.military.vehicle.VehicleBoarding b) {
+        var host=player.getVehicle();
+        if(host==null || host!=soldier.getVehicle() || host.isRemoved() || host.level()!=player.serverLevel()
+                || b==null || !b.absorbs() || b.departing() || !b.actor(player.getUUID()) || !b.driver(soldier.getUUID())
+                || b.tick(host.level().getGameTime())<b.extract() || !boardingTarget(soldier)
+                || !com.codex.blacklight.military.vehicle.VehicleHijackSystem.hijackEligible(player,true))return false;
+        if(host instanceof com.codex.blacklight.entity.MilitaryVehicle tank) {
+            if(!b.tank() || tank.boarding()!=b || tank.health()<=0 || tank.playerOwner()!=null
+                    || tank.occupant(com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER)!=soldier)return false;
+        } else if(host instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft) {
+            if(!b.air() || craft.pilot().hijack().boarding()!=b || craft.health()<=0 || craft.pilot().owned()
+                    || craft.pilot().occupant(0)!=soldier && craft.pilot().occupant(1)!=soldier)return false;
+        } else return false;
+        var identity=com.codex.blacklight.disguise.DisguiseIdentity.capture(soldier);
+        var reward=com.codex.blacklight.power.AssimilationSystem.quote(player,soldier);
+        if(!defeatForConsume(player,soldier) || !com.codex.blacklight.power.AssimilationSystem.settle(player,soldier,reward,true))return false;
+        assimilated(player,soldier,identity,reward,b.tank()?null:"finish");
+        if(b.tank()){
+            var at=com.codex.blacklight.military.vehicle.BoardingContact.world(host,b.seat()).add(0,.66,0);
+            player.serverLevel().playSound(null,at.x,at.y,at.z,
+                    com.codex.blacklight.military.vehicle.VehicleSounds.event("turret_inside"),
+                    net.minecraft.sounds.SoundSource.PLAYERS,1.16F,1F);
+        }
+        return true;
     }
     /** Run the death callback while the absorber and the type of execution are still known. */
     public static boolean executeConsumption(ServerPlayer player, Mob target, float damage) {

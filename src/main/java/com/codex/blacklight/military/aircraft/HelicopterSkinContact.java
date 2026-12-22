@@ -26,7 +26,7 @@ public final class HelicopterSkinContact {
     private static final List<Cube> CUBES=load();
     private static final Set<String> DAMAGE_BONES=CUBES.stream().map(Cube::parent).collect(java.util.stream.Collectors.toUnmodifiableSet());
     public static boolean damageBone(String name){return DAMAGE_BONES.contains(name);}
-    private record Pose(Vec3 position,float yaw,float bank,float gunYaw,float gunPitch,boolean doors,boolean hijack,int side,int age){}
+    private record Pose(Vec3 position,float yaw,float bank,float gunYaw,float gunPitch,float doors,float nose,float heave,float front,float rear,boolean hijack,int side,int age){}
     private record Cached(Pose pose,List<HydraContact.Box> boxes,Map<String,Matrix4f> parents){}
     private static final Map<BlackwatchHelicopter,Cached> CACHE=Collections.synchronizedMap(new WeakHashMap<>());
     private static Vec3 vector(JsonArray a){return new Vec3(a.get(0).getAsDouble(),a.get(1).getAsDouble(),a.get(2).getAsDouble());}
@@ -51,16 +51,22 @@ public final class HelicopterSkinContact {
     }
     public static List<HydraContact.Box> boxes(BlackwatchHelicopter craft){
         var hijack=craft.pilot().hijack();
-        var pose=new Pose(craft.position(),craft.getYRot(),craft.bank(),craft.gunYaw(),craft.gunPitch(),craft.doorsOpen(),hijack.active(),hijack.side(),hijack.ticks());
+        var pose=new Pose(craft.position(),craft.getYRot(),craft.bank(),craft.gunYaw(),craft.gunPitch(),craft.mechanics().door(1),craft.mechanics().nose(1),
+                craft.mechanics().heave(1),craft.mechanics().gear(1,true),craft.mechanics().gear(1,false),hijack.active(),hijack.side(),hijack.ticks());
         var cached=CACHE.get(craft);if(cached!=null&&cached.pose.equals(pose))return cached.boxes;
-        var base=new Matrix4f().rotateY((float)Math.toRadians(craft.getYRot())).rotateZ((float)Math.toRadians(craft.bank()));
+        var base=new Matrix4f().rotateY((float)Math.toRadians(craft.getYRot())).rotateZ((float)Math.toRadians(craft.bank()))
+                .translate(0,pose.heave(),0).rotateX(pose.nose());
         var result=new ArrayList<HydraContact.Box>();var parents=new HashMap<String,Matrix4f>();
         for(var cube:CUBES){
             var parent=parents.computeIfAbsent(cube.parent,name->{
-                Vec3 at=cube.bone;if(craft.doorsOpen()&&(name.equals("door_left")||name.equals("door_right")))at=at.add(0,0,-31/16d);
+                Vec3 at=cube.bone;
+                if(name.startsWith("gear_"))at=at.add(0,(name.equals("gear_nose")?pose.front():pose.rear())/16d,0);
+                if(name.equals("door_left")||name.equals("door_right"))
+                    at=at.add((name.equals("door_left")?-1:1)*Math.min(1,pose.doors()*5)*.08,0,-31/16d*pose.doors());
                 var m=new Matrix4f(base).translate((float)at.x,(float)at.y,(float)at.z);
                 if(name.equals("gun"))m.rotateY((float)Math.toRadians(craft.gunYaw())).rotateX((float)Math.toRadians(craft.gunPitch()));
-                if(hijack.active()&&name.equals(hijack.side()<0?"cockpit_left":"cockpit_right"))m.rotateY(hijack.side()*(float)Math.toRadians(75)*Math.min(1,hijack.ticks()/18F));
+                if(hijack.active()&&name.equals(hijack.side()<0?"cockpit_left":"cockpit_right"))
+                    m.translate(0,1.28f,0).rotateZ(hijack.side()*1.86f*hijack.openness(0)).translate(0,-1.28f,0);
                 return m;
             });
             var matrix=new Matrix4f(parent).mul(cube.local);var c=matrix.transformPosition(cube.center.toVector3f());
