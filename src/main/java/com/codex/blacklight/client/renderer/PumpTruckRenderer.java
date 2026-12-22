@@ -44,7 +44,7 @@ public final class PumpTruckRenderer implements BlockEntityRenderer<PumpStation>
         pose.translate(-.178,.77,.351);
         draw(DIAL,pose,out,panelLight,overlay);
         pose.translate(0,0,.014);
-        pose.mulPose(Axis.ZP.rotationDegrees((float)(88-pressure*166)));
+        pose.mulPose(Axis.ZP.rotationDegrees((float)(88-pressure*(166+3.6*Math.sin(2*PumpTruckModel.phase(age))))));
         draw(PumpTruckModel.NEEDLE,pose,out,panelLight,overlay);
         pose.popPose();
         pose.pushPose();
@@ -64,6 +64,7 @@ public final class PumpTruckRenderer implements BlockEntityRenderer<PumpStation>
             pose.translate(0,-.11*dent+.065*shock,0);
             pose.mulPose(Axis.XP.rotationDegrees((float)(-3.0*dent+shock*2.7)));
             draw(PumpTruckModel.BODY,pose,out,rigLight,overlay);
+            machinery(pose,out,rigLight,overlay,age,pump.running());
             if(pump.dent()==1) draw(PumpTruckModel.SCAR,pose,out,rigLight,overlay);
             if(pump.dent()!=2) draw(PumpTruckModel.MIRROR,pose,out,rigLight,overlay);
             pose.popPose();
@@ -81,6 +82,8 @@ public final class PumpTruckRenderer implements BlockEntityRenderer<PumpStation>
                 double t=i/(double)PumpTruckModel.LINE.length;
                 double front=Mth.clamp(age-10-39*t,0,12)/12;
                 double pulse=Math.sin(front*Math.PI);
+                // Continuous pressure wave, attenuated toward both couplings.
+                if(age>10+39*t)pulse+=.2*pressure*Math.sin(Math.PI*t)*Math.sin(2*PumpTruckModel.phase(age-39*t));
                 double lash=pump.dent()==2?Math.sin(hit*.65-t*11)*Math.exp(-hit*.095)*Math.sin(t*Math.PI):0;
                 pose.pushPose();
                 pose.translate(-pressure*t*(1-t)*.49+lash*.55,pulse*.19+Math.abs(lash)*.44,0);
@@ -100,6 +103,37 @@ public final class PumpTruckRenderer implements BlockEntityRenderer<PumpStation>
         var sample=net.minecraft.core.BlockPos.containing(origin.getX()+.5+side.getStepX()*x+facing.getStepX()*z,
                 origin.getY()+y,origin.getZ()+.5+side.getStepZ()*x+facing.getStepZ()*z);
         return LevelRenderer.getLightColor(pump.getLevel(),sample);
+    }
+
+    private static void machinery(PoseStack pose,VertexConsumer out,int light,int overlay,
+                                  double age,boolean running) {
+        double phase=running?PumpTruckModel.phase(age):0;
+        for(int i=0;i<PumpTruckModel.BANKS.length;i++) {
+            double z=PumpTruckModel.BANKS[i],theta=phase+i*Math.PI;
+            double x=PumpTruckModel.FLYWHEEL_X,y=PumpTruckModel.SHAFT_Y;
+            pose.pushPose();
+            pose.translate(x,y,z);
+            pose.mulPose(Axis.ZP.rotation((float)theta));
+            draw(PumpTruckModel.CRANK,pose,out,light,overlay);
+            pose.popPose();
+            pose.pushPose();
+            pose.translate(x+PumpTruckModel.PIN_RADIUS*Math.cos(theta),
+                    y+PumpTruckModel.PIN_RADIUS*Math.sin(theta),z);
+            pose.mulPose(Axis.ZP.rotation((float)PumpTruckModel.rodAngle(theta)));
+            draw(PumpTruckModel.ROD,pose,out,light,overlay);
+            pose.popPose();
+            pose.pushPose();
+            pose.translate(PumpTruckModel.sliderX(theta),y,z);
+            draw(PumpTruckModel.RAM,pose,out,light,overlay);
+            pose.popPose();
+        }
+        for(int i=0;i<PumpTruckModel.LIGHTS.length;i++){
+            pose.pushPose();
+            pose.translate(-4.42,2.438,PumpTruckModel.LIGHTS[i]);
+            pose.mulPose(Axis.YP.rotation((float)(phase*3+i*Math.PI)));
+            draw(PumpTruckModel.BEACON,pose,out,running?0xf000f0:light,overlay);
+            pose.popPose();
+        }
     }
 
     private static void draw(PumpTruckModel.Mesh mesh,PoseStack stack,VertexConsumer out,int light,int overlay) {

@@ -11,6 +11,30 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MilitaryVehicleModelTest {
+    @Test void sharingAModelDoesNotTransferOpenDoorsOrDistanceDetail(){
+        var model=new MilitaryVehicleModel("truck");
+        var body=model.root().getChild("body");
+        var bolt=body.getChild("left_wheel_1").getChild("left_wheel_1_lug_0");
+        var door=body.getChild("door_left");
+        var motion=new com.codex.blacklight.military.vehicle.VehicleAccessMotion();
+        var seats=new net.minecraft.nbt.CompoundTag();
+        motion.snapshot(seats,3);
+        seats.putUUID("driver",java.util.UUID.randomUUID());
+        motion.snapshot(seats,12);
+        model.pose(0,0,0);
+        model.distanceDetail(80*80);
+        model.access(motion,19,0);
+        assertTrue(bolt.skipDraw);
+        assertTrue(door.yRot>1);
+        assertEquals(0f,body.getChild("door_right").yRot,1e-6f);
+        model.pose(0,0,0);
+        model.distanceDetail(60*60);
+        assertFalse(bolt.skipDraw);
+        assertEquals(0f,door.yRot,1e-6f);
+        model.distanceDetail(20*20);
+        model.distanceDetail(60*60);
+        assertFalse(bolt.skipDraw);
+    }
     @Test void dentsBendInteriorFaceVerticesAndNeverLeakToTheNextVehicle(){
         var model=new MilitaryVehicleModel("tank");model.pose(0,0,0);
         var dent=new com.codex.blacklight.military.vehicle.VehicleDeformation.Dent("body",new Vec3(2,1.6,.4),new Vec3(-1,0,0),.9,.4);
@@ -67,7 +91,7 @@ class MilitaryVehicleModelTest {
         }
     }
     @Test void actualBakedRenderingMatchesAuthoredCuboidsAndWorldBounds() {
-        for(var entry:java.util.Map.of("truck",135,"apc",178,"tank",201).entrySet()) {
+        for(var entry:java.util.Map.of("truck",331,"apc",655,"tank",737).entrySet()) {
             var model=new MilitaryVehicleModel(entry.getKey());
             var count=new AtomicInteger();
             var bounds=new double[]{Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,
@@ -86,9 +110,9 @@ class MilitaryVehicleModelTest {
             assertEquals(entry.getValue()*24,count.get(),entry.getKey()+" actual rendered faces");
             // Authoring extrema, including the actual muzzle overhang; no catalogue-derived expected box.
             double[] expected=switch(entry.getKey()){
-                case "truck"->new double[]{-1.45,0,-3.75,1.45,3.7,3.75};
-                case "apc"->new double[]{-1.65,.02946429,-3.5,1.65,3.3,4.22413793};
-                case "tank"->new double[]{-2,.03035714,-3.84615385,2,3.4,6.03076923};
+                case "truck"->new double[]{-1.44596296,.00206303,-3.75,1.44596296,3.7,3.75};
+                case "apc"->new double[]{-1.65,0,-3.5,1.65,3.29710415,4.22413793};
+                case "tank"->new double[]{-2,0,-3.95419215,2,3.4,6.03076923};
                 default->throw new AssertionError(entry.getKey());
             };
             assertArrayEquals(expected,bounds,2e-5,entry.getKey()+" actual rendered bounds");

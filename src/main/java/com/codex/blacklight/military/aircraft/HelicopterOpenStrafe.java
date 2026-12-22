@@ -50,6 +50,18 @@ final class HelicopterOpenStrafe {
         return null;
     }
 
+    /** Preflight for the MC chin mount. The run descends toward a point still above
+     * the target. If the muzzle is already too steep at entry it cannot gain
+     * depression while closing. Use the normal relocation branch in that case. */
+    static boolean gunEntry(Vec3 craft,Vec3 aim){
+        if(!HelicopterFlight.finite(craft)||!HelicopterFlight.finite(aim))return false;
+        var delta=aim.subtract(craft);
+        double distance=delta.horizontalDistance();
+        if(distance<=10)return false;
+        var muzzle=HelicopterArmament.GUN;
+        var wanted=HelicopterArmament.aim(new Vec3(0,delta.y-muzzle.y,distance-muzzle.z),0,0);
+        return Math.abs(HelicopterArmament.limit(wanted).pitch()-wanted.pitch())<.001;
+    }
     static boolean aligned(Vec3 forward,Vec3 toward){
         if(!HelicopterFlight.finite(forward)||!HelicopterFlight.finite(toward))return false;
         double square=toward.x*toward.x+toward.z*toward.z;
@@ -62,6 +74,7 @@ final class HelicopterOpenStrafe {
         private final Route route;
         private final Vec3 approach,reservationStart;
         private Stage stage;
+        private int settleTicks;
         Run(Route route,Vec3 craft,Vec3 forward){
             this.route=route;
             if(route==null||!HelicopterFlight.finite(route.start())||!HelicopterFlight.finite(route.aim())||!HelicopterFlight.finite(route.end())
@@ -73,6 +86,21 @@ final class HelicopterOpenStrafe {
             stage=needsApproach||!aligned(forward,route.aim().subtract(craft))?Stage.PREPARE:Stage.RUN;
         }
         Stage stage(){return stage;}
+        /**
+         * A close, rolling entry can cross the ten-block firing minimum while the chin gun
+         * is still slewing or a friendly is crossing. Brake for at most 1.2 s on entry.
+         * The actual gun, line-of-fire and protection tests still decide whether to fire.
+         */
+        boolean settleGun(Vec3 craft,Vec3 target,boolean fired){
+            if(stage!=Stage.RUN||settleTicks>=24)return false;
+            double distance=craft.subtract(target).horizontalDistanceSqr();
+            if(fired||!(distance>10*10&&distance<=22*22)){
+                settleTicks=24; // Do not hover mid-pass or when leaving the target.
+                return false;
+            }
+            settleTicks++;
+            return true;
+        }
         Route route(){return route;}
         Vec3 reservationStart(){return reservationStart;}
         Vec3 destination(){return stage==Stage.PREPARE?approach:stage==Stage.RUN?route.end():null;}

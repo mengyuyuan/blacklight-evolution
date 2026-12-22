@@ -429,7 +429,9 @@ public final class ClientClawEvents {
         lastGrabDown=down;
         if(!pressed||mc.player==null||mc.getConnection()==null||mc.screen!=null||!mc.isWindowActive()
                 ||!mc.player.isAlive()||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
-        if(ModAttachments.getData(mc.player,ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.BACKSPINES){
+        if (com.codex.blacklight.client.vehicle.BoardingView.grab(mc)) {
+            deferredGrabTick = -1;
+        } else if(ModAttachments.getData(mc.player,ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.BACKSPINES){
             deferredGrabTick=-1;
             PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB));
         }else if(ClientWeaponCombat.active())deferredGrabTick=mc.player.tickCount+2;
@@ -445,6 +447,7 @@ public final class ClientClawEvents {
         PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB));
         ClientTerrainGrab.tick();
     }
+    public static KeyMapping grabBinding(){return GRAB;}
     static boolean physicalGrabDown(){return SkillBindings.down(GRAB);}
     private static void tickDeferredGrab(){
         if(deferredGrabTick<0)return;

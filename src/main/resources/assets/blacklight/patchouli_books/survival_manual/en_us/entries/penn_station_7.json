@@ -1,0 +1,28 @@
+{
+  "name": "Epilogue   Father",
+  "category": "blacklight:ecology",
+  "sortnum": 117,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype 2 · A last memory"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Mercer’s Evolved had infiltrated Gentek. Even Whitelight, the supposed cure, had been compromised. Mercer meant to fold humanity into a single organism."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Dana told Heller that his daughter Maya was alive.$(br2)In the final confrontation, Mercer absorbed the Evolved around him. Heller defeated Mercer and consumed him in turn."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Now Heller knew where to find Maya and Dana.$(br2)Once, Mercer found his sister’s address in an officer’s memory."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "This time his own memories showed a father the way."
+    }
+  ]
+}

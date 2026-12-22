@@ -78,7 +78,9 @@ public final class HelicopterPilot {
         if(hijack.actor(passenger.getUUID()))return hijack.actorPoint();
         int slot=slot(passenger.getUUID());if(slot<0)slot=0;
         Vec3 point=new Vec3(slot%2==0?-.65:.65,.65,slot>=2?-.6-(slot/2)*.85:2.1);
-        if(slot==(hijack.side()<0?0:1)&&hijack.active())point=point.lerp(new Vec3(hijack.side()*1.7,.75,2.1),hijack.pull());
+        var boarding=hijack.boarding();
+        if(boarding!=null&&boarding.driver(passenger.getUUID()))
+            point=com.codex.blacklight.military.vehicle.BoardingPath.driver(boarding,point,hijack.ticks());
         return craft.local(point.x,point.y,point.z);
     }
     public boolean tick(){

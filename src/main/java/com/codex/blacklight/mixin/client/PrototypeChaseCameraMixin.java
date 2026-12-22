@@ -18,11 +18,19 @@ public abstract class PrototypeChaseCameraMixin {
         boolean opening=com.codex.blacklight.client.camera.OpeningAwakeningCamera.update();
         boolean executing=com.codex.blacklight.client.camera.GoddessExecutionCamera.update(entity);
         boolean preserveUserOrbit=executing && com.codex.blacklight.client.camera.GoddessExecutionCamera.finalHead();
-        original.call(level,entity,opening||cinematic||executing||detached,opening||cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
+        boolean boarding=com.codex.blacklight.client.vehicle.BoardingPose.attacking(entity);
+        boolean hideHost = opening && !com.codex.blacklight.client.camera.OpeningAwakeningCamera.detachPlayer();
+        original.call(level,entity,!hideHost && (opening||cinematic||executing||boarding||detached),
+                opening||cinematic||boarding||executing&&!preserveUserOrbit?false:reverse,partial);
         if(executing){com.codex.blacklight.client.camera.GoddessExecutionCamera.apply((Camera)(Object)this,partial);return;}
         if(opening){com.codex.blacklight.client.camera.OpeningAwakeningCamera.apply((Camera)(Object)this,partial);return;}
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
-        if(com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this,partial))return;
+        if (com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this, partial)) {
+            // The early return bypasses the normal on-foot reset. Never reuse the previous
+            // shoulder angle when dismounting beside another vehicle.
+            PrototypeChaseCamera.vehicleView();
+            return;
+        }
         PrototypeChaseCamera.apply((Camera)(Object)this,partial);
         if (!opening && !cinematic && !executing && detached && (reverse || !PrototypeChaseCamera.applied())
                 && !com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()

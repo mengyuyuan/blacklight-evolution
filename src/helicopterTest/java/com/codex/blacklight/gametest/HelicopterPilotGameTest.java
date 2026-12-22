@@ -2,6 +2,7 @@ package com.codex.blacklight.gametest;
 
 import com.codex.blacklight.entity.*;
 import com.codex.blacklight.military.vehicle.VehicleControlAuthority;
+import com.codex.blacklight.network.VehicleBoardingPayload;
 import com.codex.blacklight.registry.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -112,11 +113,27 @@ public final class HelicopterPilotGameTest {
         var ids=crew.stream().map(Entity::getUUID).toList();var reserve=crew.stream().map(MilitarySoldier::reserveAmmo).toList();
         h.runAfterDelay(40,()->{
             h.assertTrue(craft.pilot().hijack().request(p),"real prototype cockpit contact begins");h.assertTrue(craft.pilot().lease(p.getUUID())==null&&craft.getPassengers().size()==7,"exterior latch grants no driving authority");
-            h.runAfterDelay(35,()->h.assertTrue(crew.stream().allMatch(e->e.getVehicle()==craft)&&craft.pilot().owner()==null,"paired pull precedes real extraction and ownership"));
+            var plan=craft.pilot().hijack().boarding();
+            var target=crew.stream().filter(s->plan.driver(s.getUUID())).findFirst().orElseThrow();
+            int ep=ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints();
+            int gain=com.codex.blacklight.power.AssimilationSystem.fullReward(target);
+            h.runAfterDelay(plan.extract()+3,()->h.assertTrue(target.isRemoved()&&craft.pilot().owner()==null
+                    &&craft.pilot().lease(p.getUUID())==null&&ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+gain,
+                    "paired cockpit consume completes before the player enters the seat"));
+            h.runAfterDelay(plan.release()+1,()->h.assertTrue(crew.stream().allMatch(e->e.getVehicle()==craft)&&craft.pilot().owner()==null,"paired pull precedes real extraction and ownership"));
             h.runAfterDelay(80,()->{try(f){
                 h.assertTrue(p.getVehicle()==craft&&craft.pilot().slot(p.getUUID())==0&&!craft.pilot().hijack().active(),"same actual aircraft enters player control");
                 h.assertTrue(craft.health()==329&&craft.combat().rounds()==240&&craft.combat().rockets()==8&&craft.combat().rapid().left()==75&&craft.combat().rapid().right()==75,"first completed capture issues the requested finite loadout without repairing hull damage");
-                for(int i=0;i<crew.size();i++){var soldier=crew.get(i);h.assertTrue(f.level.getEntity(ids.get(i))==soldier&&soldier.isAlive()&&!soldier.isPassenger()&&soldier.reserveAmmo()==reserve.get(i),"each original soldier and inventory survive actual egress");for(int j=i+1;j<crew.size();j++)h.assertTrue(!soldier.getBoundingBox().intersects(crew.get(j).getBoundingBox()),"extracted bodies do not overlap");}
+                h.assertTrue(target.isRemoved()&&f.level.getEntity(target.getUUID())==null&&gain>0
+                        &&ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+gain,"exactly one real operator absorbed");
+                for(int i=0;i<crew.size();i++){
+                    var soldier=crew.get(i);
+                    if(soldier==target)continue;
+                    h.assertTrue(f.level.getEntity(ids.get(i))==soldier&&soldier.isAlive()&&!soldier.isPassenger()
+                            &&soldier.reserveAmmo()==reserve.get(i),"every other soldier and inventory survive egress");
+                    for(int j=i+1;j<crew.size();j++)if(crew.get(j)!=target)
+                        h.assertTrue(!soldier.getBoundingBox().intersects(crew.get(j).getBoundingBox()),"extracted bodies do not overlap");
+                }
                 h.assertTrue(craft.pilot().lease(p.getUUID())!=null,"only committed driver receives fresh authority");
             }h.succeed();});
         });
@@ -126,7 +143,10 @@ public final class HelicopterPilotGameTest {
         var f=new Fixture(h,256000);var craft=f.craft(12);var crew=f.crew(craft);var p=player(h,f,true);p.setNoGravity(true);p.setPos(f.x-3,93,2.1);
         h.runAfterDelay(40,()->{
             crew.forEach(s->s.setNoAi(false));h.assertTrue(craft.pilot().hijack().request(p),"actual aerial contact latches");
-            h.runAfterDelay(60,()->h.assertTrue(crew.stream().allMatch(s->!s.isPassenger()&&s.getY()>90&&s.getDeltaMovement().y<0),"crew exit near aircraft and start real gravity, without teleporting to ground: "+crew.stream().map(s->s.getY()+"/"+s.getDeltaMovement().y+"/riding="+s.isPassenger()).toList()));
+            int extracted=craft.pilot().hijack().boarding().extract();
+            h.runAfterDelay(extracted+3,()->h.assertTrue(crew.stream().filter(s->s.isRemoved()).count()==1 && crew.stream().filter(s->!s.isRemoved()).allMatch(com.codex.blacklight.combat.ImpactControl::knockedDown),
+                    "falling troops cannot stand up or shoot in midair"));
+            h.runAfterDelay(extracted+4,()->h.assertTrue(crew.stream().filter(s->!s.isRemoved()).allMatch(s->!s.isPassenger()&&s.getY()>90&&s.getDeltaMovement().y<0),"crew exit near aircraft and start real gravity, without teleporting to ground: "+crew.stream().map(s->s.getY()+"/"+s.getDeltaMovement().y+"/riding="+s.isPassenger()).toList()));
             h.runAfterDelay(80,()->{try(f){h.assertTrue(craft.pilot().owner().equals(p.getUUID())&&craft.getY()>92,"aerial capture retains aircraft height");}h.succeed();});
         });
     }
@@ -144,5 +164,218 @@ public final class HelicopterPilotGameTest {
             var event=new net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract(attacker,net.minecraft.world.InteractionHand.MAIN_HAND,craft);
             com.codex.blacklight.mode.PrototypeSurvivalLock.onEntityInteract(event);h.assertTrue(!event.isCanceled(),"prototype mode exposes actual helicopter interaction");
         }h.succeed();
+    }
+
+    @GameTest(template="helicopter_arena",batch="airExteriorGrip",timeoutTicks=185)
+    public static void realTailHoldAndLaunchLeaveSixCrewAndNoAuthority(GameTestHelper h){
+        var f=new Fixture(h,513000);var craft=f.craft(12);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setNoGravity(true);p.setPos(f.x-.91,94.4,-5.72);
+        h.runAfterDelay(40,()->{
+            var session=craft.pilot().hijack();
+            h.assertTrue(session.request(p),"tail grip");var b=session.boarding();
+            var keep=new VehicleBoardingPayload(craft.getUUID(),b.began(),VehicleBoardingPayload.Command.HOLD);
+            var leap=new VehicleBoardingPayload(craft.getUUID(),b.began(),VehicleBoardingPayload.Command.LEAP);
+            h.assertTrue(keep.handle(p)&&!keep.handle(p),"one hold command on the actual passenger");
+            h.assertTrue(!new VehicleBoardingPayload(craft.getUUID(),b.began()-1,VehicleBoardingPayload.Command.LEAP).handle(p),"stale launch");
+            h.runAfterDelay(24,()->{
+                h.assertTrue(session.active()&&session.ticks()==b.holdAt()&&p.getZ()<-3.3
+                        &&craft.pilot().lease(p.getUUID())==null,"hanging on the boom without control");
+                h.assertTrue(leap.handle(p)&&!leap.handle(p),"one departure");
+            });
+            h.runAfterDelay(34,()->h.assertTrue(session.active()&&session.boarding().departing()&&p.getZ()<-6.25
+                    &&craft.getPassengers().size()==7&&!session.press(p,b.began()),"leaving along the boom without touching the pilot"));
+            h.runAfterDelay(46,()->{try(f){
+                h.assertTrue(!session.active()&&!p.isPassenger()&&p.getZ()<-7.25&&p.getY()>90,
+                        "release at the tail instead of a cabin-side warp: "+p.position());
+                h.assertTrue(craft.pilot().owner()==null&&craft.pilot().lease(p.getUUID())==null
+                        &&crew.stream().allMatch(s->s.getVehicle()==craft)&&!leap.handle(p),"no eject and no stale launch");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airExteriorGrip",timeoutTicks=210)
+    public static void blockedJumpDoesNotLoseGripAndReleaseResumesTheSameDoor(GameTestHelper h){
+        var f=new Fixture(h,514000);var craft=f.craft(12);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setNoGravity(true);p.setPos(f.x-4,93.1,2.1);
+        h.runAfterDelay(40,()->{
+            var session=craft.pilot().hijack();
+            h.assertTrue(session.request(p),"cockpit grip");var b=session.boarding();
+            h.assertTrue(session.hold(p,b.began(),true),"hold before contact");
+            h.runAfterDelay(24,()->{
+                var leap=session.boarding().leap(f.level.getGameTime());
+                var at=com.codex.blacklight.military.vehicle.BoardingPath.actor(leap,leap.leapAt()+leap.leapLength()/2);
+                var block=BlockPos.containing(com.codex.blacklight.military.vehicle.BoardingContact.world(craft,at).add(0,.8,0));
+                f.level.setBlock(block,Blocks.STONE.defaultBlockState(),2);
+                h.assertTrue(!session.leap(p,b.began())&&session.active()&&session.ticks()==b.holdAt()
+                        &&crew.stream().allMatch(s->s.getVehicle()==craft),"never launch a player through a real obstruction");
+                f.level.setBlock(block,Blocks.AIR.defaultBlockState(),2);
+                var release=new VehicleBoardingPayload(craft.getUUID(),b.began(),VehicleBoardingPayload.Command.RELEASE);
+                h.assertTrue(release.handle(p)&&!release.handle(p),"resume only once");
+            });
+            h.runAfterDelay(110,()->{try(f){
+                h.assertTrue(!session.active()&&craft.pilot().slot(p.getUUID())==0&&p.getUUID().equals(craft.pilot().owner()),
+                        "the original pilot seat still transfers after the obstruction clears");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airExteriorGrip",timeoutTicks=225)
+    public static void missingReleaseCannotKeepHelicopterLocked(GameTestHelper h){
+        var f=new Fixture(h,515000);var craft=f.craft(0);f.crew(craft);var p=player(h,f,true);
+        h.runAfterDelay(40,()->{
+            var action=craft.pilot().hijack();
+            h.assertTrue(action.request(p)&&action.hold(p,action.boarding().began(),true),"arm hold");
+            h.runAfterDelay(30,()->h.assertTrue(action.active()&&action.ticks()==action.boarding().holdAt(),"one bounded cycle"));
+            h.runAfterDelay(129,()->{try(f){
+                h.assertTrue(!action.active()&&p.getUUID().equals(craft.pilot().owner())&&craft.pilot().lease(p.getUUID())!=null,
+                        "server advances without a release packet");
+            }h.succeed();});
+        });
+    }
+    private static void airborneBraking(GameTestHelper h,boolean obstruction){
+        var f=new Fixture(h,obstruction?511000:510000);var craft=f.craft(12);
+        var crew=f.crew(craft);var p=player(h,f,true);
+        p.setNoGravity(true);p.setPos(f.x-4,93,2.1);
+        h.runAfterDelay(40,()->{
+            var ceiling=new net.minecraft.core.BlockPos(f.x,97,8);
+            if(obstruction)f.level.setBlock(ceiling,net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),2);
+            craft.setDeltaMovement(0,0,.42);
+            h.assertTrue(craft.pilot().hijack().request(p),"grab a moving transport");
+            h.runAfterDelay(4,()->{
+                h.assertTrue(craft.getZ()>.3&&craft.getZ()<1.75&&craft.getDeltaMovement().length()<.42
+                        &&p.getVehicle()==craft&&craft.pilot().lease(p.getUUID())==null,"no pose snap or early pilot controls");
+            });
+            h.runAfterDelay(18,()->{
+                h.assertTrue(craft.getDeltaMovement().lengthSqr()<1e-8&&craft.getY()>92
+                        &&(obstruction?craft.getZ()<=1.0001:craft.getZ()>2&&craft.getZ()<2.5),
+                        "swept braking also protects the rotor: "+craft.position());
+                h.assertTrue(crew.stream().allMatch(s->s.getVehicle()==craft),"crew aboard while braking");
+                if(obstruction)f.level.setBlock(ceiling,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),2);
+            });
+            h.runAfterDelay(92,()->{try(f){
+                h.assertTrue(p.getUUID().equals(craft.pilot().owner())&&craft.pilot().slot(p.getUUID())==0
+                        &&craft.getPassengers().size()==1,"same craft reaches a clean handoff");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airBoardingMotion",timeoutTicks=165)
+    public static void movingHelicopterSlowsBeforePilotTransfer(GameTestHelper h){airborneBraking(h,false);}
+    @GameTest(template="helicopter_arena",batch="airBoardingMotion",timeoutTicks=165)
+    public static void incomingRotorStopsAtObstacleWithPassengerOutside(GameTestHelper h){airborneBraking(h,true);}
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=230)
+    public static void movingFromTailUsesRealExteriorPassengerButNoLease(GameTestHelper h){
+        var f=new Fixture(h,495000);var craft=f.craft(12);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setNoGravity(true);p.setPos(f.x-.87,94.4,-5.72);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(craft.interact(p,net.minecraft.world.InteractionHand.MAIN_HAND)==net.minecraft.world.InteractionResult.CONSUME,"tail grip starts with actual use");
+            var action=craft.pilot().hijack().boarding();
+            h.assertTrue(action!=null&&action.route()==com.codex.blacklight.military.vehicle.VehicleBoarding.Route.TAIL&&craft.getPassengers().size()==7,"the distant cockpit does not reject the tail");
+            h.runAfterDelay(action.holdAt()+2,()->h.assertTrue(p.getZ()<-2.3&&craft.pilot().slot(p.getUUID())<0
+                    &&craft.pilot().lease(p.getUUID())==null&&!craft.pilot().switchSeat(p),"still outside on the boom"));
+            h.runAfterDelay(action.approach()+1,()->h.assertTrue(p.getZ()>1.85&&craft.pilot().owner()==null&&crew.stream().allMatch(s->s.getVehicle()==craft),"crossed along rail to door before extraction"));
+            h.runAfterDelay(116,()->{try(f){
+                h.assertTrue(craft.pilot().slot(p.getUUID())==0&&craft.pilot().lease(p.getUUID())!=null&&p.getUUID().equals(craft.pilot().owner()),"flight control after pilot seat only");
+                h.assertTrue(craft.getY()>92&&craft.getPassengers().size()==1&&crew.stream().noneMatch(s->s.isPassenger()),"same airframe stays airborne");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=180)
+    public static void oppositeSideTargetsActualCopilotAndAcceptsTwoTimedStrokes(GameTestHelper h){
+        var f=new Fixture(h,496000);var craft=f.craft(0);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setPos(f.x+4,81,2.1);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(craft.pilot().hijack().request(p),"right side");
+            var b=craft.pilot().hijack().boarding();
+            h.assertTrue(b.side()==1&&b.driver(craft.pilot().occupant(1).getUUID()),"grab the actual nearest operator");
+            h.assertTrue(b.seat().x>0&&b.controlSeat().x<0,"strike the right operator, enter the left pilot seat");
+            var button=new com.codex.blacklight.network.VehicleBoardingPayload(craft.getUUID(),b.began());
+            h.runAfterDelay(b.approach(),()->h.assertTrue(button.handle(p)&&!button.handle(p),"one stroke per window"));
+            h.runAfterDelay(b.stop()-b.strokeGain()+1,()->{
+                h.assertTrue(button.handle(p)&&!button.handle(p),"second stroke");
+                h.assertTrue(craft.pilot().hijack().openness(0)>.7f&&crew.stream().allMatch(s->s.getVehicle()==craft),"opening has moved with both crew still present");
+            });
+            h.runAfterDelay(b.extract()-2*b.strokeGain()+3,()->{
+                h.assertTrue(craft.getPassengers().size()==1&&craft.pilot().lease(p.getUUID())==null,"all original seats empty during entry");
+                h.assertTrue(crew.stream().filter(s->b.driver(s.getUUID())).anyMatch(Entity::isRemoved)
+                        &&crew.stream().filter(s->!b.driver(s.getUUID())).allMatch(Entity::isAlive),
+                        "the near copilot is consumed, all others are spared");
+            });
+            h.runAfterDelay(b.complete()-2*b.strokeGain()+2,()->{try(f){
+                h.assertTrue(craft.pilot().slot(p.getUUID())==0&&craft.pilot().lease(p.getUUID())!=null&&!button.handle(p),"right hand entry ends in pilot slot and invalidates old strokes");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=160)
+    public static void dismountFromWingBeforeImpactReturnsFullCrew(GameTestHelper h){
+        var f=new Fixture(h,497000);var craft=f.craft(0);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setPos(f.x-4.2,81,0);var phase=craft.phase();
+        h.runAfterDelay(40,()->{
+            h.assertTrue(craft.pilot().hijack().request(p),"wing latch");
+            var b=craft.pilot().hijack().boarding();
+            h.assertTrue(b.route()==com.codex.blacklight.military.vehicle.VehicleBoarding.Route.WING&&b.side()==-1,"outside port wing rail");
+            h.runAfterDelay(16,p::stopRiding);
+            h.runAfterDelay(23,()->{try(f){
+                h.assertTrue(!craft.pilot().hijack().active()&&craft.phase()==phase&&craft.pilot().owner()==null,"restored previous mode");
+                h.assertTrue(crew.stream().allMatch(s->s.getVehicle()==craft)&&craft.pilot().lease(p.getUUID())==null,"no crew lost");
+            }h.succeed();});
+        });
+    }
+    private static void abandonAfterRelease(GameTestHelper h, boolean flying) {
+        var f = new Fixture(h, flying ? 501000 : 502000);
+        var craft = f.craft(flying ? 12 : 0);
+        var crew = f.crew(craft);
+        var p = player(h, f, true);
+        p.getInventory().selected = 8;
+        p.setNoGravity(true);
+        p.setPos(f.x - 3.3, craft.getY(), 2.1);
+        var health = craft.health();
+        h.runAfterDelay(40, () -> {
+            h.assertTrue(craft.pilot().hijack().request(p), "start without control");
+            int at = craft.pilot().hijack().boarding().extract() + 2;
+            h.runAfterDelay(at, () -> {
+                h.assertTrue(craft.getPassengers().size() == 1 && craft.hasPassenger(p)
+                        && craft.pilot().lease(p.getUUID()) == null, "between extraction and pilot seat");
+                p.stopRiding();
+            });
+            h.runAfterDelay(at + 7, () -> {
+                try (f) {
+                    h.assertTrue(!craft.isRemoved() && craft.health() == health && !craft.pilot().hijack().active()
+                            && craft.pilot().owner() == null && craft.pilot().lease(p.getUUID()) == null
+                            && craft.getPassengers().isEmpty() && crew.stream().noneMatch(s -> s.isPassenger()),
+                            "aborting never restores ejected bodies or grants ownership");
+                    if (flying) {
+                        h.assertTrue(craft.phase() == BlackwatchHelicopter.Phase.CRASH && craft.getY() < 93,
+                                "an unpiloted airborne helicopter must fall");
+                    } else {
+                        h.assertTrue(craft.phase() == BlackwatchHelicopter.Phase.IDLE && craft.getY() == 81,
+                                "a parked aircraft must stay available, not explode");
+                    }
+                }
+                h.succeed();
+            });
+        });
+    }
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=170)
+    public static void abandoningParkedAircraftDoesNotTriggerCrash(GameTestHelper h) {
+        abandonAfterRelease(h, false);
+    }
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=170)
+    public static void abandoningUnpilotedAircraftInFlightStartsDescent(GameTestHelper h) {
+        abandonAfterRelease(h, true);
+    }
+    @GameTest(template="helicopter_arena",batch="airBoarding",timeoutTicks=160)
+    public static void newBarrierOverRoofCancelsBeforePilotIsTouched(GameTestHelper h){
+        var f=new Fixture(h,498000);var craft=f.craft(0);var crew=f.crew(craft);var p=player(h,f,true);
+        p.setNoGravity(true);p.setPos(f.x+1.04,84.4,.1);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(craft.pilot().hijack().request(p),"roof latch");
+            var b=craft.pilot().hijack().boarding();
+            h.assertTrue(b.route()==com.codex.blacklight.military.vehicle.VehicleBoarding.Route.ROOF,"body rolls over roof");
+            h.runAfterDelay(4,()->{
+                var at=com.codex.blacklight.military.vehicle.BoardingContact.world(craft,com.codex.blacklight.military.vehicle.BoardingPath.actor(b,16));
+                f.level.setBlock(net.minecraft.core.BlockPos.containing(at.add(0,1.1,0)),net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),3);
+            });
+            h.runAfterDelay(31,()->{try(f){
+                h.assertTrue(!p.isPassenger()&&craft.pilot().owner()==null&&crew.stream().allMatch(s->s.getVehicle()==craft),"blocked path cannot pull pilot through wall");
+            }h.succeed();});
+        });
     }
 }

@@ -51,7 +51,8 @@ public final class BlackwatchHelicopter extends Entity {
     private Vec3 home,landing;
     private int phaseAge,blockedTicks,missionAge;
     private int lerpSteps;private double lerpX,lerpY,lerpZ;private float lerpYaw;
-    private float rotorAngle,previousRotorAngle;
+    private final com.codex.blacklight.military.aircraft.HelicopterMotion mechanics=new com.codex.blacklight.military.aircraft.HelicopterMotion();
+    public com.codex.blacklight.military.aircraft.HelicopterMotion mechanics(){return mechanics;}
     private final HelicopterRotor driveRotor=new HelicopterRotor();
     private void restoreRotor(float speed){
         driveRotor.restore(speed,phase()!=Phase.IDLE);
@@ -65,7 +66,7 @@ public final class BlackwatchHelicopter extends Entity {
     public float audioVelocity(){return entityData.get(AUDIO_VELOCITY);}public float audioThrottle(){return entityData.get(AUDIO_THROTTLE);}
     public boolean doorsOpen(){return phase()==Phase.DESCEND||phase()==Phase.UNLOAD;}
     public int missionAge(){return missionAge;}
-    public float rotorAngle(float partial){return Mth.lerp(partial,previousRotorAngle,rotorAngle);}
+    public float rotorAngle(float partial){return mechanics.main(partial);}
     public Vec3 landing(){return landing;}
     public HelicopterCombat combat(){return combat;}
     public com.codex.blacklight.military.aircraft.HelicopterDeployment deployment(){return deployment;}
@@ -98,6 +99,26 @@ public final class BlackwatchHelicopter extends Entity {
                 &&clearMove(candidate,movementYaw));
         setYRot(yaw);setDeltaMovement(step);move(MoverType.SELF,step);fallDistance=0;
         entityData.set(BANK,Mth.clamp((float)-steering*10,-10,10));
+    }
+    /** Retain the incoming velocity during the exterior grab. No steering or pilot input until the handoff. */
+    public void brakeForBoarding(net.minecraft.server.level.ServerPlayer actor) {
+        var takeover=pilot.hijack();
+        if(level().isClientSide||phase()!=Phase.HIJACK||!takeover.actor(actor.getUUID())||actor.getVehicle()!=this)return;
+        float bank=bank();
+        if(bank!=0)entityData.set(BANK,Mth.approach(bank,0,1.5F));
+        var velocity=getDeltaMovement();
+        double speed=velocity.length();
+        if(!Double.isFinite(speed)||speed<=HelicopterFlight.ACCELERATION){
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        var step=velocity.scale((Math.min(speed,HelicopterFlight.MAX_SPEED)-HelicopterFlight.ACCELERATION)/speed);
+        if(getY()+step.y>level().getMaxBuildHeight()-6||!clearMove(step,getYRot())
+                ||!com.codex.blacklight.military.vehicle.BoardingContact.clearCarry(actor,this,takeover.boarding(),takeover.ticks(),step)){
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        setDeltaMovement(step);move(MoverType.SELF,step);fallDistance=0;
     }
     /** An abandoned player aircraft brakes horizontally and descends until its
      * real hull meets solid ground. A sloped pad need not support all nine survey points. */
@@ -247,8 +268,9 @@ public final class BlackwatchHelicopter extends Entity {
         return !holding&&position().distanceTo(goal)<(landingFlight?.000001:.22)&&step.length()<.06;
     }
     @Override public void tick(){
+        boolean landed=onGround()||phase()==Phase.IDLE||phase()==Phase.SPIN_UP||phase()==Phase.UNLOAD;
+        mechanics.sample(rotor(),doorsOpen(),landed,gunYaw(),gunPitch(),getX(),getY(),getZ(),getYRot());
         super.tick();
-        previousRotorAngle=rotorAngle;rotorAngle+=rotor()*1.25F;
         if(level().isClientSide){
             if(lerpSteps>0){setPos(getX()+(lerpX-getX())/lerpSteps,getY()+(lerpY-getY())/lerpSteps,getZ()+(lerpZ-getZ())/lerpSteps);setYRot(getYRot()+Mth.wrapDegrees(lerpYaw-getYRot())/lerpSteps);lerpSteps--;}
             return;
@@ -329,12 +351,19 @@ public final class BlackwatchHelicopter extends Entity {
     }
     public Vec3 local(double x,double y,double z){return new Vec3(x,y,z).yRot((float)Math.toRadians(getYRot())).add(position());}
     @Override protected boolean canAddPassenger(Entity passenger){
-        if(health()<=0)return false;if(pilot.hijack().actor(passenger.getUUID()))return true;
+        if(health()<=0)return false;if(pilot.hijack().active())return pilot.hijack().actor(passenger.getUUID());
         return getPassengers().size()<6&&(passenger instanceof MilitarySoldier||passenger instanceof net.minecraft.world.entity.player.Player&&getPassengers().stream().noneMatch(MilitarySoldier.class::isInstance));
     }
     @Override protected void addPassenger(Entity passenger){super.addPassenger(passenger);if(!level().isClientSide)pilot.reconcile();}
     @Override protected void removePassenger(Entity passenger){super.removePassenger(passenger);if(!level().isClientSide)pilot.reconcile();}
+    public boolean boardingExitClear(LivingEntity passenger,Vec3 at){
+        return exitClear(passenger,passenger.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(at));
+    }
     @Override public Vec3 getDismountLocationForPassenger(LivingEntity passenger){
+        if(pilot.hijack().leaving(passenger.getUUID())){
+            var point=pilot.hijack().actorPoint();
+            if(boardingExitClear(passenger,point))return point;
+        }
         // At diagonal headings a fixed local side offset can remain inside the
         // world collision box. Falling back to the roof then traps the rider in the rotor.
         for(double distance:new double[]{4.1,5.3,6.5,7.7,9,11,13,15})for(int side:new int[]{-1,1})for(double z:new double[]{2.1,0,-2}){
@@ -375,7 +404,13 @@ public final class BlackwatchHelicopter extends Entity {
         if(!hasPassenger(passenger))return;
         Vec3 point=pilot.seatPoint(passenger);
         callback.accept(passenger,point.x,point.y,point.z);
-        if(passenger instanceof LivingEntity living){living.setYBodyRot(-getYRot());living.yBodyRotO=-getYRot();}
+        if(passenger instanceof LivingEntity living){
+            var b=pilot.hijack().boarding();
+            boolean acting=b!=null&&(b.actor(passenger.getUUID())||b.driver(passenger.getUUID()));
+            float yaw=-getYRot()+(acting?com.codex.blacklight.military.vehicle.BoardingPath.yaw(b,pilot.hijack().ticks(),b.actor(passenger.getUUID())):0);
+            living.setYBodyRot(yaw);
+            if(!acting)living.yBodyRotO=yaw;
+        }
     }
     @Override public LivingEntity getControllingPassenger(){return null;}
     @Override public boolean isPickable(){return !isRemoved();}
@@ -411,14 +446,14 @@ public final class BlackwatchHelicopter extends Entity {
         if(crashExploded||isRemoved())return;
         // The existing 15-second MC fallback must also finish a crash whose
         // next movement step is refused at an unloaded/world-height boundary.
-        if(phaseAge>300){finishCrash();return;}
+        if(phaseAge>300){finishCrash(getDeltaMovement());return;}
         Vec3 step=getDeltaMovement().multiply(.98,1,.98).add(0,-.035,0);if(step.y<-.8)step=new Vec3(step.x,-.8,step.z);
         if(!VehicleKinematics.loaded(level(),getBoundingBox().expandTowards(step))){setDeltaMovement(Vec3.ZERO);return;}
         setDeltaMovement(step);move(MoverType.SELF,step);entityData.set(BANK,Math.min(35,bank()+.6F));
         if(level() instanceof ServerLevel server&&tickCount%3==0)server.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,getX(),getY()+3,getZ(),3,.8,.3,.8,.03);
-        if(onGround()||verticalCollision)finishCrash();
+        if(onGround()||verticalCollision)finishCrash(step);
     }
-    private void finishCrash(){
+    private void finishCrash(Vec3 incomingMotion){
         if(crashExploded||isRemoved())return;
         crashExploded=true;long epoch=++destructionEpoch;entityData.set(HEALTH,0F);
         // Vanilla radius-three explosions inspect an approximately six-block
@@ -427,7 +462,7 @@ public final class BlackwatchHelicopter extends Entity {
         Vec3 at=position().add(0,1,0);
         boolean physicalBlast=VehicleKinematics.loaded(level(),new AABB(at,at).inflate(7));
         com.codex.blacklight.military.vehicle.VehicleDestructionEffects.emit(this,
-                com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.HELICOPTER,true,gunYaw(),gunPitch(),physicalBlast);
+                com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.HELICOPTER,true,gunYaw(),gunPitch(),physicalBlast,incomingMotion);
         if(!currentDestruction(epoch))return;
         for(var passenger:List.copyOf(getPassengers())){
             passenger.stopRiding();if(!currentDestruction(epoch))return;

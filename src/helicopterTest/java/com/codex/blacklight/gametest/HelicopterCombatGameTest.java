@@ -40,13 +40,15 @@ public final class HelicopterCombatGameTest {
         // Begin after troop delivery, already covered by the separate real-transport scenario.
         var tag=new net.minecraft.nbt.CompoundTag();craft.saveWithoutId(tag);tag.putInt("FlightPhase",BlackwatchHelicopter.Phase.PURSUIT.ordinal());craft.load(tag);return craft;
     }
-    @GameTest(template="helicopter_arena",batch="airCombatShot",timeoutTicks=650)
+    // The first missile waits at least 300 ticks. Two 200-tick manoeuvres
+    // can run before the hover opportunity. Require both real weapons and damage.
+    @GameTest(template="helicopter_arena",batch="airCombatShot",timeoutTicks=1200)
     public static void PursuitStrafeAndRealWeaponsDamageTheTargetAndPreservePlayerStores(GameTestHelper h){
         var fixture=longSortie(h,0);var target=fixture.target();var craft=fixture.craft();Vec3 start=craft.position();boolean[] rocketDamage={false};
         h.onEachTick(()->{if(target.getLastDamageSource()!=null&&target.getLastDamageSource().getDirectEntity() instanceof com.codex.blacklight.firearms.HellfireBlastEntity
                 &&target.getLastDamageSource().getEntity() instanceof MilitarySoldier operator&&operator.getVehicle()==craft&&craft.combat().rocketShots()>0)rocketDamage[0]=true;});
         h.succeedWhen(()->{
-            h.assertTrue(craft.combat().gunShots()>0&&craft.combat().rocketShots()>0,"both mounted weapons fired: "+craft.phase()+" rounds="+craft.combat().rounds()+" rockets="+craft.combat().rockets()+" yaw="+craft.gunYaw()+" pitch="+craft.gunPitch());
+            h.assertTrue(craft.combat().gunShots()>0&&craft.combat().rocketShots()>0,"both mounted weapons fired: "+craft.phase()+" age="+craft.tickCount+" gun/rocket="+craft.combat().gunShots()+"/"+craft.combat().rocketShots()+" tactic="+craft.combat().tactic()+" rounds="+craft.combat().rounds()+" rockets="+craft.combat().rockets()+" yaw="+craft.gunYaw()+" pitch="+craft.gunPitch());
             h.assertTrue(rocketDamage[0]&&target.getHealth()<target.getMaxHealth()-4,"real projectile and gun damage accepted: health="+target.getHealth()+" max="+target.getMaxHealth()+" rocket="+rocketDamage[0]);
             h.assertTrue(craft.position().distanceTo(start)>2&&craft.phase()==BlackwatchHelicopter.Phase.STRAFE,"real pursuit and strafing displacement");
             var tag=new net.minecraft.nbt.CompoundTag();craft.saveWithoutId(tag);var restored=ModEntities.BLACKWATCH_HELICOPTER.get().create(h.getLevel());restored.load(tag);

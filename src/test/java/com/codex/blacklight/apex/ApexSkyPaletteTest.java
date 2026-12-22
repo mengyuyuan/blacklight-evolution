@@ -141,7 +141,7 @@ class ApexSkyPaletteTest {
     }
 
     @Test
-    void skyAndCloudTintProgressSmoothlyIntoVolcanicCrimson() {
+    void skyAndCloudTintPreserveEarlyDaylightThenWarmAsTheCanopyForms() {
         Vec3 vanilla = new Vec3(0.45, 0.65, 0.95);
         assertEquals(vanilla, ApexSkyRenderer.tintColor(vanilla, 0.0F, false));
 
@@ -150,7 +150,16 @@ class ApexSkyPaletteTest {
             Vec3 cloud = ApexSkyRenderer.tintColor(vanilla, (float) stage, true);
             assertTrue(Double.isFinite(sky.x) && Double.isFinite(sky.y) && Double.isFinite(sky.z));
             assertTrue(sky.x >= 0.0 && sky.x <= 1.0 && sky.y >= 0.0 && sky.y <= 1.0 && sky.z >= 0.0 && sky.z <= 1.0);
-            if (stage >= 2) {
+            if (stage == 1) {
+                assertEquals(vanilla, sky, "The first bite is confined to the sun or moon");
+                assertEquals(vanilla, cloud);
+            }
+            if (stage == 2) {
+                assertTrue(sky.z > sky.x && sky.z > sky.y, "Blue sky must show between the early branches");
+                assertTrue(cloud.z > cloud.x && cloud.z > cloud.y);
+                assertTrue(sky.z > 0.8);
+            }
+            if (stage >= 3) {
                 assertTrue(sky.x > sky.y && sky.x > sky.z, "Expected red-dominant sky at stage " + stage);
                 assertTrue(cloud.x > cloud.y && cloud.x > cloud.z, "Expected red-dominant cloud at stage " + stage);
             }

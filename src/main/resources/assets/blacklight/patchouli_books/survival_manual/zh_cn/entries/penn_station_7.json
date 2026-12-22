@@ -1,0 +1,20 @@
+{
+  "name": "尾声 · 父亲",
+  "category": "blacklight:ecology",
+  "sortnum": 117,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "宾州车站 · 二代 · 最后一段记忆$(br2)墨瑟的进化者已经打进了 GENTEK，连用来对付感染的“白光”也被动了手脚。他想把人类并入同一个生命体。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "戴娜告诉海勒，女儿玛雅还活着。$(br2)最后一战，墨瑟吞下了身边的进化者。海勒击败了他，又吞噬了墨瑟。$(br2)海勒得到了墨瑟的记忆。现在他知道，玛雅和戴娜被关在哪里。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "当年，墨瑟在一个军官的记忆里找到了妹妹的地址。$(br2)这一次，他自己的记忆，给一个父亲指了路。"
+    }
+  ]
+}

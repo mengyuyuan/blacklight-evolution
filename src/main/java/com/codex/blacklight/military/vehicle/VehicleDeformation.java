@@ -23,7 +23,23 @@ public final class VehicleDeformation {
         }
     }
     private record Bone(String parent,Vec3 pivot) {}
-    private record Skin(String bone,Vec3 low,Vec3 high) {}
+    // A sloped armour face is hit in the plate's axes. Dents are then stored
+    // in the existing bone space, shared by the renderer, repair and saves.
+    private record Panel(Vec3 pivot,Vec3 x,Vec3 y,Vec3 z) {
+        static Panel read(com.google.gson.JsonObject part){
+            if(!part.has("rotation"))return null;
+            var r=part.getAsJsonArray("rotation");
+            double factor=Math.PI/180;
+            var m=new org.joml.Matrix3d().rotationZYX(r.get(2).getAsDouble()*factor,
+                    r.get(1).getAsDouble()*factor,r.get(0).getAsDouble()*factor);
+            return new Panel(vector(part.getAsJsonArray("origin")),new Vec3(m.m00(),m.m01(),m.m02()),
+                    new Vec3(m.m10(),m.m11(),m.m12()),new Vec3(m.m20(),m.m21(),m.m22()));
+        }
+        Vec3 local(Vec3 v){return new Vec3(x.dot(v),y.dot(v),z.dot(v));}
+        Vec3 bone(Vec3 v){return x.scale(v.x).add(y.scale(v.y)).add(z.scale(v.z));}
+    }
+    private record Skin(String bone,Vec3 low,Vec3 high,Panel panel) {}
+    private record Ray(Vec3 start,Vec3 direction) {}
     private record Geometry(Map<String,Bone> bones,List<Skin> skin) {}
     // Helicopters read their own damage bones. They never need the ground
     // chassis table, which is expensive to parse on the first airborne patrol.
@@ -49,7 +65,7 @@ public final class VehicleDeformation {
                     // Running gear keeps its contact geometry; no dent may stretch across an articulated joint.
                     if(bone.contains("wheel")||bone.startsWith("track_"))continue;
                     var b=p.getAsJsonArray("box");var lo=vector(b);
-                    skin.add(new Skin(bone,lo,lo.add(b.get(3).getAsDouble()/16,b.get(4).getAsDouble()/16,b.get(5).getAsDouble()/16)));
+                    skin.add(new Skin(bone,lo,lo.add(b.get(3).getAsDouble()/16,b.get(4).getAsDouble()/16,b.get(5).getAsDouble()/16),Panel.read(p)));
                 }
                 result.put(entry.getKey(),new Geometry(Map.copyOf(bones),List.copyOf(skin)));
             }
@@ -79,9 +95,18 @@ public final class VehicleDeformation {
     public static Dent contact(String chassis,Vec3 bodyPoint,Vec3 push,double yaw,double pitch,double damage,double maxHealth){
         if(!finite(bodyPoint)||!finite(push)||push.lengthSqr()<1e-8||!Double.isFinite(damage)||damage<=0||!Double.isFinite(maxHealth)||maxHealth<=0)return null;
         Skin best=null,rayBest=null;Vec3 center=null,normal=null,rayCenter=null,rayNormal=null;double score=Double.POSITIVE_INFINITY,rayScore=Double.POSITIVE_INFINITY;
+        var rays=new HashMap<String,Ray>();
+        Vec3 end=bodyPoint.add(push.normalize());
         for(var skin:Chassis.MODELS.get(chassis).skin){
-            Vec3 p=toBone(chassis,skin.bone,bodyPoint,yaw,pitch);
-            Vec3 direction=toBone(chassis,skin.bone,bodyPoint.add(push.normalize()),yaw,pitch).subtract(p).normalize();
+            var ray=rays.computeIfAbsent(skin.bone,bone->{
+                Vec3 start=toBone(chassis,bone,bodyPoint,yaw,pitch);
+                return new Ray(start,toBone(chassis,bone,end,yaw,pitch).subtract(start).normalize());
+            });
+            Vec3 p=ray.start,direction=ray.direction;
+            if(skin.panel!=null){
+                p=skin.panel.pivot.add(skin.panel.local(p.subtract(skin.panel.pivot)));
+                direction=skin.panel.local(direction);
+            }
             // Search exposed faces, rather than moving an interior point to an arbitrary nearest edge.
             for(int axis=0;axis<3;axis++)for(int side=0;side<2;side++){
                 Vec3 n=axis==0?new Vec3(side==0?1:-1,0,0):axis==1?new Vec3(0,side==0?1:-1,0):new Vec3(0,0,side==0?1:-1);
@@ -104,6 +129,10 @@ public final class VehicleDeformation {
         }
         if(rayBest!=null){best=rayBest;center=rayCenter;normal=rayNormal;}
         else if(best==null||score>1.5*1.5)return null;
+        if(best.panel!=null){
+            center=best.panel.pivot.add(best.panel.bone(center.subtract(best.panel.pivot)));
+            normal=best.panel.bone(normal);
+        }
         return dent(best.bone,center,normal,damage,maxHealth);
     }
     public static Dent dent(String bone,Vec3 point,Vec3 inward,double damage,double maxHealth){

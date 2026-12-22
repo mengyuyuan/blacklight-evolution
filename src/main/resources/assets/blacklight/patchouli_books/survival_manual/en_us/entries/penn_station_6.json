@@ -1,0 +1,28 @@
+{
+  "name": "V   Ground Zero",
+  "category": "blacklight:ecology",
+  "sortnum": 116,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype 2 · The Airbridge"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A year later, the city was New York Zero. Marine Sergeant James Heller believed his wife and daughter were dead."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Mercer infected Heller and directed his anger at Gentek and Blackwatch.$(br2)Father Guerra showed Heller where each outbreak began. Both markers fell on the same spot."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station.$(br2)Then came the footage. The man who had flown the bomb away from Manhattan had released the virus a second time."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "The first time, a cornered man broke a vial.$(br2)The second time, that face came back of its own accord."
+    }
+  ]
+}

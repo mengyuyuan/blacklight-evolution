@@ -477,7 +477,7 @@
       ],
       [
         "Apex Gene Mode (DX-1118)",
-        "Apex starts at I. Stages II–V require both evolution progress and 5, 15, 35 and 70 full days after activation, respectively. Early progress counts. Servers can change these thresholds and the default 24,000 ticks per day.\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; use {key.use} to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
+        "Apex starts at I. Stages II–V require both evolution progress and 5, 15, 35 and 70 full days after activation, respectively. Early progress counts. Servers can change these thresholds and the default 24,000 ticks per day.\n· Sky & Megastructures: a mark on the Sun and Moon spreads into a branching web. A membrane forms overhead in stage III. Tendrils descend in IV. In V, only the horizon stays bright. Toggle the sky effects in client settings. Skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; use {key.use} to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
       ],
       [
         "Apex Stages & Domain Pulse",
@@ -486,6 +486,38 @@
       [
         "Hives and patrols",
         "Hive density in new terrain depends on world generation settings. Check unexplored terrain after changing the frequency.\nUse a field scanner to locate a source of infection. If aircraft dominate the area, check for ranged organs or flying infected in the group."
+      ],
+      [
+        "File   Penn Station, Twice",
+        "# New York · Spoilers for both games\nBlackwatch shot Dr. Alex Mercer dead in Penn Station. Later, someone flew a ticking nuclear bomb away from Manhattan. The dead man was at the controls.\nA year later, a camera at Penn Station caught his face again.\n# About the sky\nA memory taken from Lt. Schneider offers a theory. Imagine all life on Earth shares a body. What would Greene change it into?\nThe opening and five changes in the sky are this mod’s take on that question. The Sun and Moon are images in a memory. The files below retell events from the two games."
+      ],
+      [
+        "Prologue   Next of Kin",
+        "# Penn Station · Prototype · Gentek morgue\nA scientist recognizes the body. Alex Mercer, one of the Blacklight people. He reads the next of kin, Dana Mercer, and wonders if she was his wife.\nHis colleague has no idea. He wants the eight-inch blade. He plans to start with the torso.\nThe dead man opens his eyes.\nOutside, he consumes a Blackwatch officer. In the officer’s memory is an address. 2215 Christopher Street, apartment 15A.\nNow he knows the answer to the question in the morgue.\nDana is his sister. He has to get to her before Blackwatch kills her."
+      ],
+      [
+        "I   Survivors of Hope",
+        "# Penn Station · Prototype · Web of Intrigue 6 and 8\nLong before Mercer took up his work, Hope, Idaho, was a testing ground. In 1969, troops met resistance outside town. They shelled Hope and took it back.\nThe report lists two survivors. Elizabeth Greene, nineteen. A boy whose identity was classified.\nLater records use the names MOTHER and PARIAH. Tests on Greene found fourteen DX-1118 variants. The child tested negative for every viral agent.\nDecades later, in a Gentek building in New York, Mercer found Greene and let her out."
+      ],
+      [
+        "II   Broken Glass",
+        "# Penn Station · Prototype · Penn Station and McMullen\nWhen word got out about Blacklight, Blackwatch began silencing the project staff. Dr. Mercer took a sample from Gentek for insurance.\nThey cornered him at Penn Station.\nHe smashed the vial himself. Then came the gunfire.\nMcMullen eventually told the man investigating the case that Dr. Mercer had died there. Blacklight entered his wounds and rebuilt the body.\nThe thing that woke up on the slab had finally found the man who released the virus.\nIt saw him in the mirror every day."
+      ],
+      [
+        "III   Sister",
+        "# Penn Station · Prototype · The First Monster\nA Hunter took Dana. Mercer consumed a Leader Hunter and saw the carriers walking among the crowds.\nBy consuming carriers he tapped into the hive mind. He followed that trail to the hive where Dana was held and brought her back.\nMcMullen had yet to tell him the truth. Knowing it now makes the simple question in the morgue rather harder to answer.\nDana’s brother died at the station.\nWho went after her twice?"
+      ],
+      [
+        "IV   One Thousand Suns",
+        "# Penn Station · Prototype · USS Ronald Reagan\nGeneral Randall planned to end the outbreak with a nuclear strike. On the flight deck, the Supreme Hunter wore Captain Cross’s face. It meant to consume Mercer and survive the blast.\nThe clock was running. Mercer killed it.\nHe flew the bomb out over the Atlantic in a helicopter. It went off at sea.\nA crow landed on the shore and pecked at a scrap of black tissue. The tissue ate the crow. Mercer rose again.\nBlackwatch was prepared to erase a city. The virus they hunted carried the bomb away."
+      ],
+      [
+        "V   Ground Zero, Again",
+        "# Penn Station · Prototype 2 · The Airbridge\nA year later, the city was New York Zero. Marine Sergeant James Heller believed his wife and daughter were dead. Mercer infected Heller and directed his anger at Gentek and Blackwatch.\nFather Guerra showed Heller where each outbreak began. Both markers fell on the same spot.\nPenn Station.\nThen came the footage. The man who had flown the bomb away from Manhattan had released the virus a second time.\nThe first time, a cornered man broke a vial.\nThe second time, that face came back of its own accord."
+      ],
+      [
+        "Epilogue   Father",
+        "# Penn Station · Prototype 2 · A last memory\nMercer’s Evolved had infiltrated Gentek. Even Whitelight, the supposed cure, had been compromised. Mercer meant to fold humanity into a single organism.\nDana told Heller that his daughter Maya was alive.\nIn the final confrontation, Mercer absorbed the Evolved around him. Heller defeated Mercer and consumed him in turn.\nNow Heller knew where to find Maya and Dana.\nOnce, Mercer found his sister’s address in an officer’s memory.\nThis time his own memories showed a father the way."
       ]
     ],
     "links": [
@@ -512,6 +544,30 @@
       ],
       [
         "outbreak"
+      ],
+      [
+        "penn_station_0"
+      ],
+      [
+        "penn_station_1"
+      ],
+      [
+        "penn_station_2"
+      ],
+      [
+        "penn_station_3"
+      ],
+      [
+        "penn_station_4"
+      ],
+      [
+        "penn_station_5"
+      ],
+      [
+        "penn_station_6"
+      ],
+      [
+        "penn_station_7"
       ]
     ],
     "recipes": [
@@ -519,6 +575,14 @@
       [
         "building_infection_core"
       ],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
       [],
       [],
       [],
@@ -592,7 +656,7 @@
       ],
       [
         "Vehicle frames and seats",
-        "Place a chassis on flat ground. Enter empty-handed with {key.use}, change seat with {key.blacklight.vehicle_next_seat} and cycle ammo with {key.blacklight.vehicle_next_ammo}. Jump brakes. Sneak exits.\nUpgrade from truck to APC to tank. Your seat determines which controls are available."
+        "Place a chassis on flat ground. Enter empty-handed with {key.use}, change seat with {key.blacklight.vehicle_next_seat} and cycle ammo with {key.blacklight.vehicle_next_ammo}. Jump brakes. Sneak exits.\nUpgrade from truck to APC to tank. Your seat determines which controls are available.\nAs gunner or solo driver, aim with the mouse and hold {key.sprint} for 2×. The diamond tracks the barrel. Watch the reload bar. Use {key.attack} for the main gun and {key.use} for the secondary. You can aim while braking."
       ],
       [
         "Blackwatch finish",
@@ -604,7 +668,7 @@
       ],
       [
         "Hijacking & Air Support",
-        "· Hijack: enter Prototype mode beside an enemy cab, sneak, and use empty-handed (nearby troops will respond; captured hulls keep damage and ammo).\n· Helicopters: ensure rotor clearance. Jump climbs, Sprint descends, Sneak exits; a co-pilot gunner operates weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
+        "· In Prototype mode, empty your main hand. Approach an NPC vehicle and press {key.blacklight.grab} or {key.use} on the hull, wing or tail.\n· Hold {key.use} as you catch a helicopter to hang for up to 2 seconds. Release to climb or tap {key.jump} to jump clear before the breach.\n· Tap {key.attack} at either gold prompt to speed up the takeover. Press {key.sneak} to let go. Witnesses may retaliate.\n· Three automatic pulls open the tank hatch. You then drop inside. The muffled sound after it shuts confirms that you consumed the driver. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver. Control begins in the driver’s seat. Ground vehicles keep their damage and ammo.\n· Helicopters: ensure rotor clearance. Jump climbs, Sprint descends, Sneak exits; a co-pilot gunner operates weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
       ]
     ],
     "links": [

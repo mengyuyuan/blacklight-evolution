@@ -16,20 +16,42 @@ import net.minecraft.client.model.geom.builders.*;
 public final class HelicopterModel {
     private final ModelPart root;
     private final ModelPart[] resetParts;
+    private final ModelPart[] blades=new ModelPart[4];
+    private final ModelPart[] wheels=new ModelPart[3];
+    private final ModelPart[] missiles=new ModelPart[8];
+    private final ModelPart mainRotor,tailRotor,gun,barrels,leftDoor,rightDoor;
     private final BlackwatchParts[] renderParts;
     private final Map<String,ModelPart> bones=new LinkedHashMap<>();
-    public HelicopterModel(){
-        JsonObject data;
+    private static final JsonObject DOCUMENT=readDocument();
+    static JsonObject breakupAsset(){return DOCUMENT;}
+    private static JsonObject readDocument(){
         try(var input=HelicopterModel.class.getResourceAsStream("/assets/blacklight/military/helicopter-model.json")){
             if(input==null)throw new IllegalStateException("Missing helicopter mesh");
-            data=JsonParser.parseReader(new InputStreamReader(input,StandardCharsets.UTF_8)).getAsJsonObject();
+            return JsonParser.parseReader(new InputStreamReader(input,StandardCharsets.UTF_8)).getAsJsonObject();
         }catch(java.io.IOException e){throw new IllegalStateException(e);}
+    }
+    ModelPart breakupRoot(float yaw,float pitch,float angle){
+        mainRotor.yRot=angle;
+        tailRotor.xRot=-angle*2.1f;
+        gun.yRot=(float)Math.toRadians(yaw);
+        gun.xRot=(float)Math.toRadians(pitch);
+        return root;
+    }
+    public HelicopterModel(){
+        var data=DOCUMENT;
         var mesh=new MeshDefinition();var bones=new HashMap<String,PartDefinition>();
         for(var entry:data.getAsJsonObject("bones").entrySet()){
             var v=entry.getValue().getAsJsonArray();bones.put(entry.getKey(),mesh.getRoot().addOrReplaceChild(entry.getKey(),CubeListBuilder.create(),PartPose.offset(v.get(0).getAsFloat()*16,v.get(1).getAsFloat()*16,v.get(2).getAsFloat()*16)));
         }
+        var feather=new PartDefinition[4];
+        for(int i=0;i<4;i++){
+            var spoke=bones.get("rotor").addOrReplaceChild("spoke_"+i,CubeListBuilder.create(),
+                    PartPose.rotation(0,(float)(Math.PI*.5*i),0));
+            feather[i]=spoke.addOrReplaceChild("feather",CubeListBuilder.create(),PartPose.ZERO);
+        }
+        var drum=bones.get("gun").addOrReplaceChild("drum",CubeListBuilder.create(),PartPose.ZERO);
         for(var raw:data.getAsJsonArray("parts")){
-            var p=raw.getAsJsonObject();var b=p.getAsJsonArray("box");var uv=p.getAsJsonArray("uv");var pose=PartPose.ZERO;
+            var p=raw.getAsJsonObject();var b=p.getAsJsonArray("box").deepCopy();var uv=p.getAsJsonArray("uv");var pose=PartPose.ZERO;
             if(p.has("rotation")){
                 var r=p.getAsJsonObject("rotation");float angle=(float)Math.toRadians(r.get("degrees").getAsFloat());String axis=r.get("axis").getAsString();
                 pose=PartPose.rotation(axis.equals("x")?angle:0,axis.equals("y")?angle:0,axis.equals("z")?angle:0);
@@ -39,27 +61,75 @@ public final class HelicopterModel {
                     pose=PartPose.offsetAndRotation(x,y,z,axis.equals("x")?angle:0,axis.equals("y")?angle:0,axis.equals("z")?angle:0);
                 }
             }
-            bones.get(p.get("parent").getAsString()).addOrReplaceChild(p.get("name").getAsString(),CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
+            String name=p.get("name").getAsString();
+            var owner=bones.get(p.get("parent").getAsString());
+            if(name.startsWith("rotor_blade_")||name.startsWith("rotor_tip_")||name.startsWith("blade_mark_")||name.startsWith("blade_spar_")){
+                owner=feather[Integer.parseInt(name.substring(name.lastIndexOf('_')+1))];
+                pose=PartPose.ZERO; // azimuth now lives on the spoke
+            }
+            if(name.startsWith("gun_barrel_")||name.equals("gun_band")||name.equals("gun_flange")||name.equals("gun_forward_collar"))owner=drum;
+            owner.addOrReplaceChild(name,CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
                     .addBox(b.get(0).getAsFloat(),b.get(1).getAsFloat(),b.get(2).getAsFloat(),b.get(3).getAsFloat(),b.get(4).getAsFloat(),b.get(5).getAsFloat()),pose);
         }
         root=LayerDefinition.create(mesh,data.get("textureWidth").getAsInt(),data.get("textureHeight").getAsInt()).bakeRoot();
         for(String name:data.getAsJsonObject("bones").keySet())this.bones.put(name,root.getChild(name));
-        resetParts=root.getAllParts().toArray(ModelPart[]::new);
+        mainRotor=root.getChild("rotor");tailRotor=root.getChild("tail_rotor");
+        gun=root.getChild("gun");barrels=gun.getChild("drum");
+        leftDoor=root.getChild("door_left");rightDoor=root.getChild("door_right");
+        wheels[0]=root.getChild("gear_nose");wheels[1]=root.getChild("gear_port");wheels[2]=root.getChild("gear_starboard");
+        for(int i=0;i<4;i++){
+            blades[i]=mainRotor.getChild("spoke_"+i).getChild("feather");
+            missiles[i]=root.getChild("hellfire_-1_"+i);
+            missiles[4+i]=root.getChild("hellfire_1_"+i);
+        }
+        var dynamic=new ArrayList<>(this.bones.values());
+        dynamic.add(root);dynamic.add(barrels);Collections.addAll(dynamic,blades);
+        resetParts=dynamic.toArray(ModelPart[]::new);
         renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
                 ?BlackwatchParts.collect(List.of(root),List.of()):null;
     }
     public ModelPart pose(BlackwatchHelicopter entity,float partial){
         for(var part:resetParts)part.resetPose();
-        float angle=entity.rotorAngle(partial);
-        root.getChild("rotor").yRot=angle;root.getChild("tail_rotor").xRot=-angle*2.1F;
-        if(entity.doorsOpen()){root.getChild("door_left").z-=31;root.getChild("door_right").z-=31;}
-        var gun=root.getChild("gun");gun.yRot=(float)Math.toRadians(entity.gunYaw());gun.xRot=(float)Math.toRadians(entity.gunPitch());
-        for(int side:new int[]{-1,1})for(int slot=0;slot<4;slot++){
-            var missile=root.getChild("hellfire_"+side+"_"+slot);
-            missile.visible=!entity.pilot().owned()||com.codex.blacklight.military.aircraft.HelicopterHellfireRack.loaded(side,slot,entity.controlData().getInt("Rockets"));
+        var motion=entity.mechanics();
+        float angle=motion.main(partial),load=motion.load(partial);
+        mainRotor.yRot=angle;
+        tailRotor.xRot=-angle*2.1F;
+        // Feather and cone in each blade's own radial frame. The swashplate
+        // raises the advancing and retreating sides in opposite phases.
+        float bank=(float)Math.toRadians(entity.bank());
+        float cyclic=Math.max(-.026f,Math.min(.026f,bank*.085f));
+        for(int i=0;i<blades.length;i++){
+            double phase=angle+i*Math.PI*.5;
+            float wave=(float)Math.sin(phase);
+            blades[i].zRot=-.032f+load*(.081f+cyclic*wave-motion.nose(partial)*.42f*(float)Math.cos(phase));
+            blades[i].xRot=load*(.124f+.028f*(float)Math.cos(phase));
+        }
+        float door=motion.door(partial);
+        float standOff=Math.min(1,door*5)*1.28f;
+        leftDoor.z-=31*door;rightDoor.z-=31*door;
+        leftDoor.x-=standOff;rightDoor.x+=standOff;
+        for(int i=0;i<wheels.length;i++){
+            wheels[i].y+=motion.gear(partial,i==0);
+            wheels[i].xRot=motion.wheels(partial)*(i==0?.425f/.35f:1);
+        }
+        gun.yRot=(float)Math.toRadians(motion.yaw(partial));
+        gun.xRot=(float)Math.toRadians(motion.pitch(partial));
+        barrels.zRot=motion.barrel(partial);
+        barrels.z-=motion.recoil();
+        boolean owned=entity.pilot().owned();
+        int rockets=entity.controlData().getInt("Rockets");
+        for(int i=0;i<missiles.length;i++){
+            missiles[i].visible=!owned||com.codex.blacklight.military.aircraft.HelicopterHellfireRack.loaded(i<4?-1:1,i%4,rockets);
         }
         var hijack=entity.pilot().hijack();
-        if(hijack.active())root.getChild(hijack.side()<0?"cockpit_left":"cockpit_right").yRot=hijack.side()*(float)Math.toRadians(75)*Math.min(1,(hijack.ticks()+partial)/18F);
+        if(hijack.active()){
+            var canopy=root.getChild(hijack.side()<0?"cockpit_left":"cockpit_right");
+            float hinge=hijack.side()*1.86f*hijack.openness(partial);
+            // Swing around the upper frame. The lower hinge in the mesh would intersect the seated pilot.
+            canopy.zRot=hinge;
+            canopy.x+=20.48F*(float)Math.sin(hinge);
+            canopy.y+=20.48F*(1-(float)Math.cos(hinge));
+        }
         return root;
     }
     public void render(PoseStack stack,VertexConsumer out,int light,int overlay,List<Dent> dents){
@@ -89,20 +159,5 @@ public final class HelicopterModel {
             }
             bone.render(stack,vertices,light,overlay);
         }
-    }
-    public ModelPart wreckPose(float age,long seed){
-        for(var part:resetParts){part.resetPose();part.visible=true;}
-        root.getChild("body").yScale=.78F;
-        VehicleWreckPose.fragment(root.getChild("rotor"),age,new net.minecraft.world.phys.Vec3(1.8,2.5,-.8),-3.65F,.10F);
-        root.getChild("rotor").yRot=(float)(seed%31)+Math.min(age,32)*.13F;
-        VehicleWreckPose.fragment(root.getChild("tail_rotor"),age,new net.minecraft.world.phys.Vec3(-2.1,2,1),-2.35F,.6F);
-        for(int side:new int[]{-1,1}){
-            VehicleWreckPose.fragment(root.getChild(side<0?"door_left":"door_right"),age,new net.minecraft.world.phys.Vec3(side*2.7,3,-.6),-.6F,side*1.25F);
-            root.getChild(side<0?"cockpit_left":"cockpit_right").yRot=side*1.2F;
-            root.getChild(side<0?"pod_left":"pod_right").zRot=side*.4F;
-            VehicleWreckPose.fragment(root.getChild(side<0?"rapid_left":"rapid_right"),age,new net.minecraft.world.phys.Vec3(side*1.8,2.3,.5),1.4F,side*.8F);
-            for(int slot=0;slot<4;slot++)VehicleWreckPose.fragment(root.getChild("hellfire_"+side+"_"+slot),age,new net.minecraft.world.phys.Vec3(side*(1.2+slot*.12),1.8,.8),1.4F,side*.6F);
-        }
-        return root;
     }
 }

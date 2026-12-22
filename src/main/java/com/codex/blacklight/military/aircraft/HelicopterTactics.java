@@ -25,6 +25,7 @@ final class HelicopterTactics {
     private long terrainTick=Long.MIN_VALUE;
     private int age,retry,openRetry;
     private boolean intermediatePassed;
+    private int entryGunShots;
 
     HelicopterTactics(BlackwatchHelicopter craft,HelicopterCircleStrafe circle,HelicopterHellfireAttack hellfire){
         this(craft,circle,hellfire,()->craft.level().random.nextDouble());
@@ -183,6 +184,9 @@ final class HelicopterTactics {
     private boolean simple(ServerLevel level,HelicopterAirspace space,Vec3 target,Vec3 aim,boolean hydra,boolean targetHelicopter,boolean targetTank){
         if(open!=null)return open(space,target,aim);
         if(openRetry>0)openRetry--;
+        // Do not reserve another steep, short pass that cannot bring the gun to bear.
+        // Let the swept reposition flight develop before trying the corridor again.
+        if(openRetry==0&&!targetHelicopter&&!hydra&&!HelicopterOpenStrafe.gunEntry(craft.position(),aim))openRetry=60;
         if(openRetry<=0&&target.y<300&&craft.position().subtract(target).horizontalDistance()<=300&&space.tokenAvailable(craft)){
             // ConditionalExecute71248 checks availability without taking a
             // token. Only TryOpen's successful IfFound branch requests it.
@@ -191,7 +195,8 @@ final class HelicopterTactics {
             if(candidate!=null&&space.requestToken(craft)){
                 var run=new HelicopterOpenStrafe.Run(candidate,craft.position(),forward());
                 if(run.stage()!=HelicopterOpenStrafe.Run.Stage.ABORTED&&space.reserveOpen(craft,run)){
-                    open=run;destination=null;intermediatePassed=false;craft.navigation().reset();
+                    open=run;entryGunShots=craft.combat().gunShots();
+                    destination=null;intermediatePassed=false;craft.navigation().reset();
                     return open(space,target,aim);
                 }
             }
@@ -230,7 +235,9 @@ final class HelicopterTactics {
             // intermediate. MC uses it as a swept waypoint before the fixed end.
             if(!intermediatePassed&&craft.position().distanceToSqr(open.route().aim())<=1)intermediatePassed=true;
             destination=intermediatePassed?open.route().end():open.route().aim();
-            boolean atWaypoint=craft.combatMove(destination,facing,1);arrived=intermediatePassed&&atWaypoint;
+            // Keep the route and swept forward movement even while slowing for the gun.
+            boolean settling=open.settleGun(craft.position(),target,craft.combat().gunShots()!=entryGunShots);
+            boolean atWaypoint=craft.combatMove(destination,facing,settling?.08:1);arrived=intermediatePassed&&atWaypoint;
         }else{destination=craft.position();craft.combatVector(Vec3.ZERO,facing);}
         if(craft.navigation().status()==HelicopterNavigation.Status.FAILED){finish(space);retry=10;return false;}
         open.tick(craft.position(),forward(),target,arrived);

@@ -45,8 +45,91 @@ final class PumpTruckModel {
     static final Vec3 PIVOT=v(-1,.65,-1.47);
     static final Vec3 MIRROR_PIVOT=v(-5.40,1.97,-.46);
 
+    static final Mesh BEACON=new Mesh(), CRANK=new Mesh(), ROD=new Mesh(), RAM=new Mesh();
+    static final double PIN_RADIUS=.106, ROD_LENGTH=.264, FLYWHEEL_X=.546, SHAFT_Y=1.94;
+    static final double NEAR_BANK=-.886, FAR_BANK=-1.842;
+    static final double[] BANKS={NEAR_BANK,FAR_BANK};
+    static final double[] LIGHTS={-2.009,-.943};
+
+    static void machinery() {
+        // Staggered twin high pressure stages and exposed crank ears. Shafts
+        // and rams are instanced with rigid transforms by PumpTruckRenderer.
+        for(double z:BANKS){
+            BODY.box(PAINT,-.243,1.728,z-.199,1.21,1.819,z+.199);
+            BODY.box(STEEL,FLYWHEEL_X-.06,1.802,z-.072,FLYWHEEL_X+.06,SHAFT_Y,z+.072);
+            BODY.pipe(STEEL,v(FLYWHEEL_X,SHAFT_Y,z-.115),v(FLYWHEEL_X,SHAFT_Y,z+.106),.059,8);
+            BODY.pipe(PAINT,v(-.221,SHAFT_Y,z),v(.184,SHAFT_Y,z),.154,10);
+            BODY.pipe(STEEL,v(.168,SHAFT_Y,z),v(.23,SHAFT_Y,z),.125,10);
+            BODY.box(STRIPE,-.194,1.77,z-.176,.082,1.868,z+.176);
+            BODY.rail(STEEL,-.123,1.963,z,-.123,2.241,z,.064);
+            BODY.rail(HOSE,-.123,2.241,z,-.923,2.241,z,.068);
+            BODY.rail(STEEL,-.923,2.241,z,-.923,1.998,z,.082);
+            BODY.rail(AMBER,-.623,2.241,z,-.492,2.241,z,.08);
+        }
+        BODY.rail(STEEL,.546,1.94,FAR_BANK+.108,.546,1.94,NEAR_BANK-.109,.079);
+        // The rod axis points from the eccentric toward the slider (-X).
+        CRANK.pipe(RUBBER,v(0,0,-.094),v(0,0,-.038),.175,12);
+        CRANK.pipe(RIM,v(0,0,-.039),v(0,0,-.024),.154,12);
+        CRANK.pipe(AMBER,v(PIN_RADIUS,0,-.035),v(PIN_RADIUS,0,.061),.039,8);
+        CRANK.pipe(STEEL,v(0,0,-.042),v(0,0,-.008),.047,8);
+        ROD.box(STEEL,-ROD_LENGTH,-.024,-.022,0,.024,.022);
+        for(double x:new double[]{-ROD_LENGTH,0})
+            ROD.pipe(PAINT,v(x,0,-.026),v(x,0,.026),.048,8);
+        RAM.pipe(STEEL,v(-.227,0,0),v(0,0,0),.049,8);
+        RAM.pipe(AMBER,v(-.077,0,0),v(-.042,0,0),.061,8);
+
+        // The beacon hood turns with the reflector. Only its lens is luminous.
+        BEACON.box(AMBER,-.096,.007,-.072,.096,.121,.068);
+        BEACON.box(WHITE,-.06,.032,.06,.06,.104,.083);
+        BEACON.box(PAINT,-.093,.016,-.084,.093,.128,-.039);
+        for(double z:LIGHTS){
+            BODY.pipe(STEEL,v(-4.42,2.38,z),v(-4.42,2.443,z),.163,10);
+            BODY.pipe(PAINT,v(-4.42,2.56,z),v(-4.42,2.604,z),.137,10);
+            BODY.rail(STEEL,-4.42,2.415,z,-4.42,2.58,z,.036);
+        }
+        // Front towing shackles, radiator, upper visor, separated cab steps.
+        BODY.box(PAINT,-6.108,2.218,-2.474,-5.793,2.341,-.439);
+        for(int j=0;j<6;j++) {
+            double z=-2.032+j*.212;
+            BODY.box(STEEL,-6.252,1.091,z,-6.19,1.453,z+.043);
+        }
+        for(double z:new double[]{-2.314,-1.497,-.569})
+            BODY.rail(PAINT,-6.159,1.553,z,-5.792,2.279,z,.047);
+        for(int s:new int[]{-1,1}){
+            double z=s>0?-.45:-2.452;
+            BODY.box(STEEL,-5.733,1.071,z-.051,-4.068,1.137,z+.051);
+            BODY.box(PAINT,-5.671,2.169,z-.068,-4.052,2.245,z+.068);
+            BODY.box(GRILLE,-4.539,.849,z-.125,-3.934,.934,z+.125);
+            BODY.box(STEEL,-6.508,.484,z-.087,-6.278,.719,z+.087);
+            BODY.box(AMBER,-6.253,1.079,z-.042,-6.122,1.181,z+.042);
+            BODY.box(PAINT,-3.737,1.047,z-.105,-2.528,1.269,z+.105);
+            BODY.box(RED,1.326,1.024,z-.105,1.439,1.205,z+.105);
+            BODY.rail(STEEL,-3.663,1.858,z,-.41,1.858,z,.043);
+            for(double x:new double[]{-3.639,-2.009,-.444})
+                BODY.rail(PAINT,x,1.051,z,x,1.886,z,.053);
+            BODY.box(STRIPE,-1.759,1.102,z-.086,-.692,1.254,z+.086);
+            BODY.box(STEEL,.949,1.435,z-.075,1.167,1.969,z+.075);
+            BODY.rail(PAINT,1.069,1.465,z,1.069,1.07,z,.071);
+        }
+        BODY.box(GRILLE,-3.782,1.122,-2.391,-3.51,2.435,-.54);
+        BODY.box(PAINT,-3.863,2.383,-2.426,-3.462,2.514,-.49);
+        BODY.rail(RUBBER,-3.82,2.563,-2.195,-3.734,2.692,-2.193,.113);
+        BODY.box(TANK,.864,1.533,-1.214,1.149,1.94,-.658);
+    }
+
+    // The field station plays its paired piston stroke on tick 4 of a
+    // 47-tick cycle. One full turn between sounds keeps long runs in sync.
+    static double phase(double age) { return ((age-4)%47)*Math.PI*2/47; }
+    static double rodAngle(double angle) {
+        return Math.asin(PIN_RADIUS*Math.sin(angle)/ROD_LENGTH);
+    }
+    static double sliderX(double angle) {
+        return FLYWHEEL_X+PIN_RADIUS*Math.cos(angle)-ROD_LENGTH*Math.cos(rodAngle(angle));
+    }
+
     static {
         truck();
+        machinery();
         NEEDLE.box(RED,-.014,-.018,-.013,.014,.136,.013);
         HANDLE.rail(STEEL,0,0,0,0,.22,.026,.023);
         HANDLE.rail(AMBER,-.08,.22,.026,.08,.22,.026,.035);
@@ -76,7 +159,7 @@ final class PumpTruckModel {
         BODY.box(STEEL,-6.42,.54,-2.62,-6.19,.83,-.24);
         BODY.box(STRIPE,.99,.65,-2.55,1.45,.95,-.33);
         BODY.box(PAINT,-6.18,1.02,-2.44,-3.85,1.64,-.47);
-        BODY.box(PAINT,-5.93,1.62,-2.42,-3.89,2.29,-.49);
+        BODY.box(PAINT,-5.758,1.62,-2.42,-3.89,2.29,-.49);
         for(double z:new double[]{-2.35,-1.41}) {
             var bottom=v(-6.14,1.55,z);var upper=v(-5.78,2.26,z);
             BODY.face(GLASS,bottom,bottom.add(0,0,.81),upper.add(0,0,.81),upper);
@@ -97,8 +180,6 @@ final class PumpTruckModel {
             BODY.box(PAINT,-5.73,.97,side-.16,-4.43,1.08,side+.16);
             BODY.box(PAINT,-2.37,.98,side-.18,.79,1.10,side+.18);
         }
-        BODY.box(AMBER,-4.56,2.40,-2.14,-4.28,2.52,-1.88);
-        BODY.box(AMBER,-4.56,2.40,-1.07,-4.28,2.52,-.81);
         // Two pressure vessels, each with dome collars, saddles, banding and a bolted inspection cap.
         for(double z:new double[]{-1.94,-1.0}) {
             BODY.pipe(TANK,v(-3.72,1.59,z),v(-.30,1.59,z),.49,16);
@@ -111,7 +192,7 @@ final class PumpTruckModel {
             BODY.pipe(PAINT,v(-2.56,2.05,z),v(-2.56,2.14,z),.22,12);
             BODY.pipe(AMBER,v(-2.56,2.14,z),v(-2.56,2.165,z),.13,12);
         }
-        BODY.box(PLATE,-3.09,1.41,-.499,-2.10,1.72,-.477);
+        BODY.box(PLATE,-3.09,1.395,-.526,-2.10,1.761,-.455);
         BODY.rail(STEEL,-3.71,2.10,-2.28,-.39,2.10,-2.28,.039);
         // Rear pump manifold, shutoff handwheel, ribbed hose reel, stabilizer jacks.
         BODY.box(GRILLE,-.18,1.02,-2.29,1.24,1.79,-1.24);

@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="blacklight_wardrobe_fix"
+version="1.0.0"
+displayName="Blacklight 1.40 · Wardrobe Fix"
+displayTest="IGNORE_ALL_VERSION"
+description="Client rendering fallback for unregistered skin models in Blacklight 1.40 on Minecraft 1.20.1 Forge."
+
+[[dependencies.blacklight_wardrobe_fix]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.blacklight_wardrobe_fix]]
+modId="blacklight"
+mandatory=true
+versionRange="[1.40]"
+ordering="AFTER"
+side="CLIENT"

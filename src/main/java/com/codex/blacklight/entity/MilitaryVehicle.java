@@ -53,6 +53,12 @@ public final class MilitaryVehicle extends Entity {
     private UUID playerOwner;
     private long primaryShot=-1,secondaryShot=-1;
     private long driveAt=Long.MIN_VALUE;
+    private double lastTravel;
+    /** Signed distance actually swept by the server, including AI driving and reversing. */
+    public double recentTravel(){
+        long now=level().getGameTime();
+        return driveAt!=Long.MIN_VALUE&&driveAt<=now&&now-driveAt<=1?lastTravel:0;
+    }
     private float driveLoad;
     private double driveSpeed;
     private float driveTurnRate;
@@ -61,7 +67,7 @@ public final class MilitaryVehicle extends Entity {
             !destroyed&&!isRemoved()&&mechanicalHealth>0&&!controlLocked()&&crewOperational(occupant(VehicleDefinition.Job.DRIVER));}
     public float driveLoad(){return level().isClientSide?entityData.get(STATE).getFloat("DriveLoad"):
             driveAt!=Long.MIN_VALUE&&level().getGameTime()-driveAt<=1?driveLoad:0;}
-    public void recordDrive(double distance,float yaw){if(level().isClientSide)return;driveAt=level().getGameTime();driveLoad=VehicleAudioState.load(distance,yaw,definition.maxSpeed());}
+    public void recordDrive(double distance,float yaw){if(level().isClientSide)return;driveAt=level().getGameTime();lastTravel=distance;driveLoad=VehicleAudioState.load(distance,yaw,definition.maxSpeed());}
     private String lastPrimaryWeapon="";
     private long impactAt=-100;
     private float impactStrength;
@@ -84,6 +90,7 @@ public final class MilitaryVehicle extends Entity {
         this.faction = Objects.requireNonNull(faction);
         inventory = new VehicleInventory(definition);
         seats = new VehicleSeats(definition);
+        if(level.isClientSide)accessMotion.snapshot(new CompoundTag(),0);
         mechanicalHealth = (float) definition.maxHealth();
         selectedPrimary = defaultPrimary();
         setNoGravity(true);
@@ -92,6 +99,9 @@ public final class MilitaryVehicle extends Entity {
         setId(ENTITY_COUNTER.getAndAdd(collisionParts.length+1)+1);updateHullPart();
         syncVehicleState();
     }
+    private final com.codex.blacklight.military.vehicle.VehicleAccessMotion accessMotion =
+            new com.codex.blacklight.military.vehicle.VehicleAccessMotion();
+    public com.codex.blacklight.military.vehicle.VehicleAccessMotion accessMotion() { return accessMotion; }
     public String chassisId() { return definition.id(); }
     public MilitaryFaction faction() { return faction; }
     public VehicleDefinition definition() { return definition; }
@@ -101,6 +111,16 @@ public final class MilitaryVehicle extends Entity {
             catch (IllegalArgumentException failure) { return new VehicleInventory(definition); }
         }
         return inventory;
+    }
+    /** Reticle polling reads the synchronized tags without rebuilding an
+     * editable inventory and checking every cooldown group for every frame. */
+    public int ammunition(String id) {
+        return level().isClientSide ? entityData.get(STATE).getCompound("Inventory").getCompound("Ammunition").getInt(id)
+                : inventory.ammunition(id);
+    }
+    public long cooldownUntil(String weapon) {
+        return level().isClientSide ? entityData.get(STATE).getCompound("Inventory").getCompound("CooldownUntil").getLong(weapon)
+                : inventory.cooldownUntil(weapon);
     }
     public float health() { return level().isClientSide ? entityData.get(STATE).getFloat("Health") : mechanicalHealth; }
     public float maxHealth() { return (float) definition.maxHealth(); }
@@ -129,7 +149,8 @@ public final class MilitaryVehicle extends Entity {
     }
     public VehicleFeedbackMotion.Pose feedback(float partial){
         double now=level().getGameTime()+partial;
-        return VehicleFeedbackMotion.sample(lastPrimaryWeapon(),primaryShot()<0?-1:now-primaryShot(),secondaryShot()<0?-1:now-secondaryShot(),turretYaw(),now-impactAt(),impactStrength(),impactPush(),impactLever());
+        var pose=VehicleFeedbackMotion.sample(lastPrimaryWeapon(),primaryShot()<0?-1:now-primaryShot(),secondaryShot()<0?-1:now-secondaryShot(),turretYaw(),now-impactAt(),impactStrength(),impactPush(),impactLever());
+        return boarding==null?pose:VehicleFeedbackMotion.boarding(pose,boarding,boarding.time(level().getGameTime(),partial));
     }
     public boolean restoreResourcesIfUnchanged(VehicleInventory.Snapshot before,VehicleInventory.Snapshot expected){
         if(level().isClientSide||!inventory.snapshot().equals(expected))return false;
@@ -140,6 +161,17 @@ public final class MilitaryVehicle extends Entity {
         if(level().isClientSide||destroyed||isRemoved()||mechanicalHealth<=0||!Float.isFinite(amount)||amount<=0)return 0;
         float before=mechanicalHealth;mechanicalHealth=Math.min(maxHealth(),mechanicalHealth+amount);
         if(mechanicalHealth!=before){dents=VehicleDeformation.repair(dents,(mechanicalHealth-before)/(maxHealth()-before));syncVehicleState();}return mechanicalHealth-before;
+    }
+    // The exterior grip is never a crew seat. Only an accepted handoff enters the lease system.
+    private VehicleBoarding boarding;
+    public VehicleBoarding boarding(){return boarding;}
+    public boolean onGrip(UUID id){return boarding!=null&&boarding.actor(id);}
+    public void boarding(VehicleBoarding next){
+        if(level().isClientSide||boarding==next)return;
+        boarding=next;
+        lastSyncSignature=null;
+        reconcileCrew();
+        syncVehicleState();
     }
     public boolean controlLocked(){return VehicleHijackSystem.claimed(this);}
     public boolean aimAiWeapon(MilitarySoldier actor,LivingEntity target){
@@ -214,7 +246,7 @@ public final class MilitaryVehicle extends Entity {
     }
     private Set<UUID> actualPassengers() {
         Set<UUID> result = new HashSet<>();
-        for (Entity passenger : getPassengers()) if (passenger.getVehicle() == this && !passenger.isRemoved()) result.add(passenger.getUUID());
+        for (Entity passenger : getPassengers()) if (passenger.getVehicle() == this && !passenger.isRemoved() && !onGrip(passenger.getUUID())) result.add(passenger.getUUID());
         return result;
     }
     private VehicleControlAuthority authority() {
@@ -230,7 +262,7 @@ public final class MilitaryVehicle extends Entity {
         reconciling = true;
         try {
             var actual = actualPassengers(); seats.reconcile(actual);
-            for (Entity passenger : List.copyOf(getPassengers())) if (seats.seatOf(passenger.getUUID()) == null) {
+            for (Entity passenger : List.copyOf(getPassengers())) if (!onGrip(passenger.getUUID()) && seats.seatOf(passenger.getUUID()) == null) {
                 String hinted = restoredSeatHints.remove(passenger.getUUID());
                 boolean assigned = hinted != null && seats.board(passenger.getUUID(), hinted, actual);
                 if (!assigned) for (var seat : definition.seats()) if (seats.board(passenger.getUUID(), seat.id(), actual)) { assigned = true; break; }
@@ -240,7 +272,7 @@ public final class MilitaryVehicle extends Entity {
                 authority().revokeAll(); leases.clear(); pendingSeatSwitch.clear(); previousActions.keySet().retainAll(actual); leaseRevision = seats.revision();
             }
             Set<UUID> operational = new HashSet<>();
-            for (Entity passenger : getPassengers()) if (passenger instanceof ServerPlayer player && crewOperational(player)) {
+            for (Entity passenger : getPassengers()) if (passenger instanceof ServerPlayer player && !onGrip(player.getUUID()) && crewOperational(player)) {
                 operational.add(player.getUUID());
                 if (!leases.containsKey(player.getUUID())) { UUID token = authority().grant(session(player)); if (token != null) leases.put(player.getUUID(), token); }
             }
@@ -310,7 +342,8 @@ public final class MilitaryVehicle extends Entity {
                     && passenger instanceof ServerPlayer player) requestNextSeat(player);
         }
     }
-    @Override protected boolean canAddPassenger(Entity passenger) { return !destroyed && !controlLocked() && getPassengers().size() < definition.seats().size() && passenger instanceof LivingEntity; }
+    @Override protected boolean canAddPassenger(Entity passenger) { return !destroyed && passenger instanceof LivingEntity &&
+                (onGrip(passenger.getUUID()) || !controlLocked() && getPassengers().size() < definition.seats().size()); }
     @Override protected void addPassenger(Entity passenger) {
         super.addPassenger(passenger);
         if (!level().isClientSide) { reconcileCrew(); if (passenger instanceof MilitarySoldier soldier) soldier.suspendTactics(); syncVehicleState(); }
@@ -320,6 +353,19 @@ public final class MilitaryVehicle extends Entity {
         if (!level().isClientSide) { seats.remove(passenger.getUUID()); leases.remove(passenger.getUUID()); previousActions.remove(passenger.getUUID()); pendingSeatSwitch.remove(passenger.getUUID()); lastSeatSwitch.remove(passenger.getUUID()); authority().revoke(passenger.getUUID()); reconcileCrew(); syncVehicleState(); }
     }
     @Override protected void positionRider(Entity passenger, Entity.MoveFunction callback) {
+        if (boarding != null && (boarding.actor(passenger.getUUID()) || boarding.driver(passenger.getUUID()))) {
+            boolean actor=boarding.actor(passenger.getUUID());
+            float tick=boarding.time(level().getGameTime(),0);
+            Vec3 local=actor?BoardingPath.actor(boarding,tick):BoardingPath.driver(boarding,boarding.seat(),tick);
+            var world=BoardingContact.world(this,local);
+            callback.accept(passenger,world.x,world.y,world.z);
+            if(passenger instanceof LivingEntity living){
+                float heading=net.minecraft.util.Mth.wrapDegrees(-getYRot()+BoardingPath.yaw(boarding,tick,actor));
+                living.setYBodyRot(heading);
+                if(!actor){living.setYRot(heading);living.setYHeadRot(heading);}
+            }
+            return;
+        }
         String id = seatOf(passenger.getUUID());
         var seat = definition.seats().stream().filter(s -> s.id().equals(id)).findFirst().orElse(null);
         if (seat == null) { super.positionRider(passenger, callback); return; }
@@ -341,18 +387,52 @@ public final class MilitaryVehicle extends Entity {
         if (hand==InteractionHand.MAIN_HAND && player instanceof ServerPlayer operator && com.codex.blacklight.world.FutianDispatch.intercept(this,operator)) return InteractionResult.CONSUME;
         var supply=com.codex.blacklight.military.vehicle.VehicleRegistry.supply(player,this,hand);
         if(supply!=InteractionResult.PASS)return supply;
-        if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
+        if(player instanceof ServerPlayer server && player.getMainHandItem().isEmpty()
+                && player.getVehicle()!=this && (player.isShiftKeyDown() || getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance)))
+            return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
         if (player.getVehicle() == this) return player instanceof ServerPlayer server && requestNextSeat(server) ? InteractionResult.CONSUME : InteractionResult.PASS;
         if (getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance)) return InteractionResult.FAIL;
         if (playerOwner != null && !playerOwner.equals(player.getUUID())
                 && getPassengers().stream().noneMatch(e -> playerOwner.equals(e.getUUID()))) return InteractionResult.FAIL;
         return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
+    // Vanilla Entity snaps incoming positions before its tick. Staging the
+    // target until the tick preserves both endpoints for render interpolation,
+    // including the wheel and passenger samples. Never extrapolate a target.
+    private Vec3 clientDestination;
+    private float clientHeading,clientTilt;
+    private int clientSteps;
+
+    @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps,boolean teleport){
+        if(!level().isClientSide||tickCount<1||steps<=0||distanceToSqr(x,y,z)>6.25){
+            clientSteps=0;
+            clientDestination=null;
+            super.lerpTo(x,y,z,yaw,pitch,steps,teleport);
+            return;
+        }
+        clientDestination=new Vec3(x,y,z);
+        clientHeading=yaw;
+        clientTilt=pitch;
+        // Preserve immediate response for drivers and for vertical steps.
+        boolean direct=Math.abs(y-getY())>.04;
+        if(!direct)for(var p:getPassengers())if(p instanceof Player){direct=true;break;}
+        clientSteps=direct?1:Math.min(2,steps);
+    }
+
+    private void advanceClientPose(){
+        if(clientSteps<=0)return;
+        double fraction=1d/clientSteps;
+        var pos=position().lerp(clientDestination,fraction);
+        setPos(pos.x,pos.y,pos.z);
+        setYRot(getYRot()+(float)(net.minecraft.util.Mth.wrapDegrees(clientHeading-getYRot())*fraction));
+        setXRot(getXRot()+(float)((clientTilt-getXRot())*fraction));
+        if(--clientSteps==0)clientDestination=null;
+    }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */
     public VehicleKinematics.MoveResult moveVehicle(double distance, float yawDelta) { if(controlLocked())return new VehicleKinematics.MoveResult(0,0,VehicleKinematics.StopReason.BLOCKED); return VehicleKinematics.advance(this, distance, yawDelta); }
     @Override public void tick() {
         super.tick();
-        if (level().isClientSide) { setBoundingBox(makeBoundingBox()); updateHullPart(); return; }
+        if (level().isClientSide) { advanceClientPose(); setBoundingBox(makeBoundingBox()); updateHullPart(); return; }
         // A committed destruction restored from a save is terminal, not a new
         // damage event. Retire it without sending a second wreck or blast sound.
         if (destroyed) {
@@ -411,25 +491,42 @@ public final class MilitaryVehicle extends Entity {
         Entity operator = weaponOperator();
         if (operator instanceof ServerPlayer player && crewOperational(player) && !definition.weapons().isEmpty()) {
             var input = controlState(player);
-            // Body steering cannot aim the gun instantaneously. Every turret/pitch transition is swept.
-            if (!input.brake()) {
-                float desired = net.minecraft.util.Mth.wrapDegrees((float)input.aimYaw() - getYRot());
-                float nextYaw = turretYaw + net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desired-turretYaw), -3, 3);
-                float nextPitch = gunPitch + net.minecraft.util.Mth.clamp((float)input.aimPitch()-gunPitch, -2, 2);
-                nextPitch = net.minecraft.util.Mth.clamp(nextPitch, -25, 15);
-                var origin = new VehicleDefinition.Vec3(getX(),getY(),getZ());
-                boolean clear = VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch) == VehicleKinematics.StopReason.NONE;
-                if (clear) { turretYaw = net.minecraft.util.Mth.wrapDegrees(nextYaw); gunPitch = nextPitch; setBoundingBox(makeBoundingBox()); updateHullPart(); }
+            // A held parking brake still permits aiming. A timed-out lease has
+            // brake=true but no live action bits and must never slew the turret.
+            if (!input.brake() || (input.actions() & VehicleControlAuthority.BRAKE)!=0) {
+                var motion=VehicleAim.traverse(chassisId().equals("tank"),turretYaw,gunPitch,
+                        input.aimYaw()-getYRot(),input.aimPitch());
+                if(motion.yaw()!=turretYaw || motion.pitch()!=gunPitch){
+                    if(!traverseClear(motion.yaw(),motion.pitch()) && motion.yaw()!=turretYaw && motion.pitch()!=gunPitch){
+                        // Let the other axis move out of an obstruction. Every candidate is swept.
+                        if(!traverseClear(turretYaw,motion.pitch()))traverseClear(motion.yaw(),gunPitch);
+                    }
+                }
             }
             if(input.primaryFire()&&!selectedPrimary.isEmpty())VehicleAttackService.fire(this,player,selectedPrimary);
             if(input.secondaryFire()&&!secondaryWeapon().isEmpty())VehicleAttackService.fire(this,player,secondaryWeapon());
         }
         syncVehicleState();
     }
+    private boolean traverseClear(float yaw,float pitch) {
+        if(VehicleKinematics.clearArticulation(this,turretYaw,yaw,gunPitch,pitch)!=VehicleKinematics.StopReason.NONE)return false;
+        turretYaw=net.minecraft.util.Mth.wrapDegrees(yaw);gunPitch=pitch;
+        setBoundingBox(makeBoundingBox());updateHullPart();
+        return true;
+    }
     public net.minecraft.world.phys.shapes.VoxelShape contactCollisionShape(AABB query){return collisionShapes.query(this,query);}
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key){
         super.onSyncedDataUpdated(key);
-        if(STATE.equals(key)&&definition!=null){setBoundingBox(makeBoundingBox());updateHullPart();}
+        if(STATE.equals(key)&&definition!=null){
+            if(level().isClientSide){
+                var state=entityData.get(STATE);
+                boolean wasBoarding=boarding!=null;
+                boarding=state.contains("Boarding")?VehicleBoarding.read(state.getCompound("Boarding")):null;
+                accessMotion.snapshot(state.getCompound("Seats"),wasBoarding||boarding!=null?0:tickCount);
+            }
+            setBoundingBox(makeBoundingBox());
+            updateHullPart();
+        }
     }
     @Override protected AABB makeBoundingBox() {
         if (definition == null) return super.makeBoundingBox();
@@ -552,8 +649,8 @@ public final class MilitaryVehicle extends Entity {
         if (lastSyncSignature != null
                 && lastSyncSignature.primaryShot == primaryShot && lastSyncSignature.secondaryShot == secondaryShot
                 && Float.compare(lastSyncSignature.health, mechanicalHealth) == 0 && lastSyncSignature.hurtAt == lastHurt
-                && Math.abs(net.minecraft.util.Mth.wrapDegrees(turretYaw - lastSyncSignature.turretYaw)) < 0.5F
-                && Math.abs(gunPitch - lastSyncSignature.gunPitch) < 0.5F
+                && Math.abs(net.minecraft.util.Mth.wrapDegrees(turretYaw - lastSyncSignature.turretYaw)) < (leases.isEmpty()?.5F:.018F)
+                && Math.abs(gunPitch - lastSyncSignature.gunPitch) < (leases.isEmpty()?.5F:.018F)
                 && Objects.equals(lastSyncSignature.shotWeapon, lastPrimaryWeapon)
                 && lastSyncSignature.impactAt == impactAt && Float.compare(lastSyncSignature.impactStrength, impactStrength) == 0
                 && lastSyncSignature.impactPush.equals(impactPush) && lastSyncSignature.impactLever.equals(impactLever)
@@ -577,6 +674,7 @@ public final class MilitaryVehicle extends Entity {
         tag.putFloat("ImpactLeverX",(float)impactLever.x);tag.putFloat("ImpactLeverZ",(float)impactLever.z);
         tag.putDouble("ContactX",impactPoint.x);tag.putDouble("ContactY",impactPoint.y);tag.putDouble("ContactZ",impactPoint.z);
         tag.put("Dents",VehicleDeformation.write(dents));
+        if(boarding!=null)tag.put("Boarding",boarding.write());
         tag.putBoolean("EngineRunning",running);tag.putFloat("DriveLoad",curLoad);
         tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory(snap));
         var occupants=new CompoundTag();seats.occupants().forEach(occupants::putUUID);tag.put("Seats",occupants);

@@ -1,0 +1,28 @@
+{
+  "name": "Next of Kin",
+  "category": "blacklight:ecology",
+  "sortnum": 111,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype · Gentek morgue"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A scientist recognizes the body. Alex Mercer, one of the Blacklight people. He reads the next of kin, Dana Mercer, and wonders if she was his wife."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "His colleague has no idea. He wants the eight-inch blade. He plans to start with the torso.$(br2)The dead man opens his eyes."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Outside, he consumes a Blackwatch officer. In the officer’s memory is an address. 2215 Christopher Street, apartment 15A.$(br2)Now he knows the answer to the question in the morgue."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Dana is his sister. He has to get to her before Blackwatch kills her."
+    }
+  ]
+}
