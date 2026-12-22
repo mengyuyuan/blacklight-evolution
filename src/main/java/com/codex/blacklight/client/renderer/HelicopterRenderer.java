@@ -16,8 +16,11 @@ public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopte
     @Override public ResourceLocation getTextureLocation(BlackwatchHelicopter entity){return TEXTURE;}
     @Override public void render(BlackwatchHelicopter entity,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
         pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(yaw));pose.mulPose(Axis.ZP.rotationDegrees(entity.bank()));
+        pose.translate(0,entity.mechanics().heave(partial),0);
+        pose.mulPose(Axis.XP.rotation(entity.mechanics().nose(partial)));
         model.pose(entity,partial);
         model.render(pose,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,entity.dents());
+        BoardingAbsorption.render(pose,buffers,light,entity.pilot().hijack().boarding(),entity.level().getGameTime(),partial);
         pose.popPose();ropes(entity,partial,pose,buffers);super.render(entity,yaw,partial,pose,buffers,light);
     }
     @Override public boolean shouldRender(BlackwatchHelicopter entity,net.minecraft.client.renderer.culling.Frustum frustum,double x,double y,double z){

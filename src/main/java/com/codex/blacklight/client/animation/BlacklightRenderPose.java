@@ -46,6 +46,8 @@ public final class BlacklightRenderPose {
         }
         if(entity instanceof net.minecraft.world.entity.player.Player&&entity.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)return com.codex.blacklight.client.vehicle.HelicopterPose.skeleton(craft,entity,partial);
         if(entity instanceof net.minecraft.world.entity.player.Player&&entity.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle){
+            if(vehicle.onGrip(entity.getUUID()))return com.codex.blacklight.client.vehicle.BoardingPose.skeleton(
+                    vehicle.boarding(),vehicle.boarding().time(vehicle.level().getGameTime(),partial));
             String seat=vehicle.seatOf(entity.getUUID());
             boolean driver=vehicle.definition().seats().stream().anyMatch(s->s.id().equals(seat)&&s.job()==com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER);
             return com.codex.blacklight.client.vehicle.VehicleSeatPose.skeleton(driver,net.minecraft.util.Mth.wrapDegrees(entity.getViewYRot(partial)+vehicle.getYRot()),entity.getViewXRot(partial),com.codex.blacklight.client.vehicle.VehicleSeatPose.drop(vehicle.definition()));
@@ -176,6 +178,8 @@ public final class BlacklightRenderPose {
             if (cell!=null) return (float)Math.toDegrees(Math.atan2(-cell.inward().x,cell.inward().z));
         }
         if(mouthStruggle(entity,partial))return ModAttachments.getData(entity,ModAttachments.PLAYER_ACTION).yaw();
+        var boarding=com.codex.blacklight.client.vehicle.BoardingPose.action(entity);
+        if(boarding!=null)return com.codex.blacklight.client.vehicle.BoardingPose.heading(entity,boarding,partial);
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)return -net.minecraft.util.Mth.rotLerp(partial,craft.yRotO,craft.getYRot());
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle)return -net.minecraft.util.Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot());
         if(entity instanceof net.minecraft.world.entity.player.Player p){var h=com.codex.blacklight.city.HydraTransport.carrier(p);if(h!=null)return h.getYRot();}

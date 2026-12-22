@@ -29,19 +29,23 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
     }
     @Override public void render(MilitaryVehicle entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light) {
         Vec3 at=entity.getPosition(partial);
-        double[] slope=sampleTerrainSlope(entity,at,yaw);
-        var drive=VehicleDrivingAnimation.update(entity,at,yaw,partial,slope[0],slope[1]);
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        double distance=at.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition());
+        var contact=distance<=64*64?com.codex.blacklight.client.vehicle.VehicleRoad.sample(entity,model.runningGear(),partial,at.y):null;
+        double[] slope=contact==null?sampleTerrainSlope(entity,at,yaw):null;
+        var drive=VehicleDrivingAnimation.update(entity,at,yaw,partial,slope==null?0:slope[0],slope==null?0:slope[1],contact);
         if("truck".equals(entity.chassisId())){
             var roof=BlockPos.containing(at.x,at.y+entity.getBbHeight(),at.z);
             light=VehicleExteriorLight.combine(light,net.minecraft.client.renderer.LevelRenderer.getLightColor(entity.level(),roof));
         }
-        model.pose(drive.turretYawDeg(),drive.gunPitchDeg(),drive.leftTravel(),drive.rightTravel(),drive.steerRad(),drive.roadJitterPhase(),drive.roadJitterAmp());
-        model.feedback(VehicleDrivingAnimation.combine(entity.feedback(partial),drive));
+        model.pose(drive.turretYawDeg(),drive.gunPitchDeg(),drive.leftTravel(),drive.rightTravel(),drive.steerRad(),drive.roadJitterPhase(),drive.roadJitterAmp(),contact);
+        var body=VehicleDrivingAnimation.combine(entity.feedback(partial),drive);
+        model.feedback(body);
         model.deformation(entity.dents());
         Vec3 renderAt=at.add(0,drive.visualYOffset(),0);
         for(String id:entity.definition().weapons().keySet()){
             var weapon=com.codex.blacklight.military.vehicle.VehicleWeaponDefinition.require(id);
-            GunplayVisuals.vehicleMuzzle(entity,weapon.weapon(),model.anchorWorld(weapon.muzzle(),renderAt,yaw));
+            GunplayVisuals.vehicleMuzzle(entity,weapon.weapon(),model.anchorWorld(weapon.muzzle(),renderAt,yaw,drive.terrainPitchDeg(),drive.terrainRollDeg()));
         }
         stack.pushPose();
         try {
@@ -49,12 +53,20 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             stack.mulPose(Axis.YP.rotationDegrees(yaw));
             stack.mulPose(Axis.XP.rotationDegrees((float)drive.terrainPitchDeg()));
             stack.mulPose(Axis.ZP.rotationDegrees((float)drive.terrainRollDeg()));
-            var mc=net.minecraft.client.Minecraft.getInstance();
-            boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
-            if(!local)CityImpactVisuals.rock(stack,at,yaw,partial);
+            boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&!entity.onGrip(mc.player.getUUID())&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
+            if(!local){
+                CityImpactVisuals.rock(stack,at,yaw,partial);
+                var boarding=entity.boarding();
+                if(boarding!=null)model.boarding(boarding,boarding.time(entity.level().getGameTime(),partial));
+                else model.access(entity.accessMotion(),entity.tickCount,partial);
+            }
+            model.distanceDetail(distance);
             String seat=local?entity.seatOf(mc.player.getUUID()):null;
             var view=seat==null?null:com.codex.blacklight.client.vehicle.VehicleCamera.view(entity.definition(),seat,Vec3.ZERO,0,(float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),
                     mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true,false);
+            if(view!=null&&com.codex.blacklight.client.vehicle.VehicleCamera.armed(entity,mc.player))
+                view=com.codex.blacklight.client.vehicle.VehicleCamera.sight(entity.definition(),seat,Vec3.ZERO,0,(float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),
+                        mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true);
             interior.render(stack,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,local,view);
         } finally {stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);

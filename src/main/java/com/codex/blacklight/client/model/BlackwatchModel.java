@@ -583,6 +583,16 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             rightLeg.xRot=-.35F;leftLeg.xRot=-.6F;rightShin.xRot=.6F;leftShin.xRot=.9F;
             return true;
         }
+        var boarding=com.codex.blacklight.client.vehicle.BoardingPose.action(entity);
+        if(boarding!=null&&boarding.driver(entity.getUUID())){
+            state.reset();applyVehicleSeatPose(true);
+            var paired=com.codex.blacklight.client.vehicle.BoardingPose.sample(boarding,
+                    boarding.time(entity.level().getGameTime(),age-entity.tickCount),false);
+            com.codex.blacklight.client.vehicle.BoardingPose.apply(this,paired);
+            rightForearm.xRot=paired.elbow();leftForearm.xRot=paired.elbow()*.7F;
+            rightShin.xRot=paired.rightKnee();leftShin.xRot=paired.leftKnee();
+            return true;
+        }
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter aircraft){
             state.reset();applyVehicleSeatPose(aircraft.pilot().slot(entity.getUUID())<2);
             com.codex.blacklight.client.vehicle.HelicopterPose.apply(this,aircraft,entity,age-entity.tickCount);return true;

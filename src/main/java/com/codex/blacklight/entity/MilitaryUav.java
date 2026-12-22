@@ -23,6 +23,9 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     private final com.codex.blacklight.military.UavRecon recon=new com.codex.blacklight.military.UavRecon();
     private final AnimatableInstanceCache cache=GeckoLibUtil.createInstanceCache(this);
     private Vec3 home,reconPoint;private UUID owner,scanTarget,reconAnchor;private boolean atReconPoint;private int battery=6000,nextReconPoint;
+    private final com.codex.blacklight.military.UavFlightMotion flightMotion=new com.codex.blacklight.military.UavFlightMotion();
+    public com.codex.blacklight.military.UavFlightMotion flightMotion(){return flightMotion;}
+
     public MilitaryUav(EntityType<? extends MilitaryUav> type,Level level){super(type,level);setNoGravity(true);xpReward=8;}
     public static AttributeSupplier.Builder attributes(){return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,35).add(Attributes.MOVEMENT_SPEED,.3).add(Attributes.FOLLOW_RANGE,24).add(Attributes.KNOCKBACK_RESISTANCE,.2);}
     @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(SCAN,0);entityData.define(TARGET,-1);entityData.define(SIGNAL,0);}
@@ -64,7 +67,14 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     private boolean candidate(LivingEntity target){return target!=null&&target!=this&&target.isAlive()&&!target.isRemoved()&&target.level()==level()&&BlacklightInfectionSystem.isInfected(target)&&(!(target instanceof Player p)||!p.isCreative()&&!p.isSpectator());}
     @Override public boolean isAlliedTo(Entity target){return target instanceof MilitarySoldier||target instanceof MilitaryUav||target instanceof EncounterMob m&&m.kind().military||super.isAlliedTo(target);}
     @Override public void tick(){
-        super.tick();if(level().isClientSide||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;var level=(ServerLevel)level();
+        super.tick();
+        if(level().isClientSide){
+            var target=scanTargetId()<0?null:level().getEntity(scanTargetId());
+            Vec3 aim=target==null?null:target.getEyePosition().subtract(getX(),getY()+24.4/16,getZ());
+            flightMotion.tick(tickCount,isAlive(),yBodyRot,position(),aim);
+            return;
+        }
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;var level=(ServerLevel)level();
         if(!isAlive()||isNoAi()||level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||com.codex.blacklight.combat.ImpactControl.stunned(this)){recon.tick(null,false,false);resetScan();setDeltaMovement(Vec3.ZERO);return;}
         if(home==null)home=position();if(--battery<=0){resetScan();discard();return;}
         var captain=owner==null?null:level.getEntity(owner);if(captain instanceof MilitarySoldier soldier&&soldier.isAlive()&&position().distanceToSqr(soldier.position())<48*48)home=soldier.position();

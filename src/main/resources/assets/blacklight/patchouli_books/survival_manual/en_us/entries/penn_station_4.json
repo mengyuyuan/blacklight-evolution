@@ -1,0 +1,24 @@
+{
+  "name": "III   Sister",
+  "category": "blacklight:ecology",
+  "sortnum": 114,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Penn Station · Prototype · The First Monster$(br2)A Hunter took Dana. Mercer consumed a Leader Hunter and saw the carriers walking among the crowds."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "By consuming carriers he tapped into the hive mind. He followed that trail to the hive where Dana was held and brought her back."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "McMullen had yet to tell him the truth. Knowing it now makes the simple question in the morgue rather harder to answer.$(br2)Dana’s brother died at the station."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Who went after her twice?"
+    }
+  ]
+}

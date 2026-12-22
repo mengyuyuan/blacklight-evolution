@@ -48,7 +48,7 @@ public final class StandalonePlayerRendering {
             if(pressure!=null || action.clipId().startsWith("greene_mouth_") && action.active(clock)){
                 event.setCanceled(true);
                 if(event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND){
-                    var renderer=RENDERERS.get(player.getModelName());
+                    var renderer=rendererFor(player);
                     var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
                     hands=renderer==null?null:new HandContext(player,renderer,event.getPartialTick(),player.getMainArm(),null,false);
                     try{
@@ -113,7 +113,7 @@ public final class StandalonePlayerRendering {
         var weave=event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND
                 ?FirstPersonConsumeTendrils.active(player,event.getPartialTick()):null;
         if(!biological&&!armored&&!shielded&&weave==null)return;
-        var renderer=RENDERERS.get(player.getModelName());if(renderer==null)return;
+        var renderer=rendererFor(player);if(renderer==null)return;
         var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
         if(!biological&&!armored&&weave!=null){
             boolean bareMain=player.getMainHandItem().isEmpty(),freeOff=player.getOffhandItem().isEmpty()&&!shielded;
@@ -264,8 +264,15 @@ public final class StandalonePlayerRendering {
         if(current.probeOnly()||covered||morph.coverage(left)>=.72F)event.setCanceled(true);
         current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),left,(current.consumeArm()==null||current.consumeArm()==event.getArm())?current.weave():null,current.probeOnly());
     }
+    // Match the vanilla dispatcher's fallback for unregistered model metadata.
+    // Preserve every registered model, including custom ones supplied by another mod.
+    static <K, V> V selectRenderer(Map<K, V> registry, K model, K fallback) {
+        V renderer = model == null ? null : registry.get(model);
+        return renderer != null ? renderer : registry.get(fallback);
+    }
+
     public static BlacklightPlayerRenderer rendererFor(AbstractClientPlayer player) {
-        return player == null ? null : RENDERERS.get(player.getModelName());
+        return player == null ? null : selectRenderer(RENDERERS, player.getModelName(), "default");
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
@@ -283,12 +290,12 @@ public final class StandalonePlayerRendering {
             var slime=com.codex.blacklight.power.BiomassSystem.state(player);
             if(slime.phase()==com.codex.blacklight.power.BiomassState.SHATTERING){
                 float f=slime.progress(player.level().getGameTime()+partial,com.codex.blacklight.power.BiomassState.SHATTER_TICKS);
-                var renderer=RENDERERS.get(player.getModelName());
+                var renderer=rendererFor(player);
                 if(renderer!=null&&f<.99F){var stack=event.getPoseStack();var fragments=new BiomassShatterBuffers(player,stack,event.getMultiBufferSource(),f,0,player.tickCount+partial);renderer.render(player,player.getYRot(),partial,stack,fragments,event.getPackedLight());fragments.finish();}
             }
             if(slime.consumed()){
                 float f=slime.phase()==com.codex.blacklight.power.BiomassState.READY?1:slime.progress(player.level().getGameTime()+partial,com.codex.blacklight.power.BiomassState.REFORM_TICKS);
-                var renderer=RENDERERS.get(player.getModelName());
+                var renderer=rendererFor(player);
                 if(renderer!=null){var stack=event.getPoseStack();var coat=new BiomassCoatBuffers(player,stack,event.getMultiBufferSource(),1-BiomassSurfaceBounds.ease((f-.55F)/.45F),1-BiomassSurfaceBounds.ease(f/.8F),player.tickCount+partial);renderer.render(player,player.getYRot(),partial,stack,coat,event.getPackedLight());coat.finish();}
             }
             return;
@@ -301,7 +308,7 @@ public final class StandalonePlayerRendering {
                 ||UtilityPowerSystem.visualWeight(player,PowerForm.SHIELD,partial)>0
                 ||com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.CONSUME_VISUAL).active();
         if(!active)return;
-        var renderer=RENDERERS.get(player.getModelName());if(renderer==null)return;
+        var renderer=rendererFor(player);if(renderer==null)return;
         if(ysm && !weaving){renderer.renderYsmAttachments(player,partial,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight());return;}
         event.setCanceled(true);
         renderer.render(player,player.getYRot(),partial,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight());

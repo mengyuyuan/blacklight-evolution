@@ -92,9 +92,19 @@ public final class VehicleDestructionVisual {
     private static Object field(Object object,String name)throws Exception{var f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(object);}
     private static JsonObject geometry()throws Exception{
         var f=VehicleDestructionVisuals.class.getDeclaredField("SCENES");f.setAccessible(true);var scenes=(java.util.Collection<?>)f.get(null);var row=new JsonObject();if(scenes.isEmpty())return row;
-        var s=scenes.iterator().next();var ground=field(s,"ground");var model=ground==null?field(s,"helicopter"):ground;
-        var root=(net.minecraft.client.model.geom.ModelPart)field(model,"root");var origin=(Vec3)field(s,"origin");double[] low={Double.POSITIVE_INFINITY};int[] cubes={0};
-        root.visit(new com.mojang.blaze3d.vertex.PoseStack(),(pose,path,index,cube)->{cubes[0]++;for(float x:new float[]{cube.minX,cube.maxX})for(float y:new float[]{cube.minY,cube.maxY})for(float z:new float[]{cube.minZ,cube.maxZ})low[0]=Math.min(low[0],pose.pose().transformPosition(new org.joml.Vector3f(x/16,y/16,z/16)).y);});
+        var s=scenes.iterator().next();
+        var wreck=(com.codex.blacklight.client.model.VehicleWreck)field(s,"wreck");
+        var origin=(Vec3)field(s,"origin");
+        double[] low={Double.POSITIVE_INFINITY};int[] cubes={0};
+        for(var piece:wreck.components()){
+            var stack=new com.mojang.blaze3d.vertex.PoseStack();
+            com.codex.blacklight.client.model.VehicleWreckPose.apply(stack,piece.body(),origin,1);
+            piece.mesh().visit(stack,(pose,path,index,cube)->{
+                cubes[0]++;
+                for(float x:new float[]{cube.minX,cube.maxX})for(float y:new float[]{cube.minY,cube.maxY})for(float z:new float[]{cube.minZ,cube.maxZ})
+                    low[0]=Math.min(low[0],pose.pose().transformPosition(new org.joml.Vector3f(x/16,y/16,z/16)).y);
+            });
+        }
         row.addProperty("lowest",origin.y+low[0]);row.addProperty("cubes",cubes[0]);if(origin.y+low[0]<80.95)throw new IllegalStateException("Rendered wreck penetrates floor: "+(origin.y+low[0]));return row;
     }
 }

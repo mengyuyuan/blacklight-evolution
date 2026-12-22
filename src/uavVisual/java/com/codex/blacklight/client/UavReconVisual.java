@@ -166,9 +166,22 @@ public final class UavReconVisual {
     private static JsonObject wreck()throws Exception{
         var row=new JsonObject();if(scene<2||scene>=4||!changed)return row;
         var f=com.codex.blacklight.client.renderer.VehicleDestructionVisuals.class.getDeclaredField("SCENES");f.setAccessible(true);var scenes=(java.util.Collection<?>)f.get(null);row.addProperty("active",scenes.size());
-        if(scenes.isEmpty())return row;var s=scenes.iterator().next();var uav=field(s,"uav");if(uav==null)throw new IllegalStateException("Wrong UAV wreck model");
-        var root=(net.minecraft.client.model.geom.ModelPart)field(uav,"root");var origin=(Vec3)field(s,"origin");var data=(com.codex.blacklight.network.VehicleDestructionPayload)field(s,"data");double[] low={Double.POSITIVE_INFINITY};int[] cubes={0};
-        root.visit(new com.mojang.blaze3d.vertex.PoseStack(),(pose,path,index,cube)->{cubes[0]++;for(float x:new float[]{cube.minX,cube.maxX})for(float y:new float[]{cube.minY,cube.maxY})for(float z:new float[]{cube.minZ,cube.maxZ})low[0]=Math.min(low[0],pose.pose().transformPosition(new org.joml.Vector3f(x/16,y/16,z/16)).y);});
+        if(scenes.isEmpty())return row;var s=scenes.iterator().next();
+        var wreck=(com.codex.blacklight.client.model.VehicleWreck)field(s,"wreck");
+        if(wreck.breakup().type()!=com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.UAV)
+            throw new IllegalStateException("Wrong UAV wreck model");
+        var data=(com.codex.blacklight.network.VehicleDestructionPayload)field(s,"data");
+        var origin=(Vec3)field(s,"origin");
+        double[] low={Double.POSITIVE_INFINITY};int[] cubes={0};
+        for(var piece:wreck.components()){
+            var stack=new com.mojang.blaze3d.vertex.PoseStack();
+            com.codex.blacklight.client.model.VehicleWreckPose.apply(stack,piece.body(),origin,1);
+            piece.mesh().visit(stack,(pose,path,index,cube)->{
+                cubes[0]++;
+                for(float x:new float[]{cube.minX,cube.maxX})for(float y:new float[]{cube.minY,cube.maxY})for(float z:new float[]{cube.minZ,cube.maxZ})
+                    low[0]=Math.min(low[0],pose.pose().transformPosition(new org.joml.Vector3f(x/16,y/16,z/16)).y);
+            });
+        }
         row.addProperty("lowest",origin.y+low[0]);row.addProperty("cubes",cubes[0]);row.addProperty("submerged",data.submerged());
         if(origin.y+low[0]<80.95)throw new IllegalStateException("UAV wreck below floor: "+(origin.y+low[0]));if(scene==3&&!data.submerged())throw new IllegalStateException("Submerged UAV receipt dry");return row;
     }

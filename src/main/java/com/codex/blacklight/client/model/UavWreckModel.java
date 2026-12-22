@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import net.minecraft.client.model.geom.*;
 import net.minecraft.client.model.geom.builders.*;
-import net.minecraft.world.phys.Vec3;
 
 /** Same authored ducted-rotor geometry, with a detached blade and sensor. */
 public final class UavWreckModel {
@@ -29,11 +28,5 @@ public final class UavWreckModel {
         }
         root=LayerDefinition.create(mesh,512,128).bakeRoot();
     }
-    public ModelPart wreckPose(float age,long seed){
-        root.getAllParts().forEach(ModelPart::resetPose);root.getChild("body").yScale=.82F;
-        VehicleWreckPose.fragment(root.getChild("rotor"),age,new Vec3(1.2,2,-.7),-.5846876F,.3F);
-        root.getChild("rotor").yRot=(float)(seed%31)+Math.min(age,30)*.16F;
-        VehicleWreckPose.fragment(root.getChild("sensor"),age,new Vec3(-1,2.2,.65),-1.63125F,-.7F);
-        return root;
-    }
+    ModelPart breakupRoot(){return root;}
 }

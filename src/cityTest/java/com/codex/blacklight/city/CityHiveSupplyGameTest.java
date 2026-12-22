@@ -1,6 +1,8 @@
 package com.codex.blacklight.city;
 
 import com.codex.blacklight.infection.*;
+import com.codex.blacklight.disguise.MorphBodyManager;
+import com.codex.blacklight.entity.BlacklightHive;
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.registry.ModEntities;
 import com.mojang.authlib.GameProfile;
@@ -99,15 +101,26 @@ public final class CityHiveSupplyGameTest {
         ColonySupply stock(){return data.hiveSupply[0];}
         boolean feed(ItemStack stack){face(0);player.setItemInHand(InteractionHand.MAIN_HAND,stack);return CityHiveSupply.feed(level,port(0),player,InteractionHand.MAIN_HAND);}
         void tick(){CityHiveSupply.tick(level,data,0);}
-        String birthStatus(){
-            int total=0,infected=0,local=0;var area=new AABB(outside(0)).inflate(96);
-            for(var e:level.getAllEntities())if(e instanceof Mob mob&&mob.isAlive()){
-                total++;if(BlacklightInfectionSystem.isInfected(mob)){infected++;if(mob.getBoundingBox().intersects(area))local++;}
+        record Population(int residents,int infected,int nearby,int hives) {}
+        // Count independently of the production census. A lair may finish as chunks load.
+        Population population(){
+            int residents=0,infected=0,nearby=0,hives=0;
+            var area=new AABB(outside(0)).inflate(96);
+            for(var entity:level.getAllEntities()){
+                if(!(entity instanceof Mob mob)||!mob.isAlive()||MorphBodyManager.isAnyMorphProxy(mob))continue;
+                if(mob instanceof BlacklightHive){hives++;continue;}
+                if(!BlacklightInfectionSystem.isInfected(mob)){residents++;continue;}
+                infected++;
+                if(mob.getBoundingBox().intersects(area))nearby++;
             }
+            return new Population(residents,infected,nearby,hives);
+        }
+        String birthStatus(){
+            var p=population();
             return "active="+WorldOutbreakSystem.active(level)+" difficulty="+level.getDifficulty()+" spawning="+level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                     +" sanctuary="+WorldOutbreakSystem.sanctuary(level,outside(0))+" citySpawns="+CityConfig.SPAWNS.get()+" population="+CityData.get(level).population
-                    +" total="+total+" infected="+infected+" dimensionCap="+OutbreakConfig.DIMENSION_CAP.get()+" residentCap="+CityConfig.MOB_LIMIT.get()
-                    +" local="+local+" localCap="+CityEcology.populationCap(level,outside(0))+" batch="+OutbreakConfig.BATCH.get();
+                    +" residents="+p.residents()+" infected="+p.infected()+" hives="+p.hives()+" dimensionCap="+OutbreakConfig.DIMENSION_CAP.get()+" residentCap="+CityConfig.MOB_LIMIT.get()
+                    +" local="+p.nearby()+" localCap="+CityEcology.populationCap(level,outside(0))+" batch="+OutbreakConfig.BATCH.get();
         }
         void schedule(int from,int through){for(int t=from;t<=through;t+=20)h.runAfterDelay(t,this::tick);}
         BlacklightInfectedHost carrier(){
@@ -255,7 +268,7 @@ public final class CityHiveSupplyGameTest {
     });}
     @GameTest(template="wall_test",timeoutTicks=240,batch="city_supply_resident_ticket")
     public static void cityResidentsAlsoReserveTheSamePendingAllMobPopulationSlot(GameTestHelper h){var f=new Fixture(h);int limit=CityConfig.MOB_LIMIT.get();h.runAfterDelay(100,()->{
-        int count=0;for(var e:f.level.getAllEntities())if(e instanceof Mob m&&m.isAlive())count++;CityConfig.MOB_LIMIT.set(count+1);
+        CityConfig.MOB_LIMIT.set(f.population().residents()+1);
         var parent=EntityType.COW.create(f.level);parent.setNoAi(true);parent.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(f.outside(0)));var child=EntityType.COW.create(f.level);child.setNoAi(true);child.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(f.outside(1)));
         int[] calls={0};boolean[] nested={true};java.util.function.Consumer<net.minecraftforge.event.entity.EntityJoinLevelEvent> callback=e->{if(e.getLevel()==f.level&&e.getEntity()==parent){calls[0]++;nested[0]=WorldOutbreakSystem.addScheduled(f.level,child);}};
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(callback);
@@ -268,20 +281,27 @@ public final class CityHiveSupplyGameTest {
         existing.setNoAi(true);
         existing.moveTo(f.outside(0).getX()+3.5,f.outside(0).getY(),f.outside(0).getZ()+.5,0,0);
         h.assertTrue(f.level.addFreshEntity(existing),"an existing resident is loaded before measuring the two pools");
-        int residents=0,infected=0;
-        for(var entity:f.level.getAllEntities())if(entity instanceof Mob mob&&mob.isAlive()){
-            if(BlacklightInfectionSystem.isInfected(mob))infected++;else residents++;
-        }
-        CityConfig.MOB_LIMIT.set(residents+1);OutbreakConfig.DIMENSION_CAP.set(infected+2);
+        // Always exercise the hive case, even when this seed generates no lair.
+        var hive=ModEntities.BLACKLIGHT_HIVE.get().create(f.level);
+        hive.setNoAi(true);
+        hive.setPos(Vec3.atBottomCenterOf(f.outside(6)));
+        h.assertTrue(f.level.addFreshEntity(hive)&&hive.isAlive(),"a stationary hive is present while measuring both pools");
+        var pools=f.population();
+        CityConfig.MOB_LIMIT.set(pools.residents()+1);
+        OutbreakConfig.DIMENSION_CAP.set(pools.infected()+2);
         var resident=EntityType.COW.create(f.level);resident.setNoAi(true);resident.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(f.outside(0)));Mob[] nested={null};
         java.util.function.Consumer<net.minecraftforge.event.entity.EntityJoinLevelEvent> callback=e->{if(e.getLevel()==f.level&&e.getEntity()==resident)nested[0]=WorldOutbreakSystem.spawnAt(f.level,f.outside(1),OutbreakRules.Tier.FRESH);};
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(callback);
         try{
+            h.assertTrue(pools.hives()>0&&WorldOutbreakSystem.cityPopulationSlots(f.level,false)==1
+                    &&WorldOutbreakSystem.cityPopulationSlots(f.level,true)==2,
+                    "stationary hives consume neither resident nor infection slots: "+f.birthStatus());
             h.assertTrue(WorldOutbreakSystem.addScheduled(f.level,resident)&&nested[0]!=null,"a real infected producer can use its own slot inside the final resident join callback: "+f.birthStatus());
             h.assertTrue(!CitySystem.hasPopulationRoom(f.level,DistrictThreat.Zone.GREEN)&&CitySystem.hasPopulationRoom(f.level,DistrictThreat.Zone.RED),"full green resident districts are skipped while red districts retain their own infection slot");
             var extraResident=EntityType.COW.create(f.level);extraResident.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(f.outside(2)));h.assertTrue(!WorldOutbreakSystem.addScheduled(f.level,extraResident),"a full resident pool cannot borrow infection slots");
             h.assertTrue(WorldOutbreakSystem.spawnAt(f.level,f.outside(2),OutbreakRules.Tier.FRESH)!=null,"the second real infection slot is independent of the full resident pool");
-            h.assertTrue(WorldOutbreakSystem.spawnAt(f.level,f.outside(3),OutbreakRules.Tier.FRESH)==null,"the independent infection cap is still enforced");
+            h.assertTrue(WorldOutbreakSystem.cityPopulationSlots(f.level,true)==0,"both infection slots are occupied: "+f.birthStatus());
+            h.assertTrue(WorldOutbreakSystem.spawnAt(f.level,f.outside(3),OutbreakRules.Tier.FRESH)==null,"the independent infection cap is still enforced: "+f.birthStatus());
         }finally{net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(callback);CityConfig.MOB_LIMIT.set(limit);OutbreakConfig.DIMENSION_CAP.set(cap);f.close();}h.succeed();
     });}
 }

@@ -9,6 +9,10 @@
       "text": "Use a vehicle item on wide solid ground, then use the hull empty-handed to board. Move to drive and steer, jump to brake and sneak to dismount. Stop and dismount to apply repair parts or compatible ammunition to the hull."
     },
     {
+      "type": "patchouli:text",
+      "text": "As gunner or solo driver, aim with the mouse. Hold Sprint for 2×, even while braking. The diamond marks the barrel path. Let it meet the white sight and watch the reload bar. Attack fires the main gun. Use fires the secondary."
+    },
+    {
       "type": "patchouli:crafting",
       "recipe": "blacklight:military_truck_chassis",
       "recipe2": "blacklight:blackwatch_truck_chassis"

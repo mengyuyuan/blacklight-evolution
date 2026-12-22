@@ -14,6 +14,7 @@ public final class MercerAppearance {
     private static JacketPreference saved;
     private static int preview=-1, previewPose=-1;
     private static float previewTime;
+    private static boolean nativePreview;
     private static AbstractClientPlayer announced;
     private static int lastSent, retry;
     private static Boolean hasFabric,hasDragon;
@@ -60,7 +61,13 @@ public final class MercerAppearance {
         preview=value<0?-1:JacketPreference.normalize(value);
         previewPose=preview<0?-1:motion;
         previewTime=time;
+        nativePreview=false;
     }
+    /** Only the current local fitting-room pass counts. A loaded skin mod may be inactive. */
+    public static void noteNativePreview(AbstractClientPlayer player){
+        if(fitting(player))nativePreview=true;
+    }
+    public static boolean nativePreview(){return nativePreview;}
     public static boolean fitting(AbstractClientPlayer player){
         return previewPose>=0&&player==Minecraft.getInstance().player;
     }

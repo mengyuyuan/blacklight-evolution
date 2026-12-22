@@ -234,6 +234,34 @@ def _running_gear(kind, pivots, boxes):
     return result
 
 
+def _equipment_pose(p, parent, lo, hi):
+    """Vanilla items allow just one axis, in 22.5-degree increments.
+    Bake the exact transformed centre first, including offsets shared by a
+    shoe, its cleat and pin. Swap axes to bake quarter turns into dimensions.
+    """
+    rot = p.get('rotation')
+    if not rot or not any(rot):
+        return p, lo, hi
+    mid = [(l+h)*.5 for l,h in zip(lo,hi)]
+    size = [h-l for l,h in zip(lo,hi)]
+    origin = [a+b for a,b in zip(parent,p['origin'])]
+    axis = max(range(3), key=lambda i:abs(rot[i]))
+    for k, angle in enumerate(rot):
+        u,v = (k+1)%3,(k+2)%3
+        c,s = math.cos(math.radians(angle)),math.sin(math.radians(angle))
+        x,y = mid[u]-origin[u],mid[v]-origin[v]
+        mid[u],mid[v] = origin[u]+x*c-y*s,origin[v]+y*c+x*s
+    quarters = math.floor((rot[axis]+45)/90)
+    angle = round((rot[axis]-quarters*90)/22.5)*22.5
+    if quarters%2:
+        u,v = (axis+1)%3,(axis+2)%3
+        size[u],size[v] = size[v],size[u]
+    p = dict(p)
+    p['uvSize'] = p['box'][3:]
+    p['itemPose'] = (mid,axis,angle,quarters)
+    return p,[c-d/2 for c,d in zip(mid,size)],[c+d/2 for c,d in zip(mid,size)]
+
+
 def vehicle(item, geometry):
     faction,kind,_=item.split('_');chassis=geometry['chassis'][kind]
     pivots={b['name']:[v*16 for v in b['pivotBlocks']] for b in chassis['bones']}
@@ -242,6 +270,8 @@ def vehicle(item, geometry):
         lo=[p['box'][i]+pivots[p['parent']][i] for i in range(3)]
         boxes.append((p,lo,[lo[i]+p['box'][i+3] for i in range(3)]))
     boxes=_running_gear(kind,pivots,boxes)
+    boxes=[_equipment_pose(p,pivots[p['parent']],lo,hi) if '_wheel_' not in p['parent'] else (p,lo,hi)
+           for p,lo,hi in boxes]
     low=[min(b[1][i] for b in boxes) for i in range(3)];high=[max(b[2][i] for b in boxes) for i in range(3)]
     scale=14.5/max(b-a for a,b in zip(low,high));center=[(a+b)/2 for a,b in zip(low,high)]
     elements=[]
@@ -250,9 +280,18 @@ def vehicle(item, geometry):
         uv={'north':[u+d,v+d,u+d+w,v+d+h],'east':[u,v+d,u+d,v+d+h],
             'south':[u+d+w+d,v+d,u+d+w+d+w,v+d+h],'west':[u+d+w,v+d,u+d+w+d,v+d+h],
             'up':[u+d,v,u+d+w,v+d],'down':[u+d+w,v,u+d+w+w,v+d]}
+        if 'itemPose' in p:
+            mid,axis,angle,quarters=p['itemPose']
+            cycle=(('up','south','down','north'),('south','east','north','west'),('east','up','west','down'))[axis]
+            before=dict(uv)
+            for j,face in enumerate(cycle):
+                uv[cycle[(j+quarters)%4]]=before[face]
         elements.append({'name':p['name'],'from':[round(8+(n-c)*scale,6) for n,c in zip(lo,center)],
                          'to':[round(8+(n-c)*scale,6) for n,c in zip(hi,center)],
                          'faces':{face:{'texture':'#skin','uv':[round(n*16/(geometry['textureWidth'] if i%2==0 else geometry['textureHeight']),7) for i,n in enumerate(coords)]} for face,coords in uv.items()}})
+        if 'itemPose' in p and angle:
+            elements[-1]['rotation']={'axis':'xyz'[axis],'angle':angle,'rescale':False,
+                                      'origin':[round(8+(n-c)*scale,6) for n,c in zip(mid,center)]}
     return {'parent':'minecraft:block/block','gui_light':'side','ambientocclusion':False,
             'textures':{'skin':f'blacklight:entity/military_vehicles_{faction}','particle':'blacklight:item/'+item},
             'display':display(True),'elements':elements}

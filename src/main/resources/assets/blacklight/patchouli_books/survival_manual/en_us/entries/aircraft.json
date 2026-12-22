@@ -6,7 +6,15 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Approach an enemy cab in Prototype mode, sneak and use it empty-handed to attempt a hijack. Witnesses can raise an alarm. Captured vehicles retain damage and ammo. Search base garages and watch for faction supply movements."
+      "text": "In Prototype mode, empty your main hand and approach a vehicle driven by enemy troops. Press Grab or Use on the hull, rear or roof. Catch a helicopter by its cockpit, wing or tail.$(br2)Hold Use to hang for up to 2 seconds. Release to climb or tap Jump to leap clear. Nearby troops may retaliate."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Three automatic pulls open the tank hatch. Listen for the muffled absorption after you drop inside and it shuts. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver.$(br2)Tap Attack at either gold prompt to speed up. Sneak to let go. An airborne helicopter falls if you leave after consuming the pilot."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Control begins in the driver’s seat. Ground vehicles keep their damage and ammo. Look for supplies in base garages and convoys."
     },
     {
       "type": "patchouli:text",

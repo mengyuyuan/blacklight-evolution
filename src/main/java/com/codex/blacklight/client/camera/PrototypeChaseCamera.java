@@ -51,6 +51,8 @@ public final class PrototypeChaseCamera {
     private static Vec3 previousEye;
     private static long previousNanos;
     private static double distance,elevation,lookYaw,lookPitch;
+    private static final com.codex.blacklight.client.vehicle.VehicleOrbitClearance vehicles =
+            new com.codex.blacklight.client.vehicle.VehicleOrbitClearance();
     private static boolean applied;
     private static double zoom=1;
     private static float collisionDistance;
@@ -136,6 +138,7 @@ public final class PrototypeChaseCamera {
     private PrototypeChaseCamera() {}
 
     private static void reset() {
+        vehicles.reset();
         travel.reset();framing.reset();focusBand.reset();
         previousPlayer=null;previousLevel=null;previousEye=null;previousNanos=0;
         applied=false;lookYaw=lookPitch=0;zoom=1;action.reset();framer.reset();film.reset();filmFrame=null;collisionDistance=0;
@@ -143,8 +146,17 @@ public final class PrototypeChaseCamera {
         SourceCameraViewport.reset();
     }
 
+    private static int lastRideTick = -100;
+
     public static void clearClientState() {
+        lastRideTick = -100;
         reset();
+    }
+
+    public static void vehicleView() {
+        if (applied || previousEye != null || inputSeeded) reset();
+        var player = Minecraft.getInstance().player;
+        if (player != null) lastRideTick = player.tickCount;
     }
 
     private static void beginHandoff(boolean angles) {
@@ -219,7 +231,13 @@ public final class PrototypeChaseCamera {
         double frameTime=previousNanos==0?0:Math.max(0,(now-previousNanos)*1e-9);
         double expected=player.getDeltaMovement().length()*20*Math.min(frameTime,1);
         double resetDistance=Math.max(8,expected*2+2);
-        boolean discontinuity=player!=previousPlayer||mc.level!=previousLevel||previousEye==null||previousEye.distanceToSqr(eye)>resetDistance*resetDistance;
+        // A server dismount can place the player beside a different hull. Handle this short
+        // reposition even when the ordinary eight-block teleport threshold is not crossed.
+        boolean dismountSnap = player.tickCount >= lastRideTick && player.tickCount - lastRideTick <= 6
+                && previousEye != null && previousEye.distanceToSqr(eye) > .75 * .75
+                && !inputSeeded && !orbit.manual() && Math.abs(Mth.wrapDegrees(camera.getYRot() - lastYaw)) > 45;
+        boolean discontinuity=player!=previousPlayer||mc.level!=previousLevel||previousEye==null||dismountSnap
+                ||previousEye.distanceToSqr(eye)>resetDistance*resetDistance;
         double dt=mc.isPaused()?0:Math.min(.25,frameTime);
         if(discontinuity&&!(inputSeeded&&previousEye==null)) {
             reset();distance=profile.distance();elevation=profile.elevation();
@@ -438,7 +456,7 @@ public final class PrototypeChaseCamera {
             if(hit.getType()!=HitResult.Type.MISS&&delta.lengthSqr()>.0001)
                 fraction=Math.min(fraction,Math.max(0,(hit.getLocation().distanceTo(start)-.05)/delta.length()));
         }
-        return origin.add(delta.scale(fraction));
+        return vehicles.clear(p, origin, origin.add(delta.scale(fraction)), radius);
     }
 
     static Vec3 actorVector(Vec3 source,float facing) {

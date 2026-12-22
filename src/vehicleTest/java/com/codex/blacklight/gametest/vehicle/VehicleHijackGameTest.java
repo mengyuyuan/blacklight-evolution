@@ -91,4 +91,256 @@ public final class VehicleHijackGameTest {
             h.assertTrue(ordinary.isCanceled(),"the same mode retains its unrelated vanilla survival restriction");
         }h.succeed();
     }
+
+    private static void coastWithRealDriver(GameTestHelper h,boolean reversing){
+        var f=new MilitaryVehicleGameTest.Fixture(h,reversing?508000:507000);
+        var v=reversing?f.truck():fullTank(f);
+        if(reversing)crew(f,v);
+        var p=prototype(h,f);
+        p.setPos(f.x-9,81,0);
+        h.runAfterDelay(40,()->{
+            double limit=v.definition().maxSpeed(),sign=reversing?-1:1;
+            var moving=v.moveVehicle(sign*limit,0);
+            double origin=v.getZ();
+            p.setPos(v.getX()-2.55,81,origin+(reversing?1.96:0));
+            h.assertTrue(moving.distance()*sign>limit*.95&&VehicleHijackSystem.request(p,v),"grip the moving vehicle from the side");
+            h.runAfterDelay(4,()->{
+                double moved=(v.getZ()-origin)*sign;
+                h.assertTrue(p.getVehicle()==v&&v.controlLocked()&&v.controlLease(p.getUUID())==null
+                        &&moved>0&&moved<limit*4,"inertia in the direction of travel with no steering lease: "+moved);
+                h.assertTrue(v.moveVehicle(limit,2).distance()==0&&v.getYRot()==0,"exterior rider and AI cannot accelerate");
+            });
+            h.runAfterDelay(16,()->{
+                double moved=(v.getZ()-origin)*sign;
+                h.assertTrue(moved>limit*1.5&&moved<=limit*(reversing?2.51:4.51)
+                        &&v.getDeltaMovement().lengthSqr()<1e-7&&v.playerOwner()==null,
+                        "bounded braking before the crew are extracted: "+moved);
+            });
+            h.runAfterDelay(82,()->{try(f){
+                h.assertTrue(p.getVehicle()==v&&p.getUUID().equals(v.playerOwner())&&!v.controlLocked(),
+                        "same vehicle drives after boarding from motion");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoardingMotion",timeoutTicks=155)
+    public static void movingTankRetainsMomentumWithoutControl(GameTestHelper h){coastWithRealDriver(h,false);}
+    @GameTest(template="blackwatch_arena",batch="vehicleBoardingMotion",timeoutTicks=155)
+    public static void reversingTruckBrakesInReverseDuringGrip(GameTestHelper h){coastWithRealDriver(h,true);}
+    @GameTest(template="blackwatch_arena",batch="vehicleBoardingMotion",timeoutTicks=645)
+    public static void exteriorRiderRequiresOwnClearanceOnMovingHull(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,509000);
+        var v=fullTank(f);var p=prototype(h,f);
+        h.runAfterDelay(40,()->onTrackedHull(h,f,v,p,560,()->{
+            h.assertTrue(VehicleHijackSystem.request(p,v),"side grip");
+            h.runAfterDelay(4,()->{try(f){
+                var b=v.boarding();
+                h.assertTrue(b!=null&&p.getVehicle()==v,
+                        "expected an exterior grip after 4 ticks, boarding="+b+" rider="+p.getVehicle()
+                                +" request="+VehicleHijackSystem.claimed(v)+" alive="+p.isAlive()
+                                +" seats="+v.getPassengers().size()+" player="+p.position()+" tank="+v.position()
+                                +" available="+VehicleHijackSystem.hijackEligible(p,true)+" hand="+p.getMainHandItem());
+                var tick=b.tick(f.level.getGameTime());
+                var here=BoardingContact.world(v,BoardingPath.actor(b,tick));
+                var step=new net.minecraft.world.phys.Vec3(-.65,0,0);
+                h.assertTrue(BoardingContact.clearCarry(p,v,b,tick,step),"clear exterior path");
+                var obstacle=net.minecraft.core.BlockPos.containing(here.add(step).add(-.24,1,0));
+                f.level.setBlock(obstacle,net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),2);
+                h.assertTrue(!BoardingContact.clearCarry(p,v,b,tick,step),"rider must not sweep into a wall outside the tank");
+                f.level.setBlock(obstacle,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),2);
+                p.stopRiding();
+            }h.succeed();});
+        }));
+    }
+    // Forced chunks can contain blocks before remote entities start ticking.
+    // Wait only for the fixture. An actual grip attempt is never retried.
+    private static void onTrackedHull(GameTestHelper h,MilitaryVehicleGameTest.Fixture f,
+                                      MilitaryVehicle v,ServerPlayer p,int remaining,Runnable test){
+        if(v.tickCount>0&&f.level.getEntity(v.getUUID())==v&&f.level.getEntity(p.getUUID())==p){
+            test.run();
+        }else if(remaining>0){
+            h.runAfterDelay(1,()->onTrackedHull(h,f,v,p,remaining-1,test));
+        }else{
+            f.close();
+            h.fail("remote fixture did not reach entity ticking before requesting a grip");
+        }
+    }
+    private static MilitaryVehicle fullTank(MilitaryVehicleGameTest.Fixture f) {
+        var v=ModEntities.BLACKWATCH_TANK.get().create(f.level);
+        v.setPos(f.x+.5,81,.5);f.level.addFreshEntity(v);f.entities.add(v);
+        crew(f,v);crew(f,v);crew(f,v);
+        return v;
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=165)
+    public static void abortInsideBeforeTheMuffledCuePreservesAllOriginalCrewAndCredit(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,504000);
+        var v=fullTank(f);var p=prototype(h,f);var riders=java.util.List.copyOf(v.getPassengers());
+        h.runAfterDelay(40,()->{
+            int ep=ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints();
+            h.assertTrue(VehicleHijackSystem.request(p,v),"begin occupied tank action");
+            h.runAfterDelay(38,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&b.tick(f.level.getGameTime())<b.extract()
+                        &&p.getY()+1.7<v.getY()+b.port().y&&riders.stream().allMatch(r->r.getVehicle()==v),
+                        "player has passed beneath the rim but has not consumed anyone");
+                p.stopRiding();
+            });
+            h.runAfterDelay(81,()->{try(f){
+                h.assertTrue(!VehicleHijackSystem.active(p)&&v.boarding()==null&&v.playerOwner()==null
+                        &&v.controlLease(p.getUUID())==null&&riders.stream().allMatch(r->r.isAlive()&&r.getVehicle()==v)
+                        &&ep==ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints(),"no phantom death, currency, lease or capture");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=180)
+    public static void timedButtonsCanOnlyAdvanceTheirOwnFullTankGrip(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,491000);
+        var v=fullTank(f);var p=prototype(h,f);var riders=java.util.List.copyOf(v.getPassengers());
+        var previous=v.inventory().snapshot();
+        h.runAfterDelay(40,()->{
+            h.assertTrue(v.interact(p,net.minecraft.world.InteractionHand.MAIN_HAND)==net.minecraft.world.InteractionResult.CONSUME,"empty hand on AI crew");
+            h.runAfterDelay(7,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&v.hasPassenger(p)&&v.getPassengers().size()==4&&b.route()==VehicleBoarding.Route.FLANK,"real exterior body even on full tank");
+                h.assertTrue(v.seatOf(p.getUUID())==null&&v.controlLease(p.getUUID())==null&&v.playerOwner()==null,"grip is not a fourth crew seat");
+                h.assertTrue(!new com.codex.blacklight.network.VehicleSeatPayload(v.getUUID()).handle(p),"seat change cannot bypass grip");
+                h.assertTrue(!new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began()).handle(p),"too early");
+            });
+            h.runAfterDelay(13,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&p.getY()>83&&p.getVehicle()==v,"attacker is physically above the hull");
+                var key=new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began());
+                h.assertTrue(!new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began()-1).handle(p),"stale grip");
+                h.assertTrue(!new com.codex.blacklight.network.VehicleBoardingPayload(java.util.UUID.randomUUID(),b.began()).handle(p),"wrong host");
+                h.assertTrue(key.handle(p)&&!key.handle(p),"one breach stroke");
+            });
+            h.runAfterDelay(18,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began()).handle(p),"one pull stroke");
+                h.assertTrue(riders.stream().allMatch(r->r.getVehicle()==v),"no early ejection");
+            });
+            var driver=(MilitarySoldier)v.occupant(VehicleDefinition.Job.DRIVER);
+            int ep=ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints();
+            int gain=com.codex.blacklight.power.AssimilationSystem.fullReward(driver);
+            h.runAfterDelay(25,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&b.driver(driver.getUUID())&&driver.getVehicle()==v&&v.playerOwner()==null
+                        &&b.stage(b.tick(f.level.getGameTime()))==VehicleBoarding.Stage.ENTER
+                        &&b.tissue(b.tick(f.level.getGameTime()))==0&&b.draw(b.tick(f.level.getGameTime()))==0
+                        &&driver.getY()<v.getY()+b.port().y&&ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep,
+                        "player enters before any absorption or credit");
+            });
+            h.runAfterDelay(32,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&p.getY()+1.7<v.getY()+b.port().y&&v.occupant(VehicleDefinition.Job.DRIVER)==driver
+                        &&driver.getVehicle()==v&&driver.isAlive()&&v.controlLease(p.getUUID())==null,
+                        "operator remains in the driver's seat until the player is fully inside");
+            });
+            h.runAfterDelay(36,()->{
+                var b=v.boarding();
+                h.assertTrue(b!=null&&b.open(b.tick(f.level.getGameTime()))==0&&b.enter(b.tick(f.level.getGameTime()))==1,
+                        "muffled consumption can only finish with the lid shut");
+                h.assertTrue(riders.stream().noneMatch(r->r.isPassenger())&&v.controlLease(p.getUUID())==null,
+                        "real release precedes ownership");
+                h.assertTrue(driver.isRemoved()&&f.level.getEntity(driver.getUUID())==null&&gain>0
+                        &&ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+gain,
+                        "the driver was consumed with exactly one normal reward before takeover");
+                h.assertTrue(riders.stream().filter(e->e!=driver).noneMatch(e->com.codex.blacklight.combat.ImpactControl.knockedDown((MilitarySoldier)e)),
+                        "passengers that stepped onto the ground are not thrown like the driver");
+            });
+            h.runAfterDelay(40,()->{try(f){
+                h.assertTrue(!v.controlLocked()&&v.boarding()==null&&p.getVehicle()==v&&v.occupant(VehicleDefinition.Job.DRIVER)==p
+                        &&v.controlLease(p.getUUID())!=null&&p.getUUID().equals(v.playerOwner()),"both timed inputs shorten the action and grant one lease");
+                h.assertTrue(previous.equals(v.inventory().snapshot())&&riders.stream().filter(r->r!=driver).allMatch(r->r.isAlive()&&f.level.getEntity(r.getUUID())==r)
+                    &&ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+gain,"no extra supplies, double reward or replacement crew");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=150)
+    public static void holsterManualThenReleaseLegacySneakToLatch(GameTestHelper h) {
+        var f = new MilitaryVehicleGameTest.Fixture(h, 506500);
+        var v = fullTank(f);
+        var p = prototype(h, f);
+        h.runAfterDelay(40, () -> {
+            var inv = p.getInventory();
+            inv.selected = 8;
+            inv.setItem(8, new net.minecraft.world.item.ItemStack(com.codex.blacklight.registry.ModItems.SURVIVAL_MANUAL.get()));
+            v.interact(p, net.minecraft.world.InteractionHand.MAIN_HAND);
+            h.assertTrue(!VehicleHijackSystem.active(p) && !p.isPassenger() && v.getPassengers().size() == 3,
+                    "reading the starter book cannot start a takeover");
+            inv.selected = 7;
+            p.setShiftKeyDown(true);
+            h.assertTrue(v.interact(p, net.minecraft.world.InteractionHand.MAIN_HAND) == net.minecraft.world.InteractionResult.CONSUME,
+                    "legacy sneak-use is still accepted");
+            h.runAfterDelay(3, () -> {
+                h.assertTrue(VehicleHijackSystem.active(p) && !p.isPassenger() && v.boarding() == null,
+                        "holding sneak waits outside the vehicle");
+                p.setShiftKeyDown(false);
+            });
+            h.runAfterDelay(11, () -> {
+                h.assertTrue(v.onGrip(p.getUUID()) && p.getVehicle() == v, "release sneak to start climbing");
+                inv.selected = 8;
+            });
+            h.runAfterDelay(16, () -> {
+                try (f) {
+                    h.assertTrue(!p.isPassenger() && v.boarding() == null && v.playerOwner() == null
+                            && v.getPassengers().size() == 3 && !VehicleHijackSystem.active(p)
+                            && p.getMainHandItem().is(com.codex.blacklight.registry.ModItems.SURVIVAL_MANUAL.get()),
+                            "switching back to the book releases the grip and preserves the original crew");
+                }
+                h.succeed();
+            });
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=150)
+    public static void rearGripDismountKeepsDriverAndAmmunition(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,492000);
+        var v=fullTank(f);var p=prototype(h,f);p.setPos(f.x-.7,81,-4.45);
+        var old=v.occupant(VehicleDefinition.Job.DRIVER);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(VehicleHijackSystem.request(p,v),"rear access is measured against hull not distant driver");
+            h.runAfterDelay(12,()->{
+                h.assertTrue(v.boarding()!=null&&v.boarding().route()==VehicleBoarding.Route.STERN&&p.getVehicle()==v,"stern route attached");
+                p.stopRiding();
+            });
+            h.runAfterDelay(21,()->{try(f){
+                h.assertTrue(!VehicleHijackSystem.active(p)&&v.boarding()==null&&!v.controlLocked()&&v.getPassengers().size()==3,"no stranded exterior rider or lock");
+                h.assertTrue(v.playerOwner()==null&&old.getVehicle()==v&&v.occupant(VehicleDefinition.Job.DRIVER)==old,"same operator returns to control");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=150)
+    public static void obstructionAfterRealMountStopsRoofTraversal(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,493000);
+        var v=fullTank(f);var p=prototype(h,f);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(VehicleHijackSystem.request(p,v),"start");
+            h.runAfterDelay(7,()->{
+                h.assertTrue(p.getVehicle()==v, "physical latch at "+p.position()+", passengers="+v.getPassengers()
+                        +", eligible="+VehicleHijackSystem.hijackEligible(p,true)+", hand="+p.getMainHandItem()+", plan="+v.boarding());
+                var next=BoardingContact.world(v,BoardingPath.actor(v.boarding(),17));
+                f.level.setBlock(net.minecraft.core.BlockPos.containing(next.add(0,1.22,0)),
+                        net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),3);
+            });
+            h.runAfterDelay(28,()->{try(f){
+                h.assertTrue(p.getVehicle()==null&&v.getPassengers().size()==3&&v.boarding()==null
+                        &&v.playerOwner()==null&&!VehicleHijackSystem.active(p),"new obstruction before hatch interrupts without extraction");
+            }h.succeed();});
+        });
+    }
+    @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=160)
+    public static void allExitsMustBeSafeBeforeAnyOriginalBodyMovesOut(GameTestHelper h){
+        var f=new MilitaryVehicleGameTest.Fixture(h,494000);var v=fullTank(f);var p=prototype(h,f);
+        var crew=java.util.List.copyOf(v.getPassengers());
+        h.runAfterDelay(40,()->{
+            h.assertTrue(VehicleHijackSystem.request(p,v),"start");
+            h.runAfterDelay(29,()->{
+                h.assertTrue(v.boarding()!=null&&p.getVehicle()==v,"already at hatch");
+                for(int x=-6;x<=6;x++)for(int z=-7;z<=7;z++)
+                    f.level.setBlock(new net.minecraft.core.BlockPos(f.x+x,80,z),net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),3);
+            });
+            h.runAfterDelay(64,()->{try(f){
+                h.assertTrue(v.playerOwner()==null&&v.boarding()==null&&crew.stream().allMatch(m->m.getVehicle()==v),"no partial transfer into unsafe space");
+            }h.succeed();});
+        });
+    }
 }

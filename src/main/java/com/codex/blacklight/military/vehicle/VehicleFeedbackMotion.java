@@ -29,18 +29,47 @@ public final class VehicleFeedbackMotion {
     /** Contact X/Z is normalized by the chassis half width/length, relative to its center. */
     public static Pose sample(String weapon,double shotAge,double secondaryAge,double turretYaw,
                               double hitAge,double strength,Vec3 localPush,Vec3 contact){
-        double primary=weapon.equals("tank_he")||weapon.equals("tank_ap")?.42:weapon.equals("autocannon")?.13:0;
+        double primary=weapon.equals("tank_he")?.59:weapon.equals("tank_ap")?.64:weapon.equals("autocannon")?.166:0;
         double kick=recoil(shotAge),secondary=recoil(secondaryAge),a=Math.toRadians(turretYaw);
         double response=spring(hitAge)*net.minecraft.util.Mth.clamp(Double.isFinite(strength)?strength:0,0,1.2);
         Vec3 push=localPush!=null&&Double.isFinite(localPush.lengthSqr())?localPush.normalize():Vec3.ZERO;
         Vec3 lever=contact!=null&&Double.isFinite(contact.lengthSqr())?new Vec3(net.minecraft.util.Mth.clamp(contact.x,-1,1),0,net.minecraft.util.Mth.clamp(contact.z,-1,1)):Vec3.ZERO;
-        double fire=spring(shotAge)*(primary>.2?1.25:primary>0?.32:0);
+        // The breech moves first. The sprung hull receives the longer
+        // impulse through the trunnions and settles after the barrel.
+        double fire=primary>.2?(primary>.60?4.45:4.06)*gunLoad(shotAge):primary>0?.93*spring(shotAge):0;
         // Positive-Y model coordinates: positive X rotation tips the roof toward +Z;
         // positive Z rotation tips it toward -X. Firing pushes opposite the barrel.
         double pitch=net.minecraft.util.Mth.clamp((push.z-lever.z*push.y)*response*5.2-Math.cos(a)*fire,-4.5,4.5);
         double roll=net.minecraft.util.Mth.clamp((-push.x+lever.x*push.y)*response*5.2+Math.sin(a)*fire,-4.5,4.5);
-        double heave=net.minecraft.util.Mth.clamp(response*push.y*.13-Math.abs(response)*.055-Math.abs(fire)*.013,-.16,.10);
-        return new Pose(pitch,roll,heave,primary*kick,.025*secondary);
+        double heave=net.minecraft.util.Mth.clamp(response*push.y*.13-Math.abs(response)*.055-Math.abs(fire)*.022,-.16,.10);
+        return new Pose(pitch,roll,heave,primary*kick,.038*secondary);
+    }
+    /** Brief suspension loading under the outside foot and the two timed impulses.
+     * This is presentation only. It never submits a hit, a projectile or a repair. */
+    public static Pose boarding(Pose prior,VehicleBoarding action,float t){
+        if(action==null||action.air()||t<=0||t>=action.complete())return prior;
+        double contact=spring(t-action.approach()*.49)*.56;
+        double breach=spring(t-action.impact())*(action.early()>=0?1.43:1);
+        // Sharp release of the tank latch and the heavier counter-impulse
+        // through the hinge. These two loads must not cancel gun recoil.
+        if(action.tank()){
+            double attempts=.53*spring(t-action.firstPull())+.74*spring(t-action.secondPull());
+            breach=1.23*breach-.68*spring(t-action.stop())+attempts;
+        }
+        double pull=action.tank()?.58*spring(t-action.secondPull()-.88):spring(t-action.release())*(action.late()>=0?.83:.58);
+        double scale=action.cab()?1.41:action.kind()==VehicleBoarding.Kind.APC?1.04:.73;
+        scale*=1-action.enter(t);
+        double pitch=scale*(contact*action.grip().z*.38+breach*action.port().z*.47+pull*.55);
+        double roll=scale*action.side()*(contact*1.31+breach*.85-pull);
+        double heave=scale*(-contact*.048-breach*.063+.024*pull);
+        return new Pose(Math.max(-4.5,Math.min(4.5,prior.pitch+pitch)),Math.max(-4.5,Math.min(4.5,prior.roll-roll)),
+                Math.max(-.16,Math.min(.10,prior.heave+heave)),prior.primaryRecoil,prior.secondaryRecoil);
+    }
+    static double gunLoad(double age){
+        if(!Double.isFinite(age)||age<=.28||age>=18)return 0;
+        double t=age-.28;
+        double tail=1-t/17.72;
+        return Math.sin(.55*t)*Math.exp(-.153*t)*tail*tail;
     }
     private VehicleFeedbackMotion(){}
 }

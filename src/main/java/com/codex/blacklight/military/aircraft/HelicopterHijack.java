@@ -6,85 +6,185 @@ import java.util.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.*;
 import net.minecraft.world.entity.*;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
-/** Short, interruptible cockpit claim. The attacker rides an exterior latch until actual crew egress commits. */
+/** The attacker stays outside until the paired operator is absorbed and the other riders have clear exits. */
 public final class HelicopterHijack {
-    public static final int EXTRACT=54,COMPLETE=76;
-    private final BlackwatchHelicopter craft;private final HelicopterPilot pilot;
-    private UUID actor;private List<UUID> crew=List.of();private int ticks,side=-1;private boolean extracted;
+    private final BlackwatchHelicopter craft;
+    private final HelicopterPilot pilot;
+    private List<UUID> crew=List.of();
+    private VehicleBoarding boarding;
+    private CompoundTag clientState;
+    private int previous;
+    private boolean extracted;
     private BlackwatchHelicopter.Phase resume;
+
     public HelicopterHijack(BlackwatchHelicopter craft,HelicopterPilot pilot){this.craft=craft;this.pilot=pilot;}
-    public boolean active(){return craft.level().isClientSide?craft.controlData().hasUUID("Hijacker"):actor!=null;}
-    public boolean actor(UUID id){return id!=null&&(craft.level().isClientSide?craft.controlData().hasUUID("Hijacker")&&id.equals(craft.controlData().getUUID("Hijacker")):id.equals(actor));}
-    public int ticks(){return craft.level().isClientSide?craft.controlData().getInt("HijackTicks"):ticks;}
-    public int side(){return craft.level().isClientSide?craft.controlData().getInt("HijackSide"):side;}
-    public float pull(){return Math.max(0,Math.min(1,(ticks()-24)/30F));}
-    public Vec3 actorPoint(){
-        double enter=Math.max(0,Math.min(1,(ticks()-EXTRACT)/(double)(COMPLETE-EXTRACT)));
-        double rise=Math.min(1,ticks()/18.0);return craft.local(side()*2.0*(1-enter)-.65*enter,.15+.5*rise,2.1);
+    public VehicleBoarding boarding(){
+        if(craft.level().isClientSide){
+            var data=craft.controlData();
+            if(data!=clientState){
+                clientState=data;
+                boarding=data.contains("Boarding")?VehicleBoarding.read(data.getCompound("Boarding")):null;
+            }
+        }
+        return boarding;
     }
-    private List<UUID> manifest(){return craft.getPassengers().stream().filter(e->!actor(e.getUUID())).map(Entity::getUUID).sorted().toList();}
-    private boolean clearContact(ServerPlayer player){
-        Vec3 port=craft.local(side*1.8,1.6,2.1);
-        return player.level()==craft.level()&&player.getEyePosition().distanceToSqr(port)<=3.5*3.5&&VehicleDamageBridge.loaded(player.serverLevel(),player.getEyePosition(),port)
-                &&craft.level().clip(new ClipContext(player.getEyePosition(),port,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
+    public boolean active(){return boarding()!=null;}
+    public boolean actor(UUID id){return active()&&boarding.actor(id);}
+    public int ticks(){return active()?boarding.tick(craft.level().getGameTime()):0;}
+    public int side(){return active()?boarding.side():-1;}
+    public float openness(float partial){return active()?boarding.open(boarding.time(craft.level().getGameTime(),partial)):0;}
+    public Vec3 actorPoint(){return BoardingContact.world(craft,BoardingPath.actor(boarding(),ticks()));}
+    public boolean press(ServerPlayer p,long began){
+        if(!controls(p,began))return false;
+        var next=boarding.press(craft.level().getGameTime());
+        if(next==boarding)return false;
+        boarding=next;pilot.sync();return true;
     }
+    private boolean controls(ServerPlayer p,long began){
+        return actor(p.getUUID())&&p.getVehicle()==craft&&began==boarding.began()
+                &&craft.phase()==BlackwatchHelicopter.Phase.HIJACK&&VehicleHijackSystem.hijackEligible(p,true);
+    }
+    public boolean hold(ServerPlayer p,long began,boolean down){
+        if(!controls(p,began))return false;
+        var next=boarding.hold(craft.level().getGameTime(),down);
+        if(next==boarding)return false;
+        boarding=next;pilot.sync();return true;
+    }
+    public boolean leap(ServerPlayer p,long began){
+        if(!controls(p,began))return false;
+        var next=boarding.leap(craft.level().getGameTime());
+        if(next==boarding)return false;
+        if(!BoardingContact.clearLeap(p,craft,next)){
+            p.displayClientMessage(net.minecraft.network.chat.Component.translatable("hud.blacklight.board.blocked"),true);
+            return false;
+        }
+        boarding=next;pilot.sync();return true;
+    }
+    public boolean leaving(UUID id){
+        return actor(id)&&boarding.departing()&&ticks()>=boarding.leapAt()+boarding.leapLength();
+    }
+    private void jumpTick(ServerPlayer p,int tick){
+        if(previous<boarding.leapAt()+2&&tick>=boarding.leapAt()+2)
+            craft.playSound(net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP,.79F,1.23F);
+        previous=tick;
+        if(!leaving(p.getUUID()))return;
+        var end=actorPoint();
+        var start=BoardingContact.world(craft,BoardingPath.actor(boarding,boarding.leapAt()));
+        var outward=end.subtract(start).multiply(1,0,1).normalize();
+        var carry=craft.getDeltaMovement();
+        boolean clear=craft.boardingExitClear(p,end);
+        cancel(p);
+        if(!clear||p.isPassenger()||p.distanceToSqr(end)>1)return;
+        p.setDeltaMovement(outward.scale(.42).add(0,.16,0).add(carry));
+        p.fallDistance=0;p.hasImpulse=true;p.hurtMarked=true;
+    }
+    private List<Entity> members(){return craft.getPassengers().stream().filter(e->!actor(e.getUUID())).toList();}
+    private static boolean validCrew(List<Entity> members){
+        return !members.isEmpty()&&members.stream().allMatch(e->e instanceof MilitarySoldier s&&s.isAlive()&&!s.isRemoved()
+                &&!com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)
+                &&!com.codex.blacklight.combat.ConsumeControl.protectedEntity(s));
+    }
+    private static List<UUID> manifest(List<Entity> members){return members.stream().map(Entity::getUUID).sorted().toList();}
     public boolean request(ServerPlayer player){
-        if(!(craft.level() instanceof ServerLevel level)||player==null||active()||craft.health()<=0||craft.phase()==BlackwatchHelicopter.Phase.CRASH
-                ||!VehicleHijackSystem.hijackEligible(player,false)||VehicleHijackSystem.active(player)||!level.mayInteract(player,craft.blockPosition()))return false;
-        var members=craft.getPassengers();
-        if(members.isEmpty()||members.stream().anyMatch(e->!(e instanceof MilitarySoldier s)||!s.isAlive()||com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)||com.codex.blacklight.combat.ConsumeControl.protectedEntity(s)))return false;
-        side=player.distanceToSqr(craft.local(-1.8,1.6,2.1))<=player.distanceToSqr(craft.local(1.8,1.6,2.1))?-1:1;
-        if(!clearContact(player))return false;
-        actor=player.getUUID();crew=manifest();ticks=0;extracted=false;resume=craft.phase();craft.setFlightPhase(BlackwatchHelicopter.Phase.HIJACK);craft.setDeltaMovement(Vec3.ZERO);
-        if(!player.startRiding(craft,true)){reset();craft.setFlightPhase(resume);return false;}
-        com.codex.blacklight.disguise.DisguiseSystem.vehicleHostileAct(player,(MilitarySoldier)members.get(0));
-        craft.playSound(VehicleSounds.event("helicopter_door"),1.4F,1);pilot.reconcile();pilot.sync();craft.positionRider(player);return true;
+        if(!(craft.level() instanceof ServerLevel level)||player==null||active()||pilot.owned()||craft.health()<=0
+                ||craft.phase()==BlackwatchHelicopter.Phase.CRASH||player.level()!=level
+                ||!VehicleHijackSystem.hijackEligible(player,false)||VehicleHijackSystem.active(player))return false;
+        var members=members();
+        if(!validCrew(members))return false;
+        var from=BoardingContact.local(craft,player.position());
+        var target=pilot.occupant(from.x<=0?0:1);
+        if(target==null)target=pilot.occupant(from.x<=0?1:0);
+        if(!(target instanceof MilitarySoldier pilotBody)
+                ||!com.codex.blacklight.combat.ConsumeSystem.boardingTarget(pilotBody))return false;
+        var action=VehicleBoarding.air(player.getUUID(),target.getUUID(),from,level.getGameTime(),
+                pilot.slot(target.getUUID())==1);
+        if(!BoardingContact.reach(player,craft,action))return false;
+        boarding=action;crew=manifest(members);previous=-1;extracted=false;resume=craft.phase();
+        craft.setFlightPhase(BlackwatchHelicopter.Phase.HIJACK);
+        if(!player.startRiding(craft,true)){var old=resume;reset();craft.setFlightPhase(old);return false;}
+        com.codex.blacklight.disguise.DisguiseSystem.vehicleHostileAct(player,pilotBody);
+        pilot.reconcile();pilot.sync();craft.positionRider(player);
+        return true;
     }
     public void tick(){
-        if(!(craft.level() instanceof ServerLevel level)||actor==null)return;
-        var player=level.getEntity(actor) instanceof ServerPlayer p?p:null;
-        String invalid=player==null?"missing actor":player.getVehicle()!=craft?"detached":!VehicleHijackSystem.hijackEligible(player,true)?"actor unavailable":craft.health()<=0?"destroyed":!clearContact(player)?"contact lost":!extracted&&!crew.equals(manifest())?"crew changed":null;
-        if(invalid!=null){com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Helicopter cockpit claim interrupted at {}: {}",ticks,invalid);cancel(player);return;}
-        craft.setDeltaMovement(Vec3.ZERO);ticks++;
-        if(ticks==EXTRACT){
-            var members=craft.getPassengers().stream().filter(e->!actor(e.getUUID())).toList();var exits=exits(members);
-            if(exits==null){com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Helicopter cockpit claim interrupted: no clear crew exits");cancel(player);return;}
-            // Every body/exit is validated before any original crew or inventory is changed.
-            for(int i=0;i<members.size();i++){
-                var member=members.get(i);member.stopRiding();member.setPos(exits.get(i));member.fallDistance=0;
-                member.setDeltaMovement(craft.safeLanding(craft.position())?Vec3.ZERO:new Vec3((i%2==0?-.18:.18),.08,0).yRot((float)Math.toRadians(craft.getYRot())));
-            }
-            extracted=true;
+        if(!(craft.level() instanceof ServerLevel level)||boarding==null)return;
+        var player=level.getEntity(boarding.actor()) instanceof ServerPlayer p?p:null;
+        var members=members();
+        int tick=ticks();
+        if(player==null||!VehicleHijackSystem.hijackEligible(player,true)||craft.health()<=0||craft.phase()!=BlackwatchHelicopter.Phase.HIJACK
+                ||!level.mayInteract(player,craft.blockPosition())||!BoardingContact.passage(player,craft,boarding,previous,tick)
+                ||(extracted?!members.isEmpty():!validCrew(members)||!crew.equals(manifest(members)))){
+            cancel(player);return;
         }
-        if(ticks>=COMPLETE){
-            var winner=player;reset();pilot.captured(winner);craft.positionRider(winner);
+        if(tick>0)craft.brakeForBoarding(player);
+        if(boarding.departing()){jumpTick(player,tick);return;}
+        BoardingContact.beats(craft,boarding,previous,tick);
+        previous=tick;
+        if(!extracted&&tick>=boarding.extract()){
+            members=new ArrayList<>(members);
+            members.sort(Comparator.comparing(e->!boarding.driver(e.getUUID())));
+            var operator=members.remove(0);
+            var exits=exits(members);
+            if(exits==null || !(operator instanceof MilitarySoldier soldier)){cancel(player);return;}
+            extracted=true;
+            if(!com.codex.blacklight.combat.ConsumeSystem.finishBoarding(player,soldier,boarding)){
+                extracted=false;cancel(player);return;
+            }
+            boolean ground=craft.safeLanding(craft.position());
+            for(int i=0;i<members.size();i++){
+                var member=members.get(i);
+                var at=exits.get(i);
+                member.stopRiding();member.setPos(at);member.fallDistance=0;
+                var out=at.subtract(craft.position()).multiply(1,0,1).normalize();
+                member.setDeltaMovement(out.scale(ground?.09:.18).add(0,.08,0));
+                member.hasImpulse=true;
+                BoardingContact.released(member,out,false,!ground);
+            }
+        }
+        if(tick>=boarding.complete()){
+            reset();pilot.captured(player);craft.positionRider(player);
         }
     }
     private List<Vec3> exits(List<Entity> members){
-        var level=craft.level();var points=new ArrayList<Vec3>();var occupied=new ArrayList<AABB>();boolean grounded=craft.safeLanding(craft.position());
-        for(int i=0;i<members.size();i++){
-            var member=members.get(i);Vec3 selected=null;
+        var level=craft.level();var points=new ArrayList<Vec3>();var occupied=new ArrayList<AABB>();
+        boolean grounded=craft.safeLanding(craft.position());
+        for(var member:members){
+            Vec3 selected=null;
             for(int n=0;n<12;n++){
-                int direction=n%2==0?-1:1;Vec3 at=craft.local(direction*4.1,.05,2.4-(n/2)*1.35);var box=member.getDimensions(member.getPose()).makeBoundingBox(at);
+                int direction=n%2==0?side():-side();
+                Vec3 at=craft.local(direction*4.1,.05,2.4-(n/2)*1.35);
+                var box=member.getDimensions(member.getPose()).makeBoundingBox(at);
                 if(!VehicleKinematics.loaded(level,box.inflate(.2))||!level.getWorldBorder().isWithinBounds(box)||!level.noCollision(member,box)
-                        ||occupied.stream().anyMatch(b->b.inflate(.1).intersects(box))||!level.getEntitiesOfClass(LivingEntity.class,box,e->e!=member&&e.isAlive()&&!craft.hasPassenger(e)).isEmpty())continue;
+                        ||occupied.stream().anyMatch(b->b.inflate(.1).intersects(box))
+                        ||!level.getEntitiesOfClass(LivingEntity.class,box,e->e!=member&&e.isAlive()&&!craft.hasPassenger(e)).isEmpty()
+                        ||!BoardingContact.visible(member,member.getEyePosition(),at.add(0,.8,0)))continue;
                 var below=net.minecraft.core.BlockPos.containing(at.add(0,-.1,0));
-                if(grounded&&(!level.getBlockState(below).isFaceSturdy(level,below,net.minecraft.core.Direction.UP)||!level.getFluidState(below).isEmpty()))continue;
+                if(grounded&&(!level.getBlockState(below).isFaceSturdy(level,below,net.minecraft.core.Direction.UP)
+                        ||!level.getFluidState(below).isEmpty()))continue;
                 selected=at;occupied.add(box);break;
             }
-            if(selected==null)return null;points.add(selected);
+            if(selected==null)return null;
+            points.add(selected);
         }
         return points;
     }
     private void cancel(ServerPlayer player){
         if(player!=null&&player.getVehicle()==craft)player.stopRiding();
         var prior=resume;boolean already=extracted;reset();
-        if(craft.health()>0)craft.setFlightPhase(already?BlackwatchHelicopter.Phase.CRASH:prior==null?BlackwatchHelicopter.Phase.IDLE:prior);
-        pilot.reconcile();
+        if (craft.health() > 0 && craft.phase() == BlackwatchHelicopter.Phase.HIJACK) {
+            if (already) {
+                // An interrupted takeover on a landing pad must not detonate the parked aircraft.
+                craft.combat().finish();
+                boolean supported = craft.onGround() || craft.safeLanding(craft.position());
+                craft.setFlightPhase(supported ? BlackwatchHelicopter.Phase.IDLE : BlackwatchHelicopter.Phase.CRASH);
+            } else {
+                craft.setFlightPhase(prior == null ? BlackwatchHelicopter.Phase.IDLE : prior);
+            }
+        }
+        pilot.reconcile();pilot.sync();
     }
-    public void reset(){actor=null;crew=List.of();ticks=0;extracted=false;}
-    public void sync(CompoundTag data){if(actor!=null){data.putUUID("Hijacker",actor);data.putInt("HijackTicks",ticks);data.putInt("HijackSide",side);}}
+    public void reset(){boarding=null;clientState=null;crew=List.of();previous=-1;extracted=false;resume=null;}
+    public void sync(CompoundTag data){if(boarding!=null)data.put("Boarding",boarding.write());}
 }

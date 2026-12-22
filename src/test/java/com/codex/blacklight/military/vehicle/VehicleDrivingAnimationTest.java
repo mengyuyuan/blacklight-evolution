@@ -19,8 +19,8 @@ class VehicleDrivingAnimationTest {
         var tank = new MilitaryVehicleModel("tank");
 
         assertEquals(0.6475, truck.wheelRadius(), 1e-4);
-        assertEquals(0.5304, apc.wheelRadius(), 1e-4);
-        assertEquals(0.5464, tank.wheelRadius(), 1e-4);
+        assertEquals(0.51, apc.wheelRadius(), 1e-4);
+        assertEquals(0.522, tank.wheelRadius(), 1e-4);
 
         double dist = truck.wheelRadius() * Math.PI * 0.5; // 90 deg rotation
         truck.pose(0, 0, dist, dist, 0, 0, 0);
@@ -76,31 +76,85 @@ class VehicleDrivingAnimationTest {
         assertTrue(revTurn.steerRad() < -0.05, "reversing must invert steering sign: " + revTurn.steerRad());
     }
 
-    @Test void trackedTreadBlocksCrawlSynchronouslyWithoutLeavingBelt() {
-        for (String chassis : new String[]{"apc", "tank"}) {
+    @Test void sprocketsFollowOneLinkPerToothUnderLoadInEitherDirection() {
+        for (String chassis : new String[]{"tank","apc"}) {
+            int teeth = chassis.equals("tank") ? 12 : 11;
             var model = new MilitaryVehicleModel(chassis);
-            double pitch = model.treadPitch();
-            assertTrue(pitch > 4.0, chassis + " treadPitch must be detected from authored geo");
-
-            model.pose(0, 0, 0, 0, 0, 0, 0);
-            var leftTrack = model.root().getChild("body").getChild("track_left");
-            assertEquals(0F, leftTrack.getChild("track_left_tread_0").z, 1e-6);
-
-            for (double travel = 0.05; travel < 3.0; travel += 0.13) {
-                model.pose(0, 0, travel, -travel, 0, 0, 0);
-                float lz = leftTrack.getChild("track_left_tread_0").z;
-                float rz = model.root().getChild("body").getChild("track_right").getChild("track_right_tread_0").z;
-                assertTrue(Math.abs(lz) <= pitch * 0.5 + 1e-4, "left tread exceeds centered pitch span: " + lz);
-                assertTrue(Math.abs(rz) <= pitch * 0.5 + 1e-4, "right tread exceeds centered pitch span: " + rz);
+            double pitch = model.treadPitch()/16;
+            var body = model.root().getChild("body");
+            var left = body.getChild("track_left").getChild("track_left_wheel_1");
+            var right = body.getChild("track_right").getChild("track_right_wheel_1");
+            var road = body.getChild("track_left").getChild("track_left_wheel_2");
+            double baseline = left.y;
+            for(int j=0;j<teeth;j++)assertNotNull(left.getChild("track_left_wheel_1_tooth_"+j));
+            for (double links:new double[]{1,-1,teeth,teeth*10_000+.25,-teeth*10_000-.25}) {
+                double travel=links*pitch;
+                model.pose(0,0,travel,-travel,0,1,.05);
+                double angle=2*Math.PI*links/teeth;
+                assertEquals(Math.sin(angle),Math.sin(left.xRot),1e-5);
+                assertEquals(Math.cos(angle),Math.cos(left.xRot),1e-5);
+                assertEquals(-left.xRot,right.xRot,1e-5);
+                assertEquals(baseline,left.y,1e-5,"drive must stay at the centre of the track arc");
+                assertEquals(Math.sin(travel/model.wheelRadius()),Math.sin(road.xRot),1e-5);
             }
-            model.pose(0, 0, 0.11, -0.11, 0, 0, 0);
-            float movedLz = leftTrack.getChild("track_left_tread_0").z;
-            assertTrue(Math.abs(movedLz) > 0.5F, "mid-pitch movement shifts tread noticeably: " + movedLz);
-            model.pose(0, 0, pitch / 16.0, -pitch / 16.0, 0, 0, 0);
-            assertEquals(0F, leftTrack.getChild("track_left_tread_0").z, 1e-4, "one full tread pitch wraps seamlessly to rest alignment");
         }
     }
 
+    @Test void fullBeltOrbitMaintainsPitchAndGroundContactInBothDirections() {
+        for (String chassis : new String[]{"tank","apc"}) {
+            var model = new MilitaryVehicleModel(chassis);
+            int count = chassis.equals("tank") ? 52 : 46;
+            double pitch = model.treadPitch();
+            double length = count * pitch;
+            assertEquals(VehicleDrivingAnimation.Profile.forChassis(chassis).treadPitch(), pitch, 1e-5);
+            assertTrue(pitch > 4);
+            var body = model.root().getChild("body");
+            var left = body.getChild("track_left");
+            var right = body.getChild("track_right");
+            var first = left.getChild("track_left_tread_0");
+            var next = left.getChild("track_left_tread_1");
+            var other = right.getChild("track_right_tread_0");
+            double z0 = first.z;
+            double y0 = first.y;
+            double z1 = next.z;
+            double halfSpan = z0;
+            double radius = body.getChild("track_left").y + y0;
+            assertEquals(1.5, radius, 1e-4, "ground face is exactly 1.5 model units below the shoe centre");
+            assertEquals(pitch, z0 - z1, 1e-4);
+            model.pose(0,0,pitch/16,-pitch/16,0,0,0);
+            assertEquals(z1,first.z,1e-4);
+            assertTrue(other.z > z0);
+            assertTrue(other.y > y0);
+            model.pose(0,0,0);
+            assertEquals(y0,first.y,1e-5);
+            assertEquals(z0,first.z,1e-5);
+            for (int step=-count*5; step<=count*5; step++) {
+                double distance = pitch * step / 5;
+                model.pose(0,0,distance/16,-distance/16,0,0,0);
+                for (int i=0; i<count; i++) {
+                    var a=left.getChild("track_left_tread_"+i);
+                    var b=left.getChild("track_left_tread_"+((i+1)%count));
+                    double chord=Math.hypot(a.y-b.y,a.z-b.z);
+                    assertTrue(chord<=pitch+.001 && chord>=pitch*.98,"gap in "+chassis+" belt at "+i);
+                    double r=(length-4*halfSpan)/(2*Math.PI);
+                    double z=Math.signum(a.z)*Math.max(0,Math.abs(a.z)-halfSpan);
+                    assertEquals(r,Math.hypot(a.y-y0-r,z),1e-4);
+                    assertEquals(z,-Math.sin(a.xRot)*r,1e-4);
+                    assertEquals(a.y-y0-r,-Math.cos(a.xRot)*r,1e-4);
+                }
+            }
+            assertEquals(z0,first.z,1e-4);
+            assertEquals(y0,first.y,1e-4);
+            assertEquals(z0,other.z,1e-4);
+            model.pose(0,0,length/32);
+            assertEquals(-z0,first.z,1e-4);
+            assertEquals(Math.PI,first.xRot,1e-5);
+            model.pose(0,0,100_000.0);
+            double previous=first.z;
+            model.pose(0,0,100_000.01);
+            assertTrue(Math.abs(first.z-previous)<=.161);
+        }
+    }
     @Test void groundContactLockHoldsDuringSteeredSpinAndSuspensionPitchRoll() {
         var model = new MilitaryVehicleModel("truck");
         model.pose(0, 0, 1.2, 1.1, 0.38, 0, 0);
