@@ -135,12 +135,18 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
         }
         return ordinary;
     }
+    // Small native projectile bounds otherwise fade long before the tracer reaches its target.
+    @Override public boolean shouldRenderAtSqrDistance(double distance){
+        return distance<280*280;
+    }
     @Override public void tick(){
         Vec3 flightMovement=null;
+        double range=0;
         if(level() instanceof ServerLevel level){
             if(!validWeapon||!(getOwner() instanceof LivingEntity actor)||!VehicleDamageBridge.valid(actor,level)){discard();return;}
             if(shotStart==null)shotStart=position();
             var definition=VehicleWeaponDefinition.require(weaponId()).weapon();
+            range=definition.range();
             if(hellfire()){
                 if(flight==null||flight.expired()||distanceToSqr(shotStart)>HelicopterMissileFlight.RANGE*HelicopterMissileFlight.RANGE){discard();return;}
                 Vec3 point=guidedPoint,velocity=Vec3.ZERO;
@@ -155,10 +161,23 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
                 if(rapidFlight==null||rapidFlight.expired()){discard();return;}
                 flightMovement=rapidFlight.step();setDeltaMovement(flightMovement);syncFlight();
             }
-            if(!hellfire()&&!rapidRocket()&&tickCount>100||distanceToSqr(shotStart)>definition.range()*definition.range()||!Double.isFinite(getDeltaMovement().lengthSqr())||getDeltaMovement().lengthSqr()>64*64
+            // Ground rounds retain their authored muzzle speed in air. In water use native drag.
+            if(!hellfire()&&!rapidRocket()&&!isInWater())flightMovement=getDeltaMovement();
+            if(!hellfire()&&!rapidRocket()&&tickCount>=100){discard();return;}
+            var step=getDeltaMovement();
+            // Inherited climb can exactly cancel the drop for a single cold-launch tick.
+            boolean suspended=hellfire()&&flight.age()<=HelicopterMissileFlight.IGNITION_TICKS&&step.lengthSqr()<1e-12;
+            double remaining=suspended?1:OrdnanceTuning.remaining(position().subtract(shotStart),step,definition.range());
+            if(remaining<=1e-6){discard();return;}
+            if(remaining<1)setDeltaMovement(step.scale(remaining));
+            if(!Double.isFinite(step.lengthSqr())||step.lengthSqr()>64*64
                     ||!VehicleKinematics.loaded(level,new AABB(position(),position().add(getDeltaMovement())).inflate(1))){discard();return;}
         }
         super.tick();
+        if(range>0&&!isRemoved()&&OrdnanceTuning.reachedLimit(shotStart,position(),range)){
+            discard();
+            return;
+        }
         // Native collision/event handling remains intact; its generic .99 drag is
         // replaced by the source flight state's lateral friction on the server.
         if(flightMovement!=null&&!isRemoved())setDeltaMovement(flightMovement);
@@ -202,7 +221,7 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
             HellfireBlastEntity.startRapid(level,actor,center,result instanceof BlockHitResult block?Vec3.atLowerCornerOf(block.getDirection().getNormal()):new Vec3(0,1,0));
             discard();return;
         }
-        double radius=Math.min(4,definition.radius());
+        double radius=Math.min(6,definition.radius());
         final Vec3 blastCenter=center;
         for(LivingEntity target:CombatTargeting.candidates(this,new AABB(center,center).inflate(radius),LivingEntity::isAlive)){
             if(target==directLiving||!allowedLiving(level,actor,target)||radius<=0)continue;
@@ -211,7 +230,7 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
                     &&level.clip(new ClipContext(blastCenter,point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()==HitResult.Type.MISS);
             if(surface==null)continue;
             Vec3 point=surface.point();double distance=center.distanceTo(point);
-            double falloff=Math.max(.2,1-distance/Math.max(.1,radius));
+            double falloff=OrdnanceTuning.falloff(definition,distance);
             if(surface.hurt(damageSources().explosion(this,actor),definition.damage()*(float)falloff))
                 impactImpulse(target,target.getBoundingBox().getCenter().subtract(center),falloff);
         }

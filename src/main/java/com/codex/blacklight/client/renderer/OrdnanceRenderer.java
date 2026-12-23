@@ -21,19 +21,42 @@ public final class OrdnanceRenderer<T extends ThrowableItemProjectile> extends E
         String id=vehicle?((VehicleOrdnanceProjectile)entity).weaponId():"";
         boolean rocket=vehicle?hellfire||rapid||id.equals("vehicle_rocket"):entity instanceof OrdnanceProjectile p&&(p.definition().kind()==WeaponDefinition.Kind.ROCKET||p.definition().kind()==WeaponDefinition.Kind.MISSILE);
         boolean infection=entity instanceof OrdnanceProjectile p&&p.definition().kind()==WeaponDefinition.Kind.INFECTION;
-        double length=hellfire?com.codex.blacklight.military.aircraft.HelicopterHellfireRack.MISSILE_LENGTH:rapid?com.codex.blacklight.military.aircraft.HelicopterRapidFlight.LENGTH:rocket?.75:vehicle?.48:.28,radius=hellfire?.055:rapid?.034602:rocket?.095:vehicle?.055:.095;
+        boolean thermal=entity instanceof OrdnanceProjectile p&&p.definition().kind()==WeaponDefinition.Kind.THERMOBARIC;
+        boolean guided=entity instanceof OrdnanceProjectile p&&p.definition().kind()==WeaponDefinition.Kind.MISSILE;
+        boolean penetrator=id.equals("tank_ap");
+        boolean tracer=penetrator||id.equals("tank_he")||id.equals("autocannon");
+        int jacket=thermal?0xff53413a:infection?0xff482334:penetrator?0xff45494a:guided?0xff7c8883:0xff626e54;
+        int band=thermal?0xffff8328:guided?0xffcddbea:infection?0xffc22c46:penetrator?0xffe7edf3:0xffd4aa5a;
+        double length=thermal?.95:guided?1.12:penetrator?.8:hellfire?com.codex.blacklight.military.aircraft.HelicopterHellfireRack.MISSILE_LENGTH:rapid?com.codex.blacklight.military.aircraft.HelicopterRapidFlight.LENGTH:rocket?.75:vehicle?.48:.28,radius=thermal?.141:penetrator?.044:hellfire?.055:rapid?.034602:rocket?.095:vehicle?.055:.095;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotation((float)Math.atan2(velocity.x,velocity.z)));
         pose.mulPose(Axis.XP.rotation((float)-Math.atan2(velocity.y,velocity.horizontalDistance())));
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(entity)));
-        GunplayGeometry.rod(pose,out,new Vec3(0,0,-length*.5),new Vec3(0,0,length*.25),radius,radius,infection?0xff582132:0xff626e54,light);
+        GunplayGeometry.rod(pose,out,new Vec3(0,0,-length*.5),new Vec3(0,0,length*.25),radius,radius,jacket,light);
         GunplayGeometry.rod(pose,out,new Vec3(0,0,length*.25),new Vec3(0,0,length*.5),radius,0,vehicle?0xffc6aa69:0xff333840,light);
-        GunplayGeometry.rod(pose,out,new Vec3(0,0,-length*.4),new Vec3(0,0,-length*.3),radius*1.08,radius*1.08,0xffb6a270,light);
+        GunplayGeometry.rod(pose,out,new Vec3(0,0,-length*.4),new Vec3(0,0,-length*.3),radius*1.08,radius*1.08,band,thermal||infection?LightTexture.FULL_BRIGHT:light);
+        if(thermal||infection||guided)GunplayGeometry.rod(pose,out,new Vec3(0,0,length*.09),new Vec3(0,0,length*.17),
+                radius*1.04,radius*1.04,band,LightTexture.FULL_BRIGHT);
         GunplayGeometry.box(pose,out,new Vec3(0,0,-length*.5),radius*1.4,radius*1.4,.03,0xff303239,light);
-        if(rocket){
+        if(tracer&&!entity.isInWater()){
+            double z=-length*.51;
+            double span=penetrator?3.3:id.equals("tank_he")?1.87:1.30;
+            GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span),new Vec3(0,0,z),
+                    0,radius*.95,penetrator?0xffc4e5ff:0xffffab36,LightTexture.FULL_BRIGHT);
+            GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span*.52),new Vec3(0,0,z+.01),
+                    0,radius*1.06,0xfffff3ce,LightTexture.FULL_BRIGHT);
+        }
+        if(rocket||thermal){
             GunplayGeometry.box(pose,out,new Vec3(0,0,-length*.35),hellfire?.2177034:rapid?.069204:.32,.025,.20,0xff3d4246,light);
             GunplayGeometry.box(pose,out,new Vec3(0,0,-length*.35),.025,hellfire?.282635:rapid?.069204:.32,.20,0xff3d4246,light);
-            if(!hellfire||((VehicleOrdnanceProjectile)entity).flightAge()>=10)GunplayGeometry.rod(pose,out,new Vec3(0,0,-length*.52),new Vec3(0,0,-length*.95),.055,0,0xffffd388,LightTexture.FULL_BRIGHT);
+            if(!entity.isInWater()&&(!hellfire||((VehicleOrdnanceProjectile)entity).flightAge()>=10)){
+                double z=-length*.52;
+                double jet=(thermal?1.16:guided?.94:.75)*(.9+.13*Math.sin((partial+entity.tickCount)*5.2));
+                GunplayGeometry.rod(pose,out,new Vec3(0,0,z-jet),new Vec3(0,0,z),
+                        0,radius*(thermal?1.23:.99),guided?0xffa8c8f4:thermal?0xffff6922:0xffffb748,LightTexture.FULL_BRIGHT);
+                GunplayGeometry.rod(pose,out,new Vec3(0,0,z-jet*.61),new Vec3(0,0,z),
+                        .014,radius*1.26,0xffffebac,LightTexture.FULL_BRIGHT);
+            }
         }
         pose.popPose();super.render(entity,yaw,partial,pose,buffers,light);
     }

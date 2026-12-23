@@ -11,8 +11,20 @@ public final class CrossModCombatConfig {
     public static final ForgeConfigSpec.DoubleValue INCOMING, OUTGOING, WINDOW_FRACTION, APEX_EXTERNAL_DAMAGE_MULTIPLIER;
     public static final ForgeConfigSpec.IntValue WINDOW_TICKS;
     public static final ForgeConfigSpec.DoubleValue MOB_HIT_FRACTION;
+    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> PLAYER_SKILL_BOSSES;
+    private static final EntityRuleSet.Cache PLAYER_SKILL_RULES = new EntityRuleSet.Cache();
+
+    public static boolean playerSkillBoss(net.minecraft.world.entity.EntityType<?> type) {
+        return PLAYER_SKILL_RULES.matches(type, value(PLAYER_SKILL_BOSSES));
+    }
+
     static {
         var b = new ForgeConfigSpec.Builder();
+        PLAYER_SKILL_BOSSES = b.comment("Player skills use ordinary player hits and respect this boss's damage cap and invulnerability.",
+                "Use an entity ID, namespace:* or #entity_type_tag. Keep the default tag to include the Apostle, Apollyon and Gaia.",
+                "An empty list disables this compatibility rule. Players are always excluded.")
+                .defineListAllowEmpty("playerSkillBosses", java.util.List.of("#blacklight:player_skill_bosses"),
+                        v -> v instanceof String rule && validBossRule(rule));
         NATIVE_DIAGNOSTICS=b.comment("Keep one value-only native hit receipt per target for diagnostics: HP, absorption and supported reserve consumption. No tick logging, chunk scans, forced damage or foreign state writes.").define("nativeHitDiagnostics",false);
         DEFENSE = b.comment("Reduce external NPC attacks against Blacklight elites, active Prototypes and dropped Blacklight items. Player ownership and ordinary-fodder policies are separate.")
                 .define("externalDefense", true);
@@ -52,6 +64,15 @@ public final class CrossModCombatConfig {
         b.pop();
         SPEC = b.build();
     }
+    static boolean validBossRule(String raw) {
+        String text = raw.trim();
+        if (text.startsWith("#")) text = text.substring(1);
+        else if (text.endsWith(":*")) text = text.substring(0, text.length() - 1) + "entity";
+        int separator = text.indexOf(':');
+        return separator > 0 && separator < text.length() - 1
+                && net.minecraft.resources.ResourceLocation.tryParse(text) != null;
+    }
+
     public static <T> T value(ForgeConfigSpec.ConfigValue<T> setting) {
         return SPEC.isLoaded() ? setting.get() : setting.getDefault();
     }

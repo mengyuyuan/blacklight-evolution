@@ -318,7 +318,10 @@ public final class BlackwatchHelicopter extends Entity {
             default -> {}
         }
         if(blockedTicks>80&&phase()!=Phase.RETURN){if(phase()==Phase.PURSUIT||phase()==Phase.STRAFE)endCombat();else phase(Phase.DEPART);}
-        if(!deployment.enabled()&&missionAge>2400&&phase()!=Phase.RETURN&&phase()!=Phase.DEPART)phase(Phase.DEPART);
+        // The support clock counts actual combat ticks in HelicopterCombat. Boarding and transit
+        // must not truncate it or bounce a returning gunship from DEPART back into PURSUIT.
+        if(!deployment.enabled()&&missionAge>2400&&phase()!=Phase.RETURN&&phase()!=Phase.DEPART
+                &&phase()!=Phase.PURSUIT&&phase()!=Phase.STRAFE)phase(Phase.DEPART);
         positionPassengers();
         }finally{
             // Measure actual physics results even when pilot/combat paths return early.

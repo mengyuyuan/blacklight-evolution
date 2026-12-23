@@ -94,7 +94,7 @@ public final class VehicleFireGameTest {
         var f=new MilitaryVehicleGameTest.Fixture(h,199000);var tank=ModEntities.MILITARY_TANK.get().create(f.level);tank.setPos(f.x+.5,81,7);f.level.addFreshEntity(tank);f.entities.add(tank);var p=MilitaryVehicleGameTest.mockPlayer(h);f.entities.add(p);p.setPos(f.x+.5,81,-6);
         h.runAfterDelay(20,()->{try(f){
             float before=tank.health();FirearmsCombat.fire(p,WeaponCatalog.RIFLE,new Vec3(0,0,1),1);
-            h.assertTrue(tank.health()<before&&Math.abs((before-tank.health())-.4F)<.001,"ordinary real rifle query reaches the mechanical parent with heavy-armor coefficient");
+            h.assertTrue(tank.health()<before&&Math.abs((before-tank.health())-.9F)<.001,"ordinary real rifle query reaches the mechanical parent with heavy-armor coefficient");
         }h.succeed();});
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6_fire",timeoutTicks=120)
@@ -103,7 +103,7 @@ public final class VehicleFireGameTest {
         var target=ModEntities.MILITARY_TANK.get().create(f.level);target.setPos(f.x+.5,81,12);f.level.addFreshEntity(target);f.entities.add(target);
         h.runAfterDelay(20,()->{
             h.assertTrue(VehicleAttackService.fire(v,p,"autocannon"),"actual projectile is fired towards the real armored target");
-            h.runAfterDelay(8,()->{try(f){h.assertTrue(Math.abs(target.health()-(target.maxHealth()-2.4F))<.001,"direct projectile plus splash/parent/part must not double-hit the same heavy hull");h.assertTrue(v.inventory().ammunition("autocannon_round")==0,"the live impact retains its one actual debit");}h.succeed();});
+            h.runAfterDelay(8,()->{try(f){h.assertTrue(Math.abs(target.health()-(target.maxHealth()-5.1F))<.001,"direct projectile plus splash/parent/part must not double-hit the same heavy hull");h.assertTrue(v.inventory().ammunition("autocannon_round")==0,"the live impact retains its one actual debit");}h.succeed();});
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6_fire",timeoutTicks=100)

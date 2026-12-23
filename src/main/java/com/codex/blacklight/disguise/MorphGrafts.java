@@ -102,10 +102,16 @@ final class MorphGrafts {
         for(int i=0;i<IDS.length;i++)if(set.contains(IDS[i]))ids[n++]=(byte)i;
         to.putByteArray(KEY,ids);
     }
+    static int code(TissueCore core){
+        for(int i=0;i<IDS.length;i++)if(core==IDS[i])return i+1;
+        return 0;
+    }
+    static TissueCore choice(int code){return code>0 && code<=IDS.length?IDS[code-1]:null;}
     static boolean eligible(CompoundTag tag){
         if(tag==null)return false;
         var host=tag.getCompound("BlacklightHost");
-        return !host.getBoolean("Colossal") && !host.getBoolean("Evolved");
+        return !host.getBoolean("Colossal")
+                && (!host.getBoolean("Evolved") || tag.contains(KEY,7) && !decode(tag).organs().isEmpty());
     }
     static boolean has(DisguiseIdentity id,TissueCore core){
         if(id==null || !id.profile().stats().nativeInfected() || !eligible(id.appearance()))return false;

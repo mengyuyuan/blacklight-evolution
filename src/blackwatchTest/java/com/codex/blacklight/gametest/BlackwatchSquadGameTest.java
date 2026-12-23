@@ -111,7 +111,9 @@ public final class BlackwatchSquadGameTest {
         });
     }
 
-    @GameTest(template = "blackwatch_arena", timeoutTicks = 220)
+    // This fixture issues an order on tick 8. Isolate its two registrations from the
+    // shared four-per-tick discovery budget used by the large concurrent squad suite.
+    @GameTest(template = "blackwatch_arena", batch = "blackwatchInitialPost", timeoutTicks = 220)
     public static void followerKeepsItsOriginalHomeAfterMovingWithTheTeam(GameTestHelper h) {
         arena(h);
         var a = soldier(h, 4, 4, false); var b = soldier(h, 11, 11, false);

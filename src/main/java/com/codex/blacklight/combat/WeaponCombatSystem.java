@@ -46,6 +46,7 @@ public final class WeaponCombatSystem {
         final Map<UUID,PendingCut> pendingCuts=new LinkedHashMap<>();
         boolean webOnHull, hammerOnPlate;
         final Set<UUID> attemptedHulls = new HashSet<>();
+        final BossHitWindow bossHits = new BossHitWindow();
         final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;boolean effect,charging,released,queuedHeld,tookOff,lifted,impactEffect,groundEffect,locked;
         WeaponMove.Input input,queued,early;boolean earlyHeld,fullyCharged;int landed=-1,contact=-1,flight=-1,travelStarted,travelBudget,stuckTicks;boolean pounceCommitted,traveling;float chargePower;double travelSpeed;Vec3 lastTargetPosition;
         Vec3 hammerFloor;
@@ -579,7 +580,7 @@ public final class WeaponCombatSystem {
         if(contact>=0){
             if(s.contact!=contact){
                 s.contact=contact;
-                if(!s.move.divingStrike()){s.hit.clear();s.attemptedHulls.clear();}
+                if(!s.move.divingStrike()){s.hit.clear();s.attemptedHulls.clear();s.bossHits.nextSwing();}
                 // Later authored swings can cut a receiver killed by the preceding
                 // swing. Dead receivers no longer appear among damage candidates.
                 // Give the new swing its own finite ribbon; never connect two arcs
@@ -970,9 +971,11 @@ public final class WeaponCombatSystem {
                 if(hydraHit==null)continue;
                 hydraHit=hydraHit.withStrike(FleshStrike.of(s.form,s.move),s.fullyCharged);
             }
+            boolean bossRules = BossSkillDamage.applies(v);
+            if (bossRules && !s.bossHits.claim(v.getUUID(), close ? pulse : -1)) continue;
             int resistance=v.invulnerableTime;
             var last=LAST_CONTACT.get(v);
-            boolean ownPrevious=last!=null&&last.owner.equals(p.getUUID())&&p.level().getGameTime()-last.time<=10;
+            boolean ownPrevious=!bossRules&&last!=null&&last.owner.equals(p.getUUID())&&p.level().getGameTime()-last.time<=10;
             if(ownPrevious)v.invulnerableTime=0;
             float healthBefore=v.getHealth();
             float guardBefore=shieldPoints(v);
@@ -1024,7 +1027,8 @@ public final class WeaponCombatSystem {
                 if(s.hammerFloor!=null && impact.contacts().isEmpty())
                     impact=WeaponCutContact.hammerPress(v,s.hammerFloor,AttackReach.scale(p));
                 boolean first=confirmContact(p,s);
-                WeaponImpact.apply(p,v,s.move,push,first,s.heldCharge,impact,s.fullyCharged,s.beat);
+                BattleWounds.contact(v, s.move, impact, healthBefore, s.fullyCharged);
+            WeaponImpact.apply(p,v,s.move,push,first,s.heldCharge,impact,s.fullyCharged,s.beat);
                 if(!currentSession(p,s))return;
                 if(first)beginHitstop(p,s,CombatCadence.actorHold(s.move.form,ImpactTier.of(s.move),s.beat,
                         s.fullyCharged,v.isDeadOrDying(),v instanceof Player));
@@ -1160,6 +1164,7 @@ public final class WeaponCombatSystem {
             impactPos = best.getBoundingBox().getCenter();
             float dmg = com.codex.blacklight.power.CombatScale.weaponContact(best, s.move.contactDamage(p, s.form, s.heldCharge));
             float guardBefore=shieldPoints(best);
+            if (BossSkillDamage.applies(best) && !s.bossHits.claim(best.getUUID())) return;
             boolean landed=com.codex.blacklight.compat.ParasiteSupremacy.hurt(best,p.damageSources().playerAttack(p),dmg);
             if(!currentSession(p,s) || !landed && shieldPoints(best)<guardBefore)return;
             if (landed) {
@@ -1329,6 +1334,7 @@ public final class WeaponCombatSystem {
             var delta=CombatTargeting.closestPoint(center,v).subtract(center);
             if(delta.horizontalDistance()>radius||Math.abs(delta.y)>1.5)continue;
             if(CombatTargeting.hitboxes(v).stream().noneMatch(box->box.intersects(search)&&CombatTargeting.visible(p,splashOrigin,box)))continue;
+            if (BossSkillDamage.applies(v) && !s.bossHits.claim(v.getUUID())) continue;
             boolean accepted=com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,p.damageSources().playerAttack(p),com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge)*.65F));
             if(!currentSession(p,s))return;
             if(accepted){

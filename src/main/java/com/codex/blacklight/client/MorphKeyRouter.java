@@ -105,7 +105,7 @@ public final class MorphKeyRouter {
         }
         int slot = slotIndexForKeyAll(MorphKeyPool.encodeMouseButton(HOLD.button()));
         var form = identity(mc);
-        var cast = HOLD.update(down, slot, form.type(), slot < 0 ? "" : form.profile().skills().get(slot).skillId());
+        var cast = HOLD.update(down, slot, form.type(), slot < 0 ? "" : form.activeSkills().get(slot).skillId());
         if (cast != null) sendTrigger(cast.slot(), cast.charge());
     }
 
@@ -198,7 +198,7 @@ public final class MorphKeyRouter {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             var form = identity(mc);
-            HOLD.begin(slot, button, form.type(), form.profile().skills().get(slot).skillId());
+            HOLD.begin(slot, button, form.type(), form.activeSkills().get(slot).skillId());
         } else {
             sendTrigger(slot, 0F);
         }
@@ -285,7 +285,7 @@ public final class MorphKeyRouter {
             return -1;
         }
         DisguiseIdentity identity = identity(mc);
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
         for (int i = 0; i < limit; i++) {
             if (skills.get(i).boundKeyCode() == keyCode) {
@@ -329,7 +329,7 @@ public final class MorphKeyRouter {
             return false;
         }
         DisguiseIdentity identity = identity(mc);
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
         for (int i = 0; i < limit; i++) {
             if (skills.get(i).boundKeyCode() == keyCode) {

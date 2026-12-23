@@ -29,6 +29,48 @@ public final class ClawArmModel extends Model {
     }
     private record Surface(BiomassSurface.Vertex[] vertices, float[] posed,float[] opacity) { }
     private final Map<String, Triangle[]> joints = new HashMap<>();
+    private final Map<String, RestMesh> rest = new HashMap<>();
+
+    /** Segregate solid and raised emissive triangles once. Indices in the dynamic mesh stay unchanged. */
+    /** Fold one material into a compact list of shared positions. The original per-corner
+     * UVs and vertex normals remain authoritative, including any future smooth meshes. */
+    private record RestBatch(Triangle[] faces, int[] at, float[] source, float[] xyz, boolean flat) {
+        static RestBatch bake(Triangle[] faces, int vertices) {
+            int[] indices = new int[vertices];
+            java.util.Arrays.fill(indices,-1);
+            int[] at = new int[faces.length*3];
+            float[] p = new float[vertices*3];
+            int count=0, i=0;
+            boolean flat=true;
+            for (var face : faces) {
+                for (int v=0; v<3; v++) {
+                    int vertex=face.vertices[v];
+                    if (indices[vertex]<0) {
+                        indices[vertex]=count;
+                        System.arraycopy(face.points[v],0,p,count,3);
+                        count+=3;
+                    }
+                    at[i++]=indices[vertex];
+                    if (v>0 && !java.util.Arrays.equals(face.normals[0],face.normals[v])) flat=false;
+                }
+            }
+            return new RestBatch(faces,at,java.util.Arrays.copyOf(p,count),new float[count],flat);
+        }
+    }
+    private record RestMesh(RestBatch solid, RestBatch glow) {
+        static RestMesh split(Triangle[] all, int vertices) {
+            int count=0;
+            for (var face : all) if (face.emissive) count++;
+            Triangle[] solid = new Triangle[all.length-count], glow = new Triangle[count];
+            int a=0,b=0;
+            for (var face : all) {
+                if (face.emissive) glow[a++]=face;
+                else solid[b++]=face;
+            }
+            return new RestMesh(RestBatch.bake(solid,vertices),RestBatch.bake(glow,vertices));
+        }
+    }
+
     private final Map<String, Surface> surfaces = new HashMap<>();
     private final Map<String, org.joml.Vector3f> anchors = new HashMap<>();
     private ResourceLocation texture = new ResourceLocation("blacklight", "textures/entity/claw_white.png");
@@ -121,6 +163,7 @@ public final class ClawArmModel extends Model {
                     triangles[i] = new Triangle(p,normals,color,vertices,uv,face.has("emissive")&&face.get("emissive").getAsBoolean());
                 }
                 joints.put(entry.getKey(), triangles);
+                rest.put(entry.getKey(), RestMesh.split(triangles,unique.size()));
                 float length = .08F;
                 for (float[] point : unique) length = Math.max(length, Math.abs(point[1]));
                 boolean lower = entry.getKey().startsWith("Hand") || entry.getKey().startsWith("Tip");
@@ -206,6 +249,16 @@ public final class ClawArmModel extends Model {
         float blade=com.codex.blacklight.infection.InfectionTimeline.stage(t,.48F,1);
         float width=.08F+.92F*sheath;
         boolean forearm=joint.startsWith("Hand")||joint.startsWith("Tip");
+        var capture = emissivePass ? null : com.codex.blacklight.client.renderer.ConsumeBladeContact.current();
+        // Full growth without local deformation is rigid in joint space. World animation still runs every frame.
+        if (capture == null && t == 1F && liquid.flow() == 0F
+                && (!forearm || wristDelta == null && distalLimit == Float.POSITIVE_INFINITY
+                && (hammer == null || com.codex.blacklight.combat.WeaponAttackScales.Shape.IDENTITY.equals(hammer)))) {
+            var mesh = rest.get(joint);
+            drawRest(emissivePass ? mesh.glow : mesh.solid, stack.last(), consumer, overlay,
+                    emissivePass ? 0xF000F0 : light, forearm ? talonLength : 1F);
+            return;
+        }
         Surface surface = surfaces.get(joint);
         float[] posed = surface.posed;
         for (int i = 0; i < surface.vertices.length; i++) {
@@ -267,14 +320,63 @@ public final class ClawArmModel extends Model {
                 boolean useAtlas = textured && (emissivePass || !liquid.liquid());
                 if (useAtlas) color = 0xFFFFFFFF;
                 color=(Math.round(surface.opacity[index]*255)<<24)|(color&0xFFFFFF);
-                if(!emissivePass&&v<3&&(strikingPlate.isEmpty()?face.color==0xff9ca69d:strikingPlate.get(faceIndex))&&surface.opacity[index]>.95F
-                        &&com.codex.blacklight.client.renderer.ConsumeBladeContact.accepts(faceIndex))
+                if(capture!=null&&v<3&&(strikingPlate.isEmpty()?face.color==0xff9ca69d:strikingPlate.get(faceIndex))&&surface.opacity[index]>.95F
+                        &&capture.wants(faceIndex))
                     com.codex.blacklight.client.renderer.ConsumeBladeContact.vertex(faceIndex,v,
                             new net.minecraft.world.phys.Vec3(p[0],p[1],p[2]),new net.minecraft.world.phys.Vec3(x,y,z));
                 consumer.vertex(pose.pose(),x,y,z).color(color)
                         .uv(useAtlas?face.uv[corner][0]:liquid.liquid()?wet:.5F,useAtlas?face.uv[corner][1]:.5F)
                         .overlayCoords(overlay).uv2(emissivePass?0xF000F0:light)
                         .normal(pose.normal(),nx,ny,nz).endVertex();
+            }
+        }
+    }
+
+    private static final float[][] SOLID_UV={{.5F,.5F},{.5F,.5F},{.5F,.5F}};
+
+    private void drawRest(RestBatch mesh, PoseStack.Pose pose, VertexConsumer out,
+                          int overlay, int light, float length) {
+        if (mesh.faces.length==0) return;
+        var m = pose.pose();
+        var raw = mesh.source;
+        var xyz = mesh.xyz;
+        var point = new org.joml.Vector3f();
+        for (int p=0; p<raw.length; p+=3) {
+            float y=raw[p+1];
+            if (y>.30F) y=.30F+(y-.30F)*length;
+            m.transformPosition(point.set(raw[p],y,raw[p+2]));
+            xyz[p]=point.x; xyz[p+1]=point.y; xyz[p+2]=point.z;
+        }
+        var normal = new org.joml.Vector3f();
+        try (var batch = com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)) {
+            int index=0;
+            for (var face : mesh.faces) {
+                int color = textured ? 0xFFFFFFFF : face.color;
+                var uv = textured ? face.uv : SOLID_UV;
+                var n = face.normals[0];
+                normal.set(n[0],n[1],n[2]);
+                pose.normal().transform(normal);
+                if (mesh.flat && batch!=null) {
+                    batch.triangle(xyz,mesh.at,index,color,uv,overlay,light,normal.x,normal.y,normal.z);
+                } else {
+                    for (int i=0;i<4;i++) {
+                        int v = Math.min(i,2);
+                        int p = mesh.at[index+v];
+                        if (!mesh.flat && i>0 && i<3) {
+                            n = face.normals[i];
+                            normal.set(n[0],n[1],n[2]);
+                            pose.normal().transform(normal);
+                        }
+                        if (batch==null) {
+                            out.vertex(xyz[p],xyz[p+1],xyz[p+2],((color>>>16)&255)/255F,((color>>>8)&255)/255F,
+                                (color&255)/255F,(color>>>24)/255F,uv[v][0],uv[v][1],overlay,light,normal.x,normal.y,normal.z);
+                        } else if (i<3) {
+                            batch.vertex(xyz[p],xyz[p+1],xyz[p+2],color,uv[v][0],uv[v][1],overlay,light,
+                                    normal.x,normal.y,normal.z);
+                        } else batch.closeTriangle();
+                    }
+                }
+                index+=3;
             }
         }
     }

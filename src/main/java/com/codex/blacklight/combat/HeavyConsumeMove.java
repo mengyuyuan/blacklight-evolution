@@ -44,7 +44,23 @@ public enum HeavyConsumeMove {
 
     static HeavyConsumeMove choose(PowerForm form, LivingEntity victim, int approach) {
         if (!HeavyConsume.braced(victim)) return ORIGINAL;
-        return select(form, HeavyConsume.brood(victim) || victim.getBbWidth() >= .78F * victim.getBbHeight(), approach);
+        boolean broad = HeavyConsume.brood(victim) || victim.getBbWidth() >= .78F * victim.getBbHeight();
+        return finish(form, broad, approach, BattleWounds.state(victim),
+                victim.getHealth() / Math.max(1F, victim.getMaxHealth()));
+    }
+
+    static HeavyConsumeMove finish(PowerForm form, boolean broad, int approach, int wounds, float health) {
+        // Commit once on the server. The selected paired actor and receiver
+        // use the same variant even if a short injury expires during the hold.
+        if (form == PowerForm.TENDRILS && (wounds & InjuryRules.STRAIN) != 0)
+            return approach == ConsumeGrip.REAR || health <= .14F ? BIND : FLURRY;
+        if (form == PowerForm.NONE || form == PowerForm.MUSCLE_MASS) {
+            if ((wounds & (InjuryRules.LEGS | InjuryRules.FRACTURE)) != 0) return PRESS;
+            if ((wounds & InjuryRules.EXPOSED) != 0) return approach == ConsumeGrip.REAR ? VAULT : KNEE;
+            if (health <= .12F && approach != ConsumeGrip.REAR) return broad ? PRESS : KNEE;
+        }
+        if (form == PowerForm.BLADE && (wounds & InjuryRules.EXPOSED) != 0) return ORIGINAL;
+        return select(form, broad, approach);
     }
 
     static HeavyConsumeMove select(PowerForm form, boolean broad, int approach) {

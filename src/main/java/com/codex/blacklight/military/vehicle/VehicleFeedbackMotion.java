@@ -49,14 +49,17 @@ public final class VehicleFeedbackMotion {
     public static Pose boarding(Pose prior,VehicleBoarding action,float t){
         if(action==null||action.air()||t<=0||t>=action.complete())return prior;
         double contact=spring(t-action.approach()*.49)*.56;
-        double breach=spring(t-action.impact())*(action.early()>=0?1.43:1);
+        double breach=spring(t-action.impact())*(1+.36*action.firstEffort(t));
         // Sharp release of the tank latch and the heavier counter-impulse
         // through the hinge. These two loads must not cancel gun recoil.
         if(action.tank()){
-            double attempts=.53*spring(t-action.firstPull())+.74*spring(t-action.secondPull());
-            breach=1.23*breach-.68*spring(t-action.stop())+attempts;
+            double attempts=(.48+.22*action.firstEffort(t))*spring(t-action.firstPull())
+                    +(.78+.27*action.secondEffort(t))*spring(t-action.secondPull());
+            // Body weight compresses the near suspension before the hinge releases it.
+            contact+=.32*TankHatch.brace(action,t-.16f);
+            breach=1.26*breach-.84*spring(t-action.stop())+attempts;
         }
-        double pull=action.tank()?.58*spring(t-action.secondPull()-.88):spring(t-action.release())*(action.late()>=0?.83:.58);
+        double pull=action.tank()?.58*spring(t-action.secondPull()-.88):spring(t-action.release())*(.58+.25*action.secondEffort(t));
         double scale=action.cab()?1.41:action.kind()==VehicleBoarding.Kind.APC?1.04:.73;
         scale*=1-action.enter(t);
         double pitch=scale*(contact*action.grip().z*.38+breach*action.port().z*.47+pull*.55);

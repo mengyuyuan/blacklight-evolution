@@ -35,6 +35,10 @@ public final class ClientPhysicalFeedback {
     private static float chargeTension,previousChargeTension;
     private static float divePressure,previousDivePressure;
 
+    static boolean sprintFading() {
+        return runStrength > .01F || previousRunStrength > .01F;
+    }
+
     private ClientPhysicalFeedback() {
     }
 
@@ -171,8 +175,9 @@ public final class ClientPhysicalFeedback {
         float runTarget = 0.0F;
         var blacklight = com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE);
         if (blacklight.isInfected() && blacklight.isPrototypeMode()
-                && minecraft.player.onGround()
-                && ClientMovementEvents.isRunningForAttack(minecraft)
+                && (minecraft.options.getCameraType().isFirstPerson()
+                    ? ClientMovementEvents.steadySprintView(minecraft)
+                    : minecraft.player.onGround() && ClientMovementEvents.isRunningForAttack(minecraft))
                 && !ClientClawEvents.isGroundSpikeActionActive()) {
             runTarget = PrototypeLocomotion.sprintVisualIntensity(
                     minecraft.player.getDeltaMovement().horizontalDistance(),
@@ -207,7 +212,10 @@ public final class ClientPhysicalFeedback {
         float partial = (float)event.getPartialTick();
         float amplitude = Mth.lerp(partial, previousStrength, strength);
         float kick = Mth.lerp(partial, previousVerticalKick, verticalKick);
-        float running = Mth.lerp(partial, previousRunStrength, runStrength);
+        // Keep authored impacts, wall motion and other mods' angles. Do not
+        // continuously steer the first-person crosshair with the gait wave.
+        float running = minecraft.options.getCameraType().isFirstPerson()
+                ? 0F : Mth.lerp(partial, previousRunStrength, runStrength);
         float wall = Mth.lerp(partial, previousWallStrength, wallStrength);
         float lateral = Mth.lerp(partial, previousLateralKick, lateralKick);
         float charge = Mth.lerp(partial, previousChargeTension, chargeTension);
@@ -257,7 +265,12 @@ public final class ClientPhysicalFeedback {
         float dive = Mth.lerp(partial, previousDivePressure, divePressure);
         if (impulse < 0.001F && punch < 0.001F && running < 0.001F
                 && wall < 0.001F && charge < 0.001F && dive < 0.001F) return;
-        double offset=impulse * 1.65D - punch * 1.65D + running * 4.5D + wall * 3.2D
+        double runFov = running * 4.5D;
+        if (minecraft.options.getCameraType().isFirstPerson()) {
+            runFov = minecraft.player.isUsingItem() || minecraft.player.isScoping() ? 0
+                    : com.codex.blacklight.movement.SprintView.extraDegrees(running, MovementTuningSettings.fovBoost());
+        }
+        double offset=impulse * 1.65D - punch * 1.65D + runFov + wall * 3.2D
                 - charge * 2.4D + dive * 3.8D;
         event.setFOV(event.getFOV()+offset*PresentationSettings.fov()*minecraft.options.fovEffectScale().get());
     }

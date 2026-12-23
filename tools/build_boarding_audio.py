@@ -12,7 +12,7 @@ def tear(t, onset, weight):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     # The heavy lid lets go at the locking dog. The hinge stop is separately
-    # triggered at its real contact tick, even when the user accelerates.
+    # triggered at its real contact tick, including a stronger timed pull.
     t = time(.31)
     snap = joint(t, .001, 79, 1.28) + joint(t, .023, 185, .69)
     snap += noise(t, 2350, 9000) * tail(t, .002, .0004, .012) * .51
@@ -34,7 +34,7 @@ def main():
     save('hinge_stop', stop)
 
     # The handle pulls up against locking dogs twice. The latch and stop
-    # remain separate events, even if a strong input crosses a server tick.
+    # remain separate events, on both automatic and button-assisted actions.
     t = time(.205)
     drag = .43 * noise(t, 148, 1450) * tail(t, 0, .003, .035)
     drag += .26 * np.sin(TAU * (191*t + 850*t*t)) * tail(t, 0, .004, .058)
@@ -64,6 +64,24 @@ def main():
     mix += (.87*rumble+.25*wet) * tail(t,.208,.006,.086)
     mix += .26 * np.sin(TAU*93*t) * tail(t,.22,.002,.096)
     save('turret_inside', mix)
+
+    # Compress the boot sole and then excite the metal panel under it.
+    t = time(.213)
+    sole = noise(t, 245, 1830) * tail(t, .002, .0025, .025) * .38
+    heel = np.sin(TAU * (75*t - .28*np.exp(-83*t))) * tail(t, .004, .002, .051)
+    spring = joint(t, .015, 126, .62) + .15 * joint(t, .065, 202, .72)
+    save('boarding_plant', sole + .86*heel + spring)
+
+    # Rising stress before the third pull. Leave room for the separate latch transient.
+    t = time(.25)
+    build = np.sin(np.pi * t / .25)**.72 * (.13 + 3*t)
+    low = .68*np.sin(TAU * (61*t + 93*t*t))
+    squeal = .33*np.sin(TAU * (248*t + 358*t*t + .039*np.sin(TAU*27*t)))
+    scrape = noise(t, 326, 1890) * (.17 + .12*np.sin(TAU*(18*t + 17*t*t)))
+    stress = (low + squeal + scrape) * build
+    for at, hz in ((.014, 103), (.093, 139), (.171, 171)):
+        stress += joint(t, at, hz, .37)
+    save('turret_load', stress)
 
 
 if __name__ == '__main__':

@@ -9,10 +9,23 @@ import org.joml.Vector3f;
 public final class FirearmHandTransforms {
     private FirearmHandTransforms(){}
     public static void feedback(PoseStack pose,FirearmViewState.Frame frame,boolean left){
+        feedback(pose,frame,left,WeaponCatalog.RIFLE);
+    }
+    public static void feedback(PoseStack pose,FirearmViewState.Frame frame,boolean left,WeaponDefinition gun){
         int sign=left?-1:1;
-        pose.translate(0,-frame.reload()*.085,frame.recoil()*.095);
-        pose.mulPose(Axis.XP.rotationDegrees(frame.recoil()*3.4F+frame.reload()*10));
-        pose.mulPose(Axis.ZP.rotationDegrees(sign*(frame.reload()*-13+frame.recoil()*.45F)));
+        // The same transform drives barrel and wrists. Compact automatic weapons recover on-axis,
+        // heavier launchers drive the shoulder back before the muzzle lifts.
+        float travel=switch(gun.kind()){
+            case BULLET -> gun==WeaponCatalog.CARBINE?.58F:gun==WeaponCatalog.MACHINE_GUN?.89F:.76F;
+            case GRENADE -> .93F;
+            case THERMOBARIC -> 1.28F;
+            case INFECTION -> .71F;
+            default -> 1.11F;
+        };
+        float recoil=frame.recoil()*travel;
+        pose.translate(0,-frame.reload()*.085+recoil*.011,recoil*.086);
+        pose.mulPose(Axis.XP.rotationDegrees(recoil*(gun==WeaponCatalog.MACHINE_GUN?2.8F:3.9F)+frame.reload()*10));
+        pose.mulPose(Axis.ZP.rotationDegrees(sign*(frame.reload()*-13+recoil*.67F)));
     }
     public static Vector3f wrist(ModelPart arm,boolean left,boolean slim){
         var bind=new PoseStack();arm.translateAndRotate(bind);

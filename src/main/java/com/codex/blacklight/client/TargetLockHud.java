@@ -60,6 +60,7 @@ public final class TargetLockHud {
     private static int quillRadius=-1;
     private static final java.util.Map<Integer,com.codex.blacklight.entity.QuillOrgan> rootedHosts=new java.util.HashMap<>();
     private static int candidateTick=-100,readyCount;
+    private static int[] projectedMarkers = new int[16];
     private static final java.util.List<net.minecraft.world.entity.Mob> candidates=new java.util.ArrayList<>();
     private TargetLockHud() { }
     public static Marker lastMarker(){return marker;}
@@ -163,10 +164,20 @@ public final class TargetLockHud {
             if(!ready(mc,mob)||(radius>=0 ? !canRecall(mc,mob) : mc.player.distanceToSqr(mob)>16*16))continue;
             var p=mob.getPosition(worldPartial).add(0,mob.getBbHeight()+.35,0);var eye=worldCamera;
             var screen=WorldHudProjection.project(worldView,worldProjection,eye.x,eye.y,eye.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
-            if(!screen.onScreen())continue;readyCount++;int x=Math.round(screen.x()),y=Math.round(screen.y());
-            int pulse=205+(int)(35*Math.sin((mc.level.getGameTime()+worldPartial)*.16)),red=pulse<<24|0xFF5650;
-            consumeMarker(g,x,y,red);
+            if(!screen.onScreen())continue;
+            int at = readyCount++ * 2;
+            if (at == projectedMarkers.length)
+                projectedMarkers = java.util.Arrays.copyOf(projectedMarkers, at * 2);
+            projectedMarkers[at] = Math.round(screen.x());
+            projectedMarkers[at+1] = Math.round(screen.y());
         }
+        if (readyCount == 0) return;
+        int pulse = 205 + (int)(35*Math.sin((mc.level.getGameTime()+worldPartial)*.16));
+        int red = pulse<<24 | 0xFF5650;
+        g.drawManaged(() -> {
+            for (int i=0;i<readyCount*2;i+=2)
+                consumeMarker(g,projectedMarkers[i],projectedMarkers[i+1],red);
+        });
     }
     private static boolean canRecall(Minecraft mc,net.minecraft.world.entity.Mob mob){
         var root=rootedHosts.get(mob.getId());
@@ -185,15 +196,12 @@ public final class TargetLockHud {
         });
     }
     private static void consumeMarker(GuiGraphics g,int x,int y,int red){
-        // One GUI batch per marker. All translucent pixels keep their original draw order.
-        g.drawManaged(()->{
-            for(int i=0;i<TWIST.length;i++){
-                int yy=y-6+i*2,dx=TWIST[i];
-                g.fill(x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);g.fill(x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
-                g.fill(x+dx,yy,x+dx+2,yy+2,red);g.fill(x-dx,yy,x-dx+2,yy+2,red);
-                if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
-            }
-        });
+        for(int i=0;i<TWIST.length;i++){
+            int yy=y-6+i*2,dx=TWIST[i];
+            g.fill(x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);g.fill(x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
+            g.fill(x+dx,yy,x+dx+2,yy+2,red);g.fill(x-dx,yy,x-dx+2,yy+2,red);
+            if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
+        }
     }
     private static void brackets(GuiGraphics g,int x,int y,int color) {
         int r=9,l=5;

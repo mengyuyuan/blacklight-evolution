@@ -175,7 +175,7 @@ public final class VehicleDamageBridge {
     }
     public static int blast(ServerLevel level,LivingEntity actor,WeaponDefinition definition,Vec3 center,Entity projectile,Entity direct){
         if(!valid(actor,level)||definition.radius()<=0)return 0;
-        double radius=Math.min(4,definition.radius());var seen=new HashSet<UUID>();int hits=0;
+        double radius=Math.min(6,definition.radius());var seen=new HashSet<UUID>();int hits=0;
         for(Entity entity:level.getEntities(projectile,new AABB(center,center).inflate(radius),entity->vehicle(entity)!=null)){
             var target=vehicle(entity);if(target==direct||target.isRemoved()||!seen.add(target.getUUID()))continue;
             var closest=VehicleHullShape.from(target.definition(),target.turretYaw(),target.gunPitch()).closestPoint(point(target.position()),target.getYRot(),point(center));
@@ -183,7 +183,7 @@ public final class VehicleDamageBridge {
             double distance=center.distanceTo(surface);if(distance>radius||!loaded(level,center,surface))continue;
             var wall=level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,projectile));
             if(wall.getType()!=HitResult.Type.MISS)continue;
-            if(hurt(actor,target,definition,definition.damage()*(float)Math.max(.2,1-distance/radius),projectile,surface,surface.subtract(center)))hits++;
+            if(hurt(actor,target,definition,definition.damage()*com.codex.blacklight.firearms.OrdnanceTuning.falloff(definition,distance),projectile,surface,surface.subtract(center)))hits++;
             if(seen.size()>=64)break;
         }
         for(var craft:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,new AABB(center,center).inflate(radius),c->c!=direct&&c.health()>0)){
@@ -191,7 +191,7 @@ public final class VehicleDamageBridge {
             Vec3 surface=com.codex.blacklight.military.aircraft.HelicopterSkinContact.closestPoint(craft,center);
             double distance=surface.distanceTo(center);if(distance>radius||!loaded(level,center,surface))continue;
             if(level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,projectile)).getType()!=HitResult.Type.MISS)continue;
-            if(craft.hurtAt(actor.damageSources().explosion(projectile,actor),definition.damage()*(float)Math.max(.2,1-distance/radius),surface))hits++;
+            if(craft.hurtAt(actor.damageSources().explosion(projectile,actor),definition.damage()*com.codex.blacklight.firearms.OrdnanceTuning.falloff(definition,distance),surface))hits++;
         }
         return hits;
     }
@@ -199,13 +199,14 @@ public final class VehicleDamageBridge {
     public static boolean interceptOrdinaryBullet(LivingEntity actor,WeaponDefinition definition,Vec3 direction,float scale){
         if(definition.kind()!=WeaponDefinition.Kind.BULLET||!(actor.level() instanceof ServerLevel level)||!valid(actor,level)
                 ||!Double.isFinite(direction.lengthSqr())||direction.lengthSqr()<1e-8||!Float.isFinite(scale)||scale<=0)return false;
-        Vec3 from=actor.getEyePosition().add(0,-.18,0),to=from.add(direction.normalize().scale(definition.range()));
-        var ignored=vehicle(actor.getVehicle());var hit=nearest(level,actor,ignored,from,to);if(hit==null||!loaded(level,from,hit.point))return false;
+        Vec3 from=actor.getEyePosition().add(0,-.18,0),to=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,from,from.add(direction.normalize().scale(definition.range())));
+        var ignored=vehicle(actor.getVehicle());var hit=nearest(level,actor,ignored,from,to);if(hit==null)return false;
         var living=com.codex.blacklight.firearms.FirearmsCombat.firstBulletBody(level,actor,from,hit.point);
         if(living!=null&&living.getLocation().distanceTo(from)<hit.distance-.001)return false;
         if(level.clip(new ClipContext(from,hit.point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,actor)).getType()!=HitResult.Type.MISS)return false;
         boolean accepted=hurt(actor,hit.vehicle,definition,definition.damage()*scale,null,hit.point,direction);
-          com.codex.blacklight.firearms.GunplayEffects.shot(actor,definition,com.codex.blacklight.firearms.GunplayEffects.muzzle(actor,direction),hit.point,accepted?0:3,direction.normalize().scale(-1));
+        int feedback=accepted&&actor.distanceToSqr(hit.point)<=96*96?0:3;
+        com.codex.blacklight.firearms.GunplayEffects.shot(actor,definition,com.codex.blacklight.firearms.GunplayEffects.muzzle(actor,direction),hit.point,feedback,direction.normalize().scale(-1));
         return true;
     }
 }

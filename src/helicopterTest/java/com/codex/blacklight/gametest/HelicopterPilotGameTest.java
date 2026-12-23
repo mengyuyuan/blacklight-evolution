@@ -32,6 +32,21 @@ public final class HelicopterPilotGameTest {
         final ServerLevel level;final int x;final List<Entity> entities=new ArrayList<>();final Map<Long,Boolean> forced=new HashMap<>();
         Fixture(GameTestHelper h,int x){this.level=h.getLevel();this.x=x;
             for(int cx=(x-32)>>4;cx<=(x+32)>>4;cx++)for(int cz=-2;cz<=2;cz++){long key=net.minecraft.world.level.ChunkPos.asLong(cx,cz);forced.put(key,level.getForcedChunks().contains(key));level.setChunkForced(cx,cz,true);}
+            // This headless runner can advance many game ticks during a single I/O wait.
+            // Wait only during setup, before spawning actors or starting any timed behavior.
+            long start=System.nanoTime();
+            for(long key:forced.keySet()){
+                var chunk=new net.minecraft.world.level.ChunkPos(key);
+                var pos=new BlockPos(chunk.getMiddleBlockX(),81,chunk.getMiddleBlockZ());
+                while(!level.isPositionEntityTicking(pos)){
+                    if(System.nanoTime()-start>5_000_000_000L){
+                        close();
+                        h.fail("Test arena did not become entity-ticking at "+chunk+" (fixture x="+x+")");
+                        return;
+                    }
+                    if(!level.getChunkSource().pollTask())java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
+                }
+            }
             for(var old:level.getEntitiesOfClass(Entity.class,new net.minecraft.world.phys.AABB(x-24,75,-24,x+24,115,28),e->!(e instanceof net.minecraft.world.entity.player.Player)))old.discard();
             h.runAfterDelay(20,()->{for(var old:level.getEntitiesOfClass(Entity.class,new net.minecraft.world.phys.AABB(x-24,75,-24,x+24,115,28),e->!(e instanceof net.minecraft.world.entity.player.Player)&& !entities.contains(e) && !(e instanceof net.minecraftforge.entity.PartEntity<?> part && entities.contains(part.getParent()))))old.discard();});
             for(int dx=-20;dx<=20;dx++)for(int z=-20;z<=24;z++){
@@ -288,17 +303,24 @@ public final class HelicopterPilotGameTest {
             h.assertTrue(b.seat().x>0&&b.controlSeat().x<0,"strike the right operator, enter the left pilot seat");
             var button=new com.codex.blacklight.network.VehicleBoardingPayload(craft.getUUID(),b.began());
             h.runAfterDelay(b.approach(),()->h.assertTrue(button.handle(p)&&!button.handle(p),"one stroke per window"));
-            h.runAfterDelay(b.stop()-b.strokeGain()+1,()->{
+            h.runAfterDelay(b.stop()+1,()->{
                 h.assertTrue(button.handle(p)&&!button.handle(p),"second stroke");
                 h.assertTrue(craft.pilot().hijack().openness(0)>.7f&&crew.stream().allMatch(s->s.getVehicle()==craft),"opening has moved with both crew still present");
             });
-            h.runAfterDelay(b.extract()-2*b.strokeGain()+3,()->{
+            h.runAfterDelay(b.extract()-2,()->{
+                var action=craft.pilot().hijack().boarding();
+                h.assertTrue(action!=null&&action.early()>=0&&action.late()>=0
+                        &&action.tick(f.level.getGameTime())==b.extract()-2
+                        &&crew.stream().allMatch(s->s.getVehicle()==craft)
+                        &&craft.pilot().lease(p.getUUID())==null,"both strokes preserve the paired absorption timing");
+            });
+            h.runAfterDelay(b.extract()+3,()->{
                 h.assertTrue(craft.getPassengers().size()==1&&craft.pilot().lease(p.getUUID())==null,"all original seats empty during entry");
                 h.assertTrue(crew.stream().filter(s->b.driver(s.getUUID())).anyMatch(Entity::isRemoved)
                         &&crew.stream().filter(s->!b.driver(s.getUUID())).allMatch(Entity::isAlive),
                         "the near copilot is consumed, all others are spared");
             });
-            h.runAfterDelay(b.complete()-2*b.strokeGain()+2,()->{try(f){
+            h.runAfterDelay(b.complete()+2,()->{try(f){
                 h.assertTrue(craft.pilot().slot(p.getUUID())==0&&craft.pilot().lease(p.getUUID())!=null&&!button.handle(p),"right hand entry ends in pilot slot and invalidates old strokes");
             }h.succeed();});
         });

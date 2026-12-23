@@ -34,7 +34,7 @@ public final class HelicopterBlastGameTest {
     @GameTest(template="helicopter_arena",batch="blastRings",timeoutTicks=260)
     public static void realGrowingRingsUseSourceRatiosAndNeverStackEvenWithoutHurtImmunity(GameTestHelper h){run(h,0,f->{
         if(f.frame==5)f.launch();if(f.blast==null)return;int age=f.blast.blastAge();
-        f.loss(0,100);f.loss(1,age>=1?20:0);f.loss(2,age>=2?7:0);f.loss(3,age>=4?3:0);f.loss(4,0);
+        f.loss(0,300);f.loss(1,age>=1?60:0);f.loss(2,age>=2?21:0);f.loss(3,age>=4?9:0);f.loss(4,0);
         if(age>=10)f.pass("four-rings-once");
     });}
     @GameTest(template="helicopter_arena",batch="blastReload",timeoutTicks=280)
@@ -42,24 +42,24 @@ public final class HelicopterBlastGameTest {
         if(f.frame==5)f.launch();if(f.blast==null)return;int age=f.blast.blastAge();
         if(age==1&&!f.changed){var tag=new CompoundTag();f.blast.saveWithoutId(tag);f.blast.discard();tag.putUUID("UUID",UUID.randomUUID());f.blast=ModEntities.HELLFIRE_BLAST.get().create(f.area.level);f.blast.load(tag);h.assertTrue(f.area.level.addFreshEntity(f.blast),"restored native blast");f.area.entities.add(f.blast);f.changed=true;}
         if(age==2&&!f.checked){f.offsets[4]=new Vec3(0,0,6);f.position(4);f.checked=true;}
-        if(age>=8){h.assertTrue(f.changed&&f.checked,"reload and late entry happened");f.loss(0,100);f.loss(1,20);f.loss(2,7);f.loss(3,3);f.loss(4,7);f.pass("reload-and-late-entry");}
+        if(age>=8){h.assertTrue(f.changed&&f.checked,"reload and late entry happened");f.loss(0,300);f.loss(1,60);f.loss(2,21);f.loss(3,9);f.loss(4,21);f.pass("reload-and-late-entry");}
     });}
     @GameTest(template="helicopter_arena",batch="blastWall",timeoutTicks=260)
     public static void laterRingsRespectAnActualWallAndCannotHitTheirOriginator(GameTestHelper h){run(h,2,f->{
         if(f.frame==1){f.offsets[3]=new Vec3(8,0,0);f.owner.setPos(f.center.add(0,-1,.5));for(int y=96;y<=104;y++)for(int z=-3;z<=3;z++)f.area.level.setBlock(new BlockPos(f.area.x+4,y,z),Blocks.BEDROCK.defaultBlockState(),2);}
         f.owner.setDeltaMovement(Vec3.ZERO);f.owner.invulnerableTime=0;
-        if(f.frame==5)f.launch();if(f.blast!=null&&f.blast.blastAge()>=8){f.loss(0,100);f.loss(1,20);f.loss(2,7);f.loss(3,0);f.loss(4,0);h.assertTrue(f.owner.getHealth()==f.ownerHealth,"originator remains protected across all rings");f.pass("wall-and-owner-protection");}
+        if(f.frame==5)f.launch();if(f.blast!=null&&f.blast.blastAge()>=8){f.loss(0,300);f.loss(1,60);f.loss(2,21);f.loss(3,0);f.loss(4,0);h.assertTrue(f.owner.getHealth()==f.ownerHealth,"originator remains protected across all rings");f.pass("wall-and-owner-protection");}
     });}
     @GameTest(template="helicopter_arena",batch="blastOwner",timeoutTicks=260)
     public static void removingTheDamageOwnerCancelsPendingOuterDamage(GameTestHelper h){run(h,3,f->{
         if(f.frame==5){f.launch();f.owner.discard();}
-        if(f.blast!=null&&f.frame>=10){h.assertTrue(f.blast.isRemoved(),"orphaned blast removed");f.loss(0,100);for(int i=1;i<5;i++)f.loss(i,0);f.pass("missing-owner");}
+        if(f.blast!=null&&f.frame>=10){h.assertTrue(f.blast.isRemoved(),"orphaned blast removed");f.loss(0,300);for(int i=1;i<5;i++)f.loss(i,0);f.pass("missing-owner");}
     });}
     @GameTest(template="helicopter_arena",batch="blastExpiry",timeoutTicks=320)
     public static void realBlastExpiresAtThreeSecondsAndAStaleReloadCannotReplayDamage(GameTestHelper h){run(h,4,f->{
         if(f.frame==5){f.launch();var tag=new CompoundTag();f.blast.saveWithoutId(tag);tag.putUUID("UUID",UUID.randomUUID());tag.putLong("BlastLastTick",f.area.level.getGameTime()-100);var stale=ModEntities.HELLFIRE_BLAST.get().create(f.area.level);stale.load(tag);f.area.level.addFreshEntity(stale);f.area.entities.add(stale);}
         if(f.blast!=null&&f.blast.blastAge()>=59&&!f.blast.isRemoved())f.checked=true;
-        if(f.frame>=68){h.assertTrue(f.checked&&f.blast.isRemoved(),"native entity remains through final lifetime then removes");f.loss(0,100);f.loss(1,20);f.loss(2,7);f.loss(3,3);f.loss(4,0);f.pass("lifetime-and-stale-reload");}
+        if(f.frame>=68){h.assertTrue(f.checked&&f.blast.isRemoved(),"native entity remains through final lifetime then removes");f.loss(0,300);f.loss(1,60);f.loss(2,21);f.loss(3,9);f.loss(4,0);f.pass("lifetime-and-stale-reload");}
     });}
     @GameTest(template="helicopter_arena",batch="blastHulls",timeoutTicks=280)
     public static void outerRingHitsTheRealTankHullOnceAndKeepsBothCrewsProtected(GameTestHelper h){run(h,5,f->{
@@ -73,6 +73,6 @@ public final class HelicopterBlastGameTest {
             var surface=shape.closestPoint(new com.codex.blacklight.military.vehicle.VehicleDefinition.Vec3(f.tank.getX(),f.tank.getY(),f.tank.getZ()),f.tank.getYRot(),new com.codex.blacklight.military.vehicle.VehicleDefinition.Vec3(f.center.x,f.center.y,f.center.z));
             double distance=f.center.distanceTo(new Vec3(surface.x(),surface.y(),surface.z()));h.assertTrue(distance>4&&distance<7,"actual oriented hull lies in source third ring: "+distance);f.launch();
         }
-        if(f.blast!=null&&f.blast.blastAge()>=8){h.assertTrue(Math.abs(f.tankHealth-f.tank.health()-.7)<.01,"outer 1.4 damage passes heavy armor once");h.assertTrue(f.friend.health()==f.friendHealth,"allied hull remains protected in later rings");f.loss(2,0);h.assertTrue(f.owner.getHealth()==f.ownerHealth,"seated crews cannot receive simultaneous hull and living damage");f.pass("outer-ring-hulls");}
+        if(f.blast!=null&&f.blast.blastAge()>=8){h.assertTrue(Math.abs(f.tankHealth-f.tank.health()-2.1)<.01,"outer 4.2 damage passes heavy armor once");h.assertTrue(f.friend.health()==f.friendHealth,"allied hull remains protected in later rings");f.loss(2,0);h.assertTrue(f.owner.getHealth()==f.ownerHealth,"seated crews cannot receive simultaneous hull and living damage");f.pass("outer-ring-hulls");}
     });}
 }

@@ -20,7 +20,11 @@ public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopte
         pose.mulPose(Axis.XP.rotation(entity.mechanics().nose(partial)));
         model.pose(entity,partial);
         model.render(pose,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,entity.dents());
-        BoardingAbsorption.render(pose,buffers,light,entity.pilot().hijack().boarding(),entity.level().getGameTime(),partial);
+        var boarding=entity.pilot().hijack().boarding();
+        long now=entity.level().getGameTime();
+        if(boarding!=null&&entity.distanceToSqr(net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())<32*32)
+            HatchSparks.render(pose,buffers,light,null,boarding,boarding.time(now,partial));
+        BoardingAbsorption.render(pose,buffers,light,boarding,now,partial);
         pose.popPose();ropes(entity,partial,pose,buffers);super.render(entity,yaw,partial,pose,buffers,light);
     }
     @Override public boolean shouldRender(BlackwatchHelicopter entity,net.minecraft.client.renderer.culling.Frustum frustum,double x,double y,double z){

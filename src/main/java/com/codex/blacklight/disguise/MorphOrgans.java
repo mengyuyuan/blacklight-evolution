@@ -28,15 +28,32 @@ public final class MorphOrgans {
         RAM(TissueCore.HORN, "冲角", "低肩冲撞", 64,5, "地面蓄力后冲撞，可小幅转向，撞墙或命中即停"),
         GLIDE(TissueCore.PATAGIAL_WING, "翼膜", "翼膜缓降", 70,2, "空中展开翼膜，大幅减缓下降，落地收拢"),
         SWIM(TissueCore.CAUDAL_PROPULSOR, "尾鳍", "摆尾突进", 36,2, "仅在水中，沿视线方向快速游进"),
-        SPRING(TissueCore.HYDRAULIC, "液压", "液压弹跳", 46,3, "从地面蹬起，保留原有水平动量");
+        SPRING(TissueCore.HYDRAULIC, "液压", "液压弹跳", 46,3, "从地面蹬起，保留原有水平动量"),
+        SCYTHE(TissueCore.BLADE, "刃肢", "刃肢横扫", 43,4, "前方横扫，最多劈中三名目标"),
+        CLUB(TissueCore.CLUB, "重槌", "甲槌震地", 68,6, "需要着地，震退脚下四格内的敌人"),
+        REEL(TissueCore.TONGUE, "弹舌", "弹舌牵引", 58,4, "弹射舌尖，把准星前方的目标拉近"),
+        STING(TissueCore.CNIDOCYTE, "刺丝", "刺丝放电", 46,3, "短距刺击，使被刺中的目标减速"),
+        ARC(TissueCore.ELECTRIC_ORGAN, "电器官", "电脉冲", 82,6, "向周围放电，水中范围扩大"),
+        VOLLEY(TissueCore.QUILL_FIELD, "棘刺", "棘刺齐射", 56,5, "向准星附近的不同目标发射至多五枚棘刺"),
+        VENOM(TissueCore.VENOM_GLAND, "毒腺", "毒液喷射", 66,4, "发射毒液，持续伤害单个目标"),
+        ACID(TissueCore.CORROSIVE_GLAND, "蚀腺", "腐蚀喷雾", 83,5, "对前方目标造成伤害和虚弱"),
+        FLARE(TissueCore.BIPARTITE_REACTOR, "反应腔", "灼热喷流", 88,6, "向前方喷射灼热气流，点燃被击中的目标"),
+        WEB(TissueCore.SILK_GLAND, "丝腺", "捕猎丝网", 74,4, "射出一束丝网，短暂束缚准星前的敌人"),
+        CLOUD(TissueCore.INK_SAC, "墨囊", "墨幕脱身", 100,4, "喷开浓墨遮蔽视线，干扰近身追兵"),
+        BRACE(TissueCore.ROLLING_SHIELD, "卷甲", "卷甲硬化", 132,6, "蜷缩硬化，短时抵抗伤害并减慢移动"),
+        VEIL(TissueCore.CHROMATOPHORE, "色素层", "拟态隐匿", 152,6, "短时获得隐身效果，身上的装备仍然可见"),
+        PING(TissueCore.ECHOLOCATION, "回声", "回声定位", 104,3, "以回声探测附近敌人的数量和最近方位"),
+        KNIT(TissueCore.BLASTEMA_NICHE, "芽基", "应急再生", 150,7, "受伤时启动再生，分次恢复生命");
         final TissueCore core;
-        final String label, name, description;
+        final String label, name, description, translation, skillId;
         final int cooldown,cost;
         Ability(TissueCore core,String label,String name,int cooldown,int cost,String description){
             this.core=core;this.label=label;this.name=name;this.cooldown=cooldown;this.cost=cost;
             this.description=description;
+            this.skillId="organ:"+core.id;
+            this.translation="morph.blacklight.skill."+name().toLowerCase(java.util.Locale.ROOT);
         }
-        String id(){return "organ:"+core.id;}
+        String id(){return skillId;}
         CapturedSkill skill(int key){
             return new CapturedSkill(id(),name,CapturedSkill.SkillKind.PRESET_BOSS,cooldown,key,
                     description+" · "+cost+" 生物质");
@@ -44,7 +61,7 @@ public final class MorphOrgans {
     }
 
     private static final Ability[] ACTIONS=Ability.values();
-    private static Ability ability(TissueCore core){
+    static Ability ability(TissueCore core){
         for(var action:ACTIONS)if(action.core==core)return action;
         return null;
     }
@@ -56,18 +73,59 @@ public final class MorphOrgans {
         if(core==TissueCore.GILL_LAMELLA)return "鳃片";
         if(core==TissueCore.SETAL_PAD)return "刚毛垫";
         var active=ability(core);
-        return active==null?"":active.label;
+        if(active!=null)return active.label;
+        if(core==null)return "";
+        var def=TissueOrganCatalog.get(core.key());
+        return def==null?"":def.name();
     }
-    static String label(CompoundTag appearance) {
-        if(!MorphGrafts.eligible(appearance))return "";
-        String result=trait(MorphGrafts.nativeCore(appearance));
-        if(!appearance.contains(MorphGrafts.KEY,7))return result;
-        for(var core:MorphGrafts.grafts(appearance)){
-            String name=trait(core);
-            if(!name.isEmpty())result+=result.isEmpty()?name:"+"+name;
+    /** Keep stored legacy names stable. A player's language belongs to the client. */
+    static Component label(CompoundTag appearance) {
+        if (!MorphGrafts.eligible(appearance)) return null;
+        var nativeCore = MorphGrafts.nativeCore(appearance);
+        var cores = MorphGrafts.grafts(appearance);
+        int size = cores.size() + (nativeCore != null ? 1 : 0);
+        if (size == 0) return null;
+        var out = Component.empty();
+        int shown = 0;
+        if (nativeCore != null) {
+            out.append(coreName(nativeCore));
+            shown++;
         }
-        return result;
+        for (var core : cores) {
+            if (shown >= 2) break;
+            if (shown++ > 0) out.append(" + ");
+            out.append(coreName(core));
+        }
+        if (shown < size) out.append(" +" + (size - shown));
+        return out;
     }
+
+    private static Component coreName(TissueCore core) {
+        return Component.translatableWithFallback("upgrade.blacklight." + core.id, trait(core));
+    }
+
+    public static String skillName(CapturedSkill skill) {
+        var a = action(skill.skillId());
+        return a == null ? skill.displayName()
+                : net.minecraft.locale.Language.getInstance().getOrDefault(a.translation, a.name);
+    }
+
+    static Component skillComponent(CapturedSkill skill) {
+        var a = action(skill.skillId());
+        return a == null ? Component.literal(skill.displayName())
+                : Component.translatableWithFallback(a.translation, a.name);
+    }
+
+    public static String skillHint(CapturedSkill skill) {
+        var a = action(skill.skillId());
+        return a == null ? skill.meta()
+                : Component.translatableWithFallback(a.translation + ".tip", a.description + " · %s 生物质", a.cost).getString();
+    }
+
+    private static String text(String key, String fallback, Object... args) {
+        return Component.translatableWithFallback("morph.blacklight."+key, fallback, args).getString();
+    }
+
     public static List<String> details(DisguiseIdentity id) {
         if(!id.profile().stats().nativeInfected() || !MorphGrafts.eligible(id.appearance()))return List.of();
         var app=id.appearance();
@@ -76,18 +134,36 @@ public final class MorphOrgans {
         if(nativeCore==null && cores.isEmpty())return List.of();
         var lines=new ArrayList<String>();
         long age=app.getLong(app.contains("BlacklightHost",10)?"BlacklightTissueAge":"BlacklightNativeAge");
-        String phase=age<TissueGrowth.MATURITY_TICKS?"幼生":age<TissueGrowth.HYPERTROPHY_TICKS?"成熟":
-                age<TissueGrowth.ANCIENT_TICKS?"增生":"远古";
+        String phase=age<TissueGrowth.MATURITY_TICKS?text("young","幼生"):
+                age<TissueGrowth.HYPERTROPHY_TICKS?text("mature","成熟"):
+                age<TissueGrowth.ANCIENT_TICKS?text("grown","增生"):text("ancient","远古");
+        String passiveTag = text("passive","[被动]") + " ";
         int n=cores.size();
         if(nativeCore!=null)cores.add(nativeCore);
         int visual=0,overflow=0;
+        var passive=new java.util.LinkedHashMap<MorphPhysiology.Function,Integer>();
         for(var c:cores){
-            if(c==TissueCore.GILL_LAMELLA)lines.add("[被动] 鳃片 · 水下呼吸");
-            else if(c==TissueCore.SETAL_PAD)lines.add("[被动] 刚毛垫 · 贴墙爬行");
-            else if(ability(c)==null)visual++;
-            else if(id.profile().skills().stream().noneMatch(s->s.skillId().equals(ability(c).id())))overflow++;
+            if(c==TissueCore.GILL_LAMELLA)lines.add(passiveTag + text("gill","鳃片 · 水下呼吸"));
+            else if(c==TissueCore.SETAL_PAD)lines.add(passiveTag + text("grip","刚毛垫 · 贴墙爬行"));
+            else if(ability(c)==null){
+                visual++;
+                passive.merge(MorphPhysiology.function(c),1,Integer::sum);
+            }
+            else if(id.activeSkills().stream().noneMatch(s->s.skillId().equals(ability(c).id())))overflow++;
         }
-        lines.add(0,phase+" · 后天器官 "+n+(visual>0?" · 无独立技能 "+visual:"")+(overflow>0?" · 未入槽 "+overflow:""));
+        if(!passive.isEmpty()){
+            var grouped=new ArrayList<String>();
+            passive.forEach((group,count)->grouped.add(text("trait."+group.name().toLowerCase(java.util.Locale.ROOT), group.label)+(count>1?" ×"+count:"")));
+            for(int i=0;i<Math.min(9,grouped.size());i+=3)
+                lines.add(passiveTag+String.join(" · ",grouped.subList(i,Math.min(i+3,grouped.size()))));
+            if(grouped.size()>9)lines.add(text("more","另有 %s 类被动生效",grouped.size()-9));
+        }
+        int passives = visual + (cores.contains(TissueCore.GILL_LAMELLA) ? 1 : 0)
+                + (cores.contains(TissueCore.SETAL_PAD) ? 1 : 0);
+        lines.add(0,phase+text("acquired"," · 后天器官 %s",n)
+                +(passives>0?text("total"," · 被动 %s",passives):"")
+                +(overflow>0?text("reserve"," · 未入槽 %s",overflow):""));
+        if(overflow>0)lines.add(text("rotate","在技能栏点「切换」轮换主器官，保留原按键"));
         return lines;
     }
     static MorphProfile restore(MorphProfile profile, CompoundTag appearance) {
@@ -129,7 +205,8 @@ public final class MorphOrgans {
     // Only a newly extracted species binding may move. Existing profiles keep their user keys.
     static List<CapturedSkill> fresh(List<CapturedSkill> skills,CompoundTag tag){
         if(!MorphGrafts.eligible(tag))return skills;
-        if(resolve(tag)==null && MorphGrafts.grafts(tag).stream().noneMatch(c->ability(c)!=null))return skills;
+        if(skills.size()>=MorphProfile.MAX_SKILLS
+                || resolve(tag)==null && MorphGrafts.grafts(tag).stream().noneMatch(c->ability(c)!=null))return skills;
         for(int i=0;i<skills.size();i++){
             var sk=skills.get(i);
             if(sk.kind()!=CapturedSkill.SkillKind.SPECIES_TRAIT || sk.boundKeyCode()!=MorphKeyPool.MOUSE_RIGHT)continue;
@@ -187,12 +264,14 @@ public final class MorphOrgans {
                 break;
             }
         }
-        if(next.size()>=MorphProfile.MAX_SKILLS)next.remove(next.size()-1);
+        // A full species loadout remains intact. The organ selector temporarily overlays slot 2.
+        if(next.size()>=MorphProfile.MAX_SKILLS)return existing;
         next.add(1,a.skill(key));
         return List.copyOf(next);
     }
 
     private static Ability action(String id){
+        if (id == null || !id.startsWith("organ:")) return null;
         for(var a:ACTIONS)if(a.id().equals(id))return a;
         return null;
     }
@@ -215,9 +294,18 @@ public final class MorphOrgans {
         return 0;
     }
 
-    static String bearing(float yaw, Vec3 delta){
-        double angle=Math.atan2(-delta.x,delta.z)-Math.toRadians(yaw);
-        return new String[]{"正前","右前","右侧","右后","身后","左后","左侧","左前"}[Math.floorMod((int)Math.round(angle*4/Math.PI),8)];
+    private static final String[] BEARINGS = {"正前","右前","右侧","右后","身后","左后","左侧","左前"};
+
+    private static int sector(float yaw, Vec3 delta){
+        double angle = Math.atan2(-delta.x,delta.z) - Math.toRadians(yaw);
+        return Math.floorMod((int)Math.round(angle*4/Math.PI),8);
+    }
+
+    static String bearing(float yaw, Vec3 delta){ return BEARINGS[sector(yaw,delta)]; }
+
+    static Component direction(float yaw, Vec3 delta) {
+        int sector = sector(yaw,delta);
+        return Component.translatableWithFallback("morph.blacklight.bearing."+sector, BEARINGS[sector]);
     }
 
     static LivingEntity scent(ServerPlayer player){
@@ -261,7 +349,8 @@ public final class MorphOrgans {
         private float charge;
         private LivingEntity tracked;
         boolean active(){return action!=null;}
-        boolean committed(){return action==Ability.LEAP || action==Ability.RAM;}
+        boolean committed(){return action==Ability.LEAP || action==Ability.RAM
+                || action!=null && GraftAction.extended(action) && last-started<=GraftAction.windup(action);}
 
         boolean gliding(){return action==Ability.GLIDE;}
 
@@ -276,6 +365,7 @@ public final class MorphOrgans {
                 var genes=body instanceof BlacklightInfectedHost h?h.tissueInheritance():NativeTissue.inheritance(body);
                 if(!MorphGrafts.usable(genes.organ(a.core)))return false;
             }
+            if(GraftAction.extended(a) && !GraftAction.available(a,player))return false;
             if(a==Ability.GLIDE && !canGlide(player))return false;
             if((a==Ability.RAM || a==Ability.SPRING) && (!player.onGround() || player.isInWater() || player.isInLava()))return false;
             if(a==Ability.SWIM && !player.isInWater())return false;
@@ -291,11 +381,14 @@ public final class MorphOrgans {
                 ModAttachments.syncData(player,ModAttachments.PLAYER_STATE);
             }
             tracked=prey;
-            action=a;this.charge=charge;last=started=now;previous=player.position();
+            action=a;this.charge=Float.isFinite(charge)?Math.max(0,Math.min(1,charge)):0;last=started=now;previous=player.position();
             direction=Vec3.directionFromRotation(0,player.getYRot());
             player.getPersistentData().putLong(key,now+a.cooldown);
             present(body,a.core,direction);
-            if(a==Ability.SCENT){
+            if(GraftAction.extended(a)){
+                direction=player.getLookAngle().normalize();
+                GraftAction.charge(player,a,direction);
+            }else if(a==Ability.SCENT){
                 report(player);player.playSound(SoundEvents.WOLF_PANT,.55F,.88F);
             }else if(a==Ability.SWIM){
                 var push=player.getLookAngle().normalize().scale(1.02+.3*charge);
@@ -320,9 +413,10 @@ public final class MorphOrgans {
         }
         private void report(ServerPlayer p){
             Vec3 relative=tracked.position().subtract(p.position());
-            String elevation=relative.y>3?" · 上方":relative.y< -3?" · 下方":"";
-            p.displayClientMessage(Component.literal("循迹  "+bearing(p.getYRot(),relative)+elevation+"  "
-                    +Math.round(relative.length())+" 格  ").append(tracked.getName()),true);
+            Component elevation = relative.y > 3 ? Component.translatable("morph.blacklight.above")
+                    : relative.y < -3 ? Component.translatable("morph.blacklight.below") : Component.empty();
+            p.displayClientMessage(Component.translatable("morph.blacklight.scent",
+                    direction(p.getYRot(),relative), elevation, Math.round(relative.length()), tracked.getName()),true);
         }
         private void stop(Mob body){
             if(!(body instanceof BlacklightInfectedHost h) || h.organActionCore()==action.core)present(body,null,Vec3.ZERO);
@@ -337,7 +431,11 @@ public final class MorphOrgans {
             if(last==now)return;
             last=now;
             int t=(int)(now-started);
-            if(action==Ability.SCENT){
+            if(GraftAction.extended(action)){
+                int release=GraftAction.windup(action);
+                if(t==release)GraftAction.release(p,action,direction,charge);
+                if(t>=release+7){stop(body);return;}
+            }else if(action==Ability.SCENT){
                 if(t>=28 || !MorphSkillExecutor.isValidSkillTarget(p,tracked) || tracked.level()!=p.level()
                         || p.distanceToSqr(tracked)>576 || tracked.isInvisibleTo(p) || !p.hasLineOfSight(tracked))stop(body);
                 else if(t%5==0)report(p);

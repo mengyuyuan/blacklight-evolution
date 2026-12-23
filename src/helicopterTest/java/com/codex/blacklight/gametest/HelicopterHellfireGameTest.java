@@ -48,7 +48,7 @@ public final class HelicopterHellfireGameTest {
     public static void realGuidedMissileHitsAMovingTargetOutsideItsLaunchRay(GameTestHelper h){run(h,1,f->{
         f.targetAt(new Vec3(40,0,f.frame*.3));f.target.setDeltaMovement(0,0,.3);
         if(f.missile==null)f.launch(Vec3.ZERO);
-        if(f.frame>2&&f.target.getHealth()<f.health){h.assertTrue(f.missile.isRemoved()&&f.target.position().z>4&&f.missile.position().z>4,"moving target and actual missile both left the launch ray");double expected=20*com.codex.blacklight.power.CombatScale.units(f.target);h.assertTrue(Math.abs(f.health-f.target.getHealth()-expected)<.01,"one direct Hellfire hit passes through the real health-unit conversion exactly once, expected="+expected+" actual="+(f.health-f.target.getHealth()));f.pass("moving-intercept");}
+        if(f.frame>2&&f.target.getHealth()<f.health){h.assertTrue(f.missile.isRemoved()&&f.target.position().z>4&&f.missile.position().z>4,"moving target and actual missile both left the launch ray");double expected=60*com.codex.blacklight.power.CombatScale.units(f.target);h.assertTrue(Math.abs(f.health-f.target.getHealth()-expected)<.01,"one direct Hellfire hit passes through the real health-unit conversion exactly once, expected="+expected+" actual="+(f.health-f.target.getHealth()));f.pass("moving-intercept");}
     });}
     @GameTest(template="helicopter_arena",batch="hellfireReload",timeoutTicks=450)
     public static void realProjectileReloadPreservesFlightAndHitsWithoutRestarting(GameTestHelper h){run(h,2,f->{

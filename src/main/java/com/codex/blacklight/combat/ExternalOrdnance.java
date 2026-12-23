@@ -58,7 +58,7 @@ public final class ExternalOrdnance {
 
     private static boolean clear(ServerPlayer player, Entity emitter, Vec3 start, Vec3 contact) {
         var level = player.serverLevel();
-        return VehicleDamageBridge.loaded(level, start, contact)
+        return com.codex.blacklight.military.aircraft.HelicopterShotPath.loaded(level, start, contact)
                 && level.clip(new ClipContext(start, contact, ClipContext.Block.COLLIDER,
                     ClipContext.Fluid.NONE, emitter)).getType() == HitResult.Type.MISS;
     }
@@ -89,7 +89,7 @@ public final class ExternalOrdnance {
     }
 
     public static int blast(ServerPlayer owner, WeaponDefinition weapon, Vec3 center, OrdnanceProjectile projectile) {
-        double radius = Math.min(4, weapon.radius());
+        double radius = Math.min(6,weapon.radius());
         if (!(radius > 0) || !(weapon.damage() > 0) || weapon.kind() == WeaponDefinition.Kind.INFECTION) return 0;
         int hits = 0, checked = 0;
         var region = new AABB(center, center).inflate(radius + 4);
@@ -98,7 +98,7 @@ public final class ExternalOrdnance {
             var surface = ExternalHull.closest(hull, center);
             double distance = center.distanceTo(surface);
             if (distance > radius) continue;
-            float damage = weapon.damage() * (float)Math.max(.2, 1 - distance / radius);
+            float damage = weapon.damage() * com.codex.blacklight.firearms.OrdnanceTuning.falloff(weapon,distance);
             if (hit(owner, hull, projectile, center, surface, damage, true)) hits++;
         }
         return hits;

@@ -5,7 +5,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 /** Shared rules, independently stored operations in each actual dimension. */
 public final class MilitaryCampaignConfig {
     public static final ForgeConfigSpec SPEC;
-    public static final ForgeConfigSpec.BooleanValue ENABLED, NATURAL_BASES, REINFORCEMENTS, VEHICLE_PATROLS;
+    public static final ForgeConfigSpec.BooleanValue ENABLED, NATURAL_BASES, REINFORCEMENTS, THREAT_RESPONSE, VEHICLE_PATROLS;
     public static final ForgeConfigSpec.IntValue INTERVAL, RANGE, SQUAD, ACTIVE, TIMEOUT, COOLDOWN,
             SABOTAGE, RECOVERY, REDUCTION, SECURED_PRESSURE, SURVIVORS, DESTROY_REWARD, INFILTRATE_REWARD,
             REINFORCEMENT_INTERVAL, FIELD_LIMIT, FIELD_LIFETIME, VEHICLE_PATROL_LIMIT, VEHICLE_PATROL_INTERVAL;
@@ -17,6 +17,7 @@ public final class MilitaryCampaignConfig {
         VEHICLE_PATROL_LIMIT=b.comment("每维度自动巡逻车辆总上限。未加载的红区巡逻车保留名额，防止跑图和重进刷出无限车队。").defineInRange("vehiclePatrolLimit",2,0,8);
         VEHICLE_PATROL_INTERVAL=b.comment("红区随机尝试派入一辆巡逻车的间隔刻数，一秒20刻；每次最多检查12个已加载落点。遵守刷怪规则、红区和驻军人数上限。").defineInRange("vehiclePatrolIntervalTicks",400,100,240000);
         REINFORCEMENTS=b.comment("红区持续派入地面增援，使用新编队和有限弹药，不重置原驻军。遵守刷怪规则和人数预算。").define("redZoneReinforcements",true);
+        THREAT_RESPONSE=b.comment("军方目击玩家攻击军人后，根据威胁调整红区增援的落点和编制。共用红区派遣间隔和人数上限。").define("witnessedThreatResponse",true);
         REINFORCEMENT_INTERVAL=b.comment("红区尝试补充一队增援的间隔；一秒20刻。无有效加载地面时等待。").defineInRange("reinforcementIntervalTicks",400,100,240000);
         FIELD_LIMIT=b.comment("每维度同时加载的增援人数上限，且受总驻军上限约束，不随玩家数倍增。").defineInRange("fieldPersonnelLimit",24,0,64);
         FIELD_LIFETIME=b.comment("增援最大实际活动寿命；超时撤离，远离玩家后退场。停服不累计。").defineInRange("fieldLifetimeTicks",12000,1200,240000);

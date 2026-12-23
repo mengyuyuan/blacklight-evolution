@@ -85,6 +85,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/none/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/none/swing_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
       }
     ]
   },
@@ -105,6 +117,18 @@
       },
       {
         "name": "blacklight:weapons/none_hit_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/hit_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -131,6 +155,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/heavy_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -151,6 +187,12 @@
       },
       {
         "name": "blacklight:weapons/none_ground_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/ground_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -177,6 +219,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/none/morph_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -197,6 +245,18 @@
       },
       {
         "name": "blacklight:weapons/claws_swing_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/claws/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/claws/swing_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
@@ -223,6 +283,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/hit_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -243,6 +315,18 @@
       },
       {
         "name": "blacklight:weapons/claws_heavy_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/heavy_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -269,6 +353,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/ground_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -289,6 +379,12 @@
       },
       {
         "name": "blacklight:weapons/claws_morph_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/claws/morph_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -315,6 +411,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/blade/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/blade/swing_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
       }
     ]
   },
@@ -335,6 +443,18 @@
       },
       {
         "name": "blacklight:weapons/blade_hit_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/hit_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -361,6 +481,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/heavy_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -381,6 +513,12 @@
       },
       {
         "name": "blacklight:weapons/blade_ground_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/ground_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -407,6 +545,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/blade/morph_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -427,6 +571,18 @@
       },
       {
         "name": "blacklight:weapons/hammerfists_swing_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/swing_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
@@ -453,6 +609,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/hit_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -473,6 +641,18 @@
       },
       {
         "name": "blacklight:weapons/hammerfists_heavy_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/heavy_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -499,6 +679,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/ground_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -519,6 +705,12 @@
       },
       {
         "name": "blacklight:weapons/hammerfists_morph_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/hammerfists/morph_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -545,6 +737,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/swing_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
       }
     ]
   },
@@ -565,6 +769,18 @@
       },
       {
         "name": "blacklight:weapons/whipfist_hit_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/hit_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -591,6 +807,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/heavy_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -611,6 +839,12 @@
       },
       {
         "name": "blacklight:weapons/whipfist_ground_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/ground_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -637,6 +871,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/whipfist/morph_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -657,6 +897,18 @@
       },
       {
         "name": "blacklight:weapons/muscle_mass_swing_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/swing_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/swing_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 20
@@ -683,6 +935,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/hit_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -703,6 +967,18 @@
       },
       {
         "name": "blacklight:weapons/muscle_mass_heavy_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/heavy_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -729,6 +1005,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/ground_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -749,6 +1031,12 @@
       },
       {
         "name": "blacklight:weapons/muscle_mass_morph_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/weapon/muscle_mass/morph_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -775,6 +1063,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/deploy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -795,6 +1089,12 @@
       },
       {
         "name": "blacklight:defense/armor_retract_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/retract_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -821,6 +1121,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/hit_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -841,6 +1153,12 @@
       },
       {
         "name": "blacklight:defense/armor_heavy_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/heavy_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -867,6 +1185,18 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/deflect_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/armor/deflect_5",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -887,6 +1217,12 @@
       },
       {
         "name": "blacklight:defense/shield_deploy_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/deploy_4",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -913,6 +1249,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/retract_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -933,6 +1275,18 @@
       },
       {
         "name": "blacklight:defense/shield_hit_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/hit_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/hit_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -959,6 +1313,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/heavy_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -979,6 +1339,18 @@
       },
       {
         "name": "blacklight:defense/shield_deflect_3",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/deflect_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/deflect_5",
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
@@ -1005,6 +1377,12 @@
         "volume": 1,
         "pitch": 1,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/defense/shield/break_4",
+        "volume": 1,
+        "pitch": 1,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1021,6 +1399,10 @@
       },
       {
         "name": "blacklight:infection/tension_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/tension_4",
         "attenuation_distance": 24
       }
     ]
@@ -1039,6 +1421,14 @@
       {
         "name": "blacklight:infection/swing_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/swing_4",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/swing_5",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1055,6 +1445,10 @@
       },
       {
         "name": "blacklight:infection/tear_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/tear_4",
         "attenuation_distance": 24
       }
     ]
@@ -1073,6 +1467,10 @@
       {
         "name": "blacklight:infection/pierce_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/pierce_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1089,6 +1487,10 @@
       },
       {
         "name": "blacklight:infection/crush_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/crush_4",
         "attenuation_distance": 24
       }
     ]
@@ -1107,6 +1509,10 @@
       {
         "name": "blacklight:infection/lash_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/lash_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1123,6 +1529,10 @@
       },
       {
         "name": "blacklight:infection/retract_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/retract_4",
         "attenuation_distance": 24
       }
     ]
@@ -1141,6 +1551,10 @@
       {
         "name": "blacklight:infection/launch_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/launch_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1158,6 +1572,10 @@
       {
         "name": "blacklight:infection/burst_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/burst_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1174,6 +1592,10 @@
       },
       {
         "name": "blacklight:infection/erupt_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/erupt_4",
         "attenuation_distance": 24
       }
     ]
@@ -1226,6 +1648,10 @@
       {
         "name": "blacklight:infection/mend_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/mend_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1243,6 +1669,10 @@
       {
         "name": "blacklight:infection/ground_3",
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/ground_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1250,17 +1680,27 @@
     "subtitle": "subtitles.blacklight.firearm.rifle",
     "sounds": [
       {
-        "name": "blacklight:firearms/rifle_1",
+        "name": "blacklight:field/firearm/rifle_1",
         "volume": 0.85,
         "pitch": 1
       },
       {
-        "name": "blacklight:firearms/rifle_2",
+        "name": "blacklight:field/firearm/rifle_2",
         "volume": 0.85,
         "pitch": 1
       },
       {
-        "name": "blacklight:firearms/rifle_3",
+        "name": "blacklight:field/firearm/rifle_3",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/rifle_4",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/rifle_5",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1270,14 +1710,20 @@
     "subtitle": "subtitles.blacklight.firearm.heavy",
     "sounds": [
       {
-        "name": "blacklight:firearms/rifle_1",
-        "volume": 0.85,
-        "pitch": 0.87
+        "name": "blacklight:field/firearm/heavy_1",
+        "volume": 0.85
       },
       {
-        "name": "blacklight:firearms/rifle_3",
-        "volume": 0.85,
-        "pitch": 0.87
+        "name": "blacklight:field/firearm/heavy_2",
+        "volume": 0.85
+      },
+      {
+        "name": "blacklight:field/firearm/heavy_3",
+        "volume": 0.85
+      },
+      {
+        "name": "blacklight:field/firearm/heavy_4",
+        "volume": 0.85
       }
     ]
   },
@@ -1285,12 +1731,22 @@
     "subtitle": "subtitles.blacklight.firearm.cannon",
     "sounds": [
       {
-        "name": "blacklight:firearms/cannon_1",
+        "name": "blacklight:field/firearm/cannon_1",
         "volume": 0.85,
         "pitch": 1
       },
       {
-        "name": "blacklight:firearms/cannon_2",
+        "name": "blacklight:field/firearm/cannon_2",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/cannon_3",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/cannon_4",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1300,7 +1756,17 @@
     "subtitle": "subtitles.blacklight.firearm.launcher",
     "sounds": [
       {
-        "name": "blacklight:vehicles/rocket",
+        "name": "blacklight:field/firearm/launcher_1",
+        "volume": 0.85,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/launcher_2",
+        "volume": 0.85,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/launcher_3",
         "volume": 0.85,
         "attenuation_distance": 32
       }
@@ -1310,12 +1776,22 @@
     "subtitle": "subtitles.blacklight.firearm.impact",
     "sounds": [
       {
-        "name": "blacklight:firearms/impact_1",
+        "name": "blacklight:field/firearm/impact_1",
         "volume": 0.85,
         "pitch": 1
       },
       {
-        "name": "blacklight:firearms/impact_2",
+        "name": "blacklight:field/firearm/impact_2",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/impact_3",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/impact_4",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1325,7 +1801,17 @@
     "subtitle": "subtitles.blacklight.firearm.reload_out",
     "sounds": [
       {
-        "name": "blacklight:firearms/reload_out",
+        "name": "blacklight:field/firearm/reload_out_1",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_out_2",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_out_3",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1335,7 +1821,17 @@
     "subtitle": "subtitles.blacklight.firearm.reload_insert",
     "sounds": [
       {
-        "name": "blacklight:firearms/reload_insert",
+        "name": "blacklight:field/firearm/reload_insert_1",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_insert_2",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_insert_3",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1345,7 +1841,17 @@
     "subtitle": "subtitles.blacklight.firearm.reload_bolt",
     "sounds": [
       {
-        "name": "blacklight:firearms/reload_bolt",
+        "name": "blacklight:field/firearm/reload_bolt_1",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_bolt_2",
+        "volume": 0.85,
+        "pitch": 1
+      },
+      {
+        "name": "blacklight:field/firearm/reload_bolt_3",
         "volume": 0.85,
         "pitch": 1
       }
@@ -1408,6 +1914,14 @@
         "name": "blacklight:vehicles/brake_air",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/brake_air_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/brake_air_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1418,6 +1932,14 @@
         "name": "blacklight:vehicles/brake_tread",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/brake_tread_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/brake_tread_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1428,6 +1950,18 @@
         "name": "blacklight:vehicles/strut",
         "attenuation_distance": 17,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/strut_2",
+        "attenuation_distance": 17
+      },
+      {
+        "name": "blacklight:field/vehicle/strut_3",
+        "attenuation_distance": 17
+      },
+      {
+        "name": "blacklight:field/vehicle/strut_4",
+        "attenuation_distance": 17
       }
     ]
   },
@@ -1438,6 +1972,14 @@
         "name": "blacklight:vehicles/turret_latch",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_latch_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_latch_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1448,6 +1990,50 @@
         "name": "blacklight:vehicles/canopy_latch",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/canopy_latch_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/canopy_latch_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "vehicle.boarding_plant": {
+    "subtitle": "subtitles.blacklight.vehicle.boarding_plant",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/boarding_plant",
+        "attenuation_distance": 24,
+        "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_plant_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_plant_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "vehicle.turret_load": {
+    "subtitle": "subtitles.blacklight.vehicle.turret_load",
+    "sounds": [
+      {
+        "name": "blacklight:vehicles/turret_load",
+        "attenuation_distance": 24,
+        "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_load_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_load_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1458,6 +2044,18 @@
         "name": "blacklight:vehicles/turret_strain",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_strain_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_strain_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_strain_4",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1468,6 +2066,14 @@
         "name": "blacklight:vehicles/turret_close",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_close_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_close_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1478,6 +2084,14 @@
         "name": "blacklight:vehicles/turret_inside",
         "attenuation_distance": 14,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_inside_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/vehicle/turret_inside_3",
+        "attenuation_distance": 14
       }
     ]
   },
@@ -1488,6 +2102,14 @@
         "name": "blacklight:vehicles/hinge_stop",
         "attenuation_distance": 24,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/hinge_stop_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/hinge_stop_3",
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1498,6 +2120,14 @@
         "name": "blacklight:vehicles/gear_touch",
         "attenuation_distance": 30,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/gear_touch_2",
+        "attenuation_distance": 30
+      },
+      {
+        "name": "blacklight:field/vehicle/gear_touch_3",
+        "attenuation_distance": 30
       }
     ]
   },
@@ -1513,6 +2143,14 @@
         "name": "blacklight:vehicles/autocannon_2",
         "attenuation_distance": 48,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/autocannon_3",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/vehicle/autocannon_4",
+        "attenuation_distance": 48
       }
     ]
   },
@@ -1528,6 +2166,14 @@
         "name": "blacklight:vehicles/coaxial_2",
         "attenuation_distance": 32,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/coaxial_3",
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/vehicle/coaxial_4",
+        "attenuation_distance": 32
       }
     ]
   },
@@ -1538,6 +2184,14 @@
         "name": "blacklight:vehicles/he_burst",
         "attenuation_distance": 78,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/he_burst_2",
+        "attenuation_distance": 78
+      },
+      {
+        "name": "blacklight:field/vehicle/he_burst_3",
+        "attenuation_distance": 78
       }
     ]
   },
@@ -1548,6 +2202,14 @@
         "name": "blacklight:vehicles/ap_hit",
         "attenuation_distance": 69,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/ap_hit_2",
+        "attenuation_distance": 69
+      },
+      {
+        "name": "blacklight:field/vehicle/ap_hit_3",
+        "attenuation_distance": 69
       }
     ]
   },
@@ -1558,6 +2220,14 @@
         "name": "blacklight:vehicles/auto_hit",
         "attenuation_distance": 52,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/auto_hit_2",
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/vehicle/auto_hit_3",
+        "attenuation_distance": 52
       }
     ]
   },
@@ -1568,6 +2238,14 @@
         "name": "blacklight:vehicles/wreck_tank",
         "attenuation_distance": 84,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_tank_2",
+        "attenuation_distance": 84
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_tank_3",
+        "attenuation_distance": 84
       }
     ]
   },
@@ -1578,6 +2256,14 @@
         "name": "blacklight:vehicles/wreck_apc",
         "attenuation_distance": 66,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_apc_2",
+        "attenuation_distance": 66
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_apc_3",
+        "attenuation_distance": 66
       }
     ]
   },
@@ -1588,6 +2274,14 @@
         "name": "blacklight:vehicles/wreck_truck",
         "attenuation_distance": 53,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_truck_2",
+        "attenuation_distance": 53
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_truck_3",
+        "attenuation_distance": 53
       }
     ]
   },
@@ -1598,6 +2292,14 @@
         "name": "blacklight:vehicles/wreck_helicopter",
         "attenuation_distance": 86,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_helicopter_2",
+        "attenuation_distance": 86
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_helicopter_3",
+        "attenuation_distance": 86
       }
     ]
   },
@@ -1608,6 +2310,14 @@
         "name": "blacklight:vehicles/wreck_uav",
         "attenuation_distance": 38,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_uav_2",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_uav_3",
+        "attenuation_distance": 38
       }
     ]
   },
@@ -1618,6 +2328,14 @@
         "name": "blacklight:vehicles/wreck_water",
         "attenuation_distance": 40,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_water_2",
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/vehicle/wreck_water_3",
+        "attenuation_distance": 40
       }
     ]
   },
@@ -1628,6 +2346,14 @@
         "name": "blacklight:vehicles/breech_ready",
         "attenuation_distance": 14,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/breech_ready_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/vehicle/breech_ready_3",
+        "attenuation_distance": 14
       }
     ]
   },
@@ -1643,6 +2369,14 @@
         "name": "blacklight:vehicles/main_report_2",
         "attenuation_distance": 72,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/cannon_3",
+        "attenuation_distance": 72
+      },
+      {
+        "name": "blacklight:field/vehicle/cannon_4",
+        "attenuation_distance": 72
       }
     ]
   },
@@ -1653,6 +2387,14 @@
         "name": "blacklight:vehicles/rocket",
         "attenuation_distance": 32,
         "preload": true
+      },
+      {
+        "name": "blacklight:field/vehicle/rocket_2",
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/vehicle/rocket_3",
+        "attenuation_distance": 32
       }
     ]
   },
@@ -1683,8 +2425,21 @@
         "stream": false,
         "volume": 0.45,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/helicopter_door_2",
+        "stream": false,
+        "volume": 0.45,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/vehicle/helicopter_door_3",
+        "stream": false,
+        "volume": 0.45,
+        "attenuation_distance": 24
       }
-    ]
+    ],
+    "subtitle": "subtitle.blacklight.vehicle.helicopter_door"
   },
   "vehicle.helicopter_alarm": {
     "sounds": [
@@ -1788,6 +2543,16 @@
         "name": "blacklight:infection/common_attack_3",
         "volume": 0.9,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/common_attack_4",
+        "volume": 0.9,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/common_attack_5",
+        "volume": 0.9,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1806,6 +2571,16 @@
       },
       {
         "name": "blacklight:infection/common_death_3",
+        "volume": 0.7,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/common_death_4",
+        "volume": 0.7,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/common_death_5",
         "volume": 0.7,
         "attenuation_distance": 24
       }
@@ -1828,6 +2603,16 @@
         "name": "blacklight:infection/hunter_grunt_3",
         "volume": 0.9,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_grunt_4",
+        "volume": 0.9,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_grunt_5",
+        "volume": 0.9,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1848,6 +2633,11 @@
         "name": "blacklight:infection/hunter_roar_3",
         "volume": 0.85,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_roar_4",
+        "volume": 0.85,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1855,17 +2645,27 @@
     "subtitle": "subtitle.blacklight.infection.hunter_hurt",
     "sounds": [
       {
-        "name": "blacklight:infection/hunter_grunt_1",
+        "name": "blacklight:field/infection/hunter_hurt_1",
         "volume": 0.75,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/hunter_grunt_2",
+        "name": "blacklight:field/infection/hunter_hurt_2",
         "volume": 0.75,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/hunter_grunt_3",
+        "name": "blacklight:field/infection/hunter_hurt_3",
+        "volume": 0.75,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_hurt_4",
+        "volume": 0.75,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_hurt_5",
         "volume": 0.75,
         "attenuation_distance": 24
       }
@@ -1888,6 +2688,11 @@
         "name": "blacklight:infection/hunter_death_3",
         "volume": 0.85,
         "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_death_4",
+        "volume": 0.85,
+        "attenuation_distance": 24
       }
     ]
   },
@@ -1895,17 +2700,22 @@
     "subtitle": "subtitle.blacklight.infection.hunter_whoosh",
     "sounds": [
       {
-        "name": "blacklight:infection/swing_1",
+        "name": "blacklight:field/infection/hunter_whoosh_1",
         "volume": 1,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/swing_2",
+        "name": "blacklight:field/infection/hunter_whoosh_2",
         "volume": 1,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/swing_3",
+        "name": "blacklight:field/infection/hunter_whoosh_3",
+        "volume": 1,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/hunter_whoosh_4",
         "volume": 1,
         "attenuation_distance": 24
       }
@@ -1915,17 +2725,22 @@
     "subtitle": "subtitle.blacklight.infection.common_land",
     "sounds": [
       {
-        "name": "blacklight:infection/ground_1",
+        "name": "blacklight:field/infection/common_land_1",
         "volume": 0.65,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/ground_2",
+        "name": "blacklight:field/infection/common_land_2",
         "volume": 0.65,
         "attenuation_distance": 24
       },
       {
-        "name": "blacklight:infection/ground_3",
+        "name": "blacklight:field/infection/common_land_3",
+        "volume": 0.65,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/infection/common_land_4",
         "volume": 0.65,
         "attenuation_distance": 24
       }
@@ -2009,33 +2824,92 @@
     "subtitle": "subtitle.blacklight.weapon.backspines.morph",
     "sounds": [
       {
-        "name": "blacklight:weapon.claws.morph",
-        "type": "event"
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/morph_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/morph_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/morph_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/morph_4"
       }
     ]
   },
   "weapon.backspines.draw": {
     "subtitle": "subtitle.blacklight.weapon.backspines.draw",
     "sounds": [
-      "blacklight:weapon/backspines/draw",
-      "blacklight:weapon/backspines/draw_2",
-      "blacklight:weapon/backspines/draw_3"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:weapon/backspines/draw"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:weapon/backspines/draw_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:weapon/backspines/draw_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/weapon/backspines/draw_4"
+      }
     ]
   },
   "weapon.backspines.swing": {
     "subtitle": "subtitle.blacklight.weapon.backspines.swing",
     "sounds": [
-      "blacklight:weapon/backspines/swing",
-      "blacklight:weapon/backspines/swing_2",
-      "blacklight:weapon/backspines/swing_3"
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/swing"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/swing_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/swing_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/swing_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/swing_5"
+      }
     ]
   },
   "weapon.backspines.heavy": {
     "subtitle": "subtitle.blacklight.weapon.backspines.heavy",
     "sounds": [
-      "blacklight:weapon/backspines/heavy",
-      "blacklight:weapon/backspines/heavy_2",
-      "blacklight:weapon/backspines/heavy_3"
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/heavy"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/heavy_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:weapon/backspines/heavy_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/heavy_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/heavy_5"
+      }
     ]
   },
   "consume.grip": {
@@ -2047,6 +2921,14 @@
       },
       {
         "name": "blacklight:consume/grip_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_4",
         "attenuation_distance": 28
       }
     ]
@@ -2061,6 +2943,14 @@
       {
         "name": "blacklight:consume/pierce_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/pierce_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/pierce_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2073,6 +2963,14 @@
       },
       {
         "name": "blacklight:consume/cleave_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/cleave_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/cleave_4",
         "attenuation_distance": 28
       }
     ]
@@ -2087,6 +2985,14 @@
       {
         "name": "blacklight:consume/tear_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/tear_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/tear_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2099,6 +3005,14 @@
       },
       {
         "name": "blacklight:consume/dent_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/dent_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/dent_4",
         "attenuation_distance": 28
       }
     ]
@@ -2113,6 +3027,14 @@
       {
         "name": "blacklight:consume/crush_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/crush_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/crush_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2125,6 +3047,14 @@
       },
       {
         "name": "blacklight:consume/slash_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/slash_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/slash_4",
         "attenuation_distance": 28
       }
     ]
@@ -2139,6 +3069,14 @@
       {
         "name": "blacklight:consume/absorb_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2151,6 +3089,14 @@
       },
       {
         "name": "blacklight:consume/finish_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_4",
         "attenuation_distance": 28
       }
     ]
@@ -2165,6 +3111,14 @@
       {
         "name": "blacklight:skill/charge_2",
         "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/charge_3",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/charge_4",
+        "attenuation_distance": 38
       }
     ]
   },
@@ -2177,6 +3131,14 @@
       },
       {
         "name": "blacklight:skill/groundspike_2",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/groundspike_3",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/groundspike_4",
         "attenuation_distance": 38
       }
     ]
@@ -2191,6 +3153,14 @@
       {
         "name": "blacklight:skill/tendril_2",
         "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/tendril_3",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/tendril_4",
+        "attenuation_distance": 38
       }
     ]
   },
@@ -2203,6 +3173,14 @@
       },
       {
         "name": "blacklight:skill/pain_2",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/pain_3",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/pain_4",
         "attenuation_distance": 38
       }
     ]
@@ -2217,6 +3195,14 @@
       {
         "name": "blacklight:skill/dive_2",
         "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/dive_3",
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/skill/dive_4",
+        "attenuation_distance": 38
       }
     ]
   },
@@ -2224,8 +3210,24 @@
     "subtitle": "subtitle.blacklight.weapon.backspines.hit",
     "sounds": [
       {
-        "name": "blacklight:consume.pierce",
-        "type": "event"
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/hit_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/hit_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/hit_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/hit_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/hit_5"
       }
     ]
   },
@@ -2233,8 +3235,20 @@
     "subtitle": "subtitle.blacklight.weapon.backspines.ground",
     "sounds": [
       {
-        "name": "blacklight:consume.crush",
-        "type": "event"
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/ground_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/ground_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/ground_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/backspines/ground_4"
       }
     ]
   },
@@ -2251,6 +3265,10 @@
       },
       {
         "name": "blacklight:consume/score/chest_drive_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/chest_drive_4",
         "attenuation_distance": 28
       }
     ]
@@ -2269,6 +3287,10 @@
       {
         "name": "blacklight:consume/score/heel_stamp_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/heel_stamp_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2285,6 +3307,10 @@
       },
       {
         "name": "blacklight:consume/score/knee_bump_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/knee_bump_4",
         "attenuation_distance": 28
       }
     ]
@@ -2303,6 +3329,10 @@
       {
         "name": "blacklight:consume/score/beat_jab_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/beat_jab_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2319,6 +3349,10 @@
       },
       {
         "name": "blacklight:consume/score/beat_hook_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/beat_hook_4",
         "attenuation_distance": 28
       }
     ]
@@ -2337,6 +3371,10 @@
       {
         "name": "blacklight:consume/score/beat_cross_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/beat_cross_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2353,6 +3391,10 @@
       },
       {
         "name": "blacklight:consume/score/beat_drive_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/beat_drive_4",
         "attenuation_distance": 28
       }
     ]
@@ -2371,6 +3413,10 @@
       {
         "name": "blacklight:consume/score/beat_crush_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/beat_crush_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2387,6 +3433,10 @@
       },
       {
         "name": "blacklight:consume/score/neck_snap_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/neck_snap_4",
         "attenuation_distance": 28
       }
     ]
@@ -2405,6 +3455,10 @@
       {
         "name": "blacklight:consume/score/rib_squeeze_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/rib_squeeze_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2421,6 +3475,10 @@
       },
       {
         "name": "blacklight:consume/score/joint_lock_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/joint_lock_4",
         "attenuation_distance": 28
       }
     ]
@@ -2439,6 +3497,10 @@
       {
         "name": "blacklight:consume/score/choke_press_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/choke_press_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2455,6 +3517,10 @@
       },
       {
         "name": "blacklight:consume/score/throat_rip_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/throat_rip_4",
         "attenuation_distance": 28
       }
     ]
@@ -2473,6 +3539,10 @@
       {
         "name": "blacklight:consume/score/claw_shear_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/claw_shear_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2489,6 +3559,10 @@
       },
       {
         "name": "blacklight:consume/score/skull_click_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/skull_click_4",
         "attenuation_distance": 28
       }
     ]
@@ -2507,6 +3581,10 @@
       {
         "name": "blacklight:consume/score/blade_split_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/blade_split_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2523,6 +3601,10 @@
       },
       {
         "name": "blacklight:consume/score/head_drop_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/head_drop_4",
         "attenuation_distance": 28
       }
     ]
@@ -2541,6 +3623,10 @@
       {
         "name": "blacklight:consume/score/hammer_press_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/hammer_press_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2557,6 +3643,10 @@
       },
       {
         "name": "blacklight:consume/score/hook_rend_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/hook_rend_4",
         "attenuation_distance": 28
       }
     ]
@@ -2575,6 +3665,10 @@
       {
         "name": "blacklight:consume/score/lash_bite_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/lash_bite_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2591,6 +3685,10 @@
       },
       {
         "name": "blacklight:consume/score/lash_recoil_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/lash_recoil_4",
         "attenuation_distance": 28
       }
     ]
@@ -2609,6 +3707,10 @@
       {
         "name": "blacklight:consume/score/arm_wrench_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/arm_wrench_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2625,6 +3727,10 @@
       },
       {
         "name": "blacklight:consume/score/heart_grab_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/heart_grab_4",
         "attenuation_distance": 28
       }
     ]
@@ -2643,6 +3749,10 @@
       {
         "name": "blacklight:consume/score/heart_slap_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/heart_slap_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2659,6 +3769,10 @@
       },
       {
         "name": "blacklight:consume/score/mount_fist_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_fist_4",
         "attenuation_distance": 28
       }
     ]
@@ -2677,6 +3791,10 @@
       {
         "name": "blacklight:consume/score/mount_claw_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_claw_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2693,6 +3811,10 @@
       },
       {
         "name": "blacklight:consume/score/mount_blade_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_blade_4",
         "attenuation_distance": 28
       }
     ]
@@ -2711,6 +3833,10 @@
       {
         "name": "blacklight:consume/score/mount_maul_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_maul_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2727,6 +3853,10 @@
       },
       {
         "name": "blacklight:consume/score/mount_cable_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_cable_4",
         "attenuation_distance": 28
       }
     ]
@@ -2745,6 +3875,10 @@
       {
         "name": "blacklight:consume/score/mount_heave_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/mount_heave_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2761,6 +3895,10 @@
       },
       {
         "name": "blacklight:consume/score/hunter_jaw_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/hunter_jaw_4",
         "attenuation_distance": 28
       }
     ]
@@ -2779,6 +3917,10 @@
       {
         "name": "blacklight:consume/score/hunter_rend_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/hunter_rend_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2795,6 +3937,10 @@
       },
       {
         "name": "blacklight:consume/score/quill_extract_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/quill_extract_4",
         "attenuation_distance": 28
       }
     ]
@@ -2813,6 +3959,10 @@
       {
         "name": "blacklight:consume/score/quill_return_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/quill_return_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2829,6 +3979,10 @@
       },
       {
         "name": "blacklight:consume/score/quill_merge_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/quill_merge_4",
         "attenuation_distance": 28
       }
     ]
@@ -2847,6 +4001,10 @@
       {
         "name": "blacklight:consume/score/weave_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/weave_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2859,6 +4017,14 @@
       },
       {
         "name": "blacklight:consume/score/grip_bare_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_bare_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_bare_4",
         "attenuation_distance": 28
       }
     ]
@@ -2873,6 +4039,14 @@
       {
         "name": "blacklight:consume/score/absorb_bare_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_bare_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_bare_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2885,6 +4059,14 @@
       },
       {
         "name": "blacklight:consume/score/finish_bare_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_bare_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_bare_4",
         "attenuation_distance": 28
       }
     ]
@@ -2899,6 +4081,14 @@
       {
         "name": "blacklight:consume/score/grip_quiet_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_quiet_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_quiet_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2911,6 +4101,14 @@
       },
       {
         "name": "blacklight:consume/score/absorb_quiet_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_quiet_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_quiet_4",
         "attenuation_distance": 28
       }
     ]
@@ -2925,6 +4123,14 @@
       {
         "name": "blacklight:consume/score/finish_quiet_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_quiet_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_quiet_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2937,6 +4143,14 @@
       },
       {
         "name": "blacklight:consume/score/grip_claw_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_claw_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_claw_4",
         "attenuation_distance": 28
       }
     ]
@@ -2951,6 +4165,14 @@
       {
         "name": "blacklight:consume/score/absorb_claw_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_claw_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_claw_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2963,6 +4185,14 @@
       },
       {
         "name": "blacklight:consume/score/finish_claw_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_claw_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_claw_4",
         "attenuation_distance": 28
       }
     ]
@@ -2977,6 +4207,14 @@
       {
         "name": "blacklight:consume/score/grip_blade_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_blade_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_blade_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -2989,6 +4227,14 @@
       },
       {
         "name": "blacklight:consume/score/absorb_blade_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_blade_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_blade_4",
         "attenuation_distance": 28
       }
     ]
@@ -3003,6 +4249,14 @@
       {
         "name": "blacklight:consume/score/finish_blade_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_blade_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_blade_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3015,6 +4269,14 @@
       },
       {
         "name": "blacklight:consume/score/grip_hammer_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_hammer_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_hammer_4",
         "attenuation_distance": 28
       }
     ]
@@ -3029,6 +4291,14 @@
       {
         "name": "blacklight:consume/score/absorb_hammer_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_hammer_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_hammer_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3041,6 +4311,14 @@
       },
       {
         "name": "blacklight:consume/score/finish_hammer_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_hammer_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_hammer_4",
         "attenuation_distance": 28
       }
     ]
@@ -3055,6 +4333,14 @@
       {
         "name": "blacklight:consume/score/grip_lash_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_lash_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_lash_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3067,6 +4353,14 @@
       },
       {
         "name": "blacklight:consume/score/absorb_lash_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_lash_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_lash_4",
         "attenuation_distance": 28
       }
     ]
@@ -3081,6 +4375,14 @@
       {
         "name": "blacklight:consume/score/finish_lash_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_lash_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_lash_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3093,6 +4395,14 @@
       },
       {
         "name": "blacklight:consume/score/grip_muscle_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_muscle_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_muscle_4",
         "attenuation_distance": 28
       }
     ]
@@ -3107,6 +4417,14 @@
       {
         "name": "blacklight:consume/score/absorb_muscle_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_muscle_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_muscle_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3119,6 +4437,14 @@
       },
       {
         "name": "blacklight:consume/score/finish_muscle_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_muscle_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_muscle_4",
         "attenuation_distance": 28
       }
     ]
@@ -3133,6 +4459,14 @@
       {
         "name": "blacklight:consume/score/grip_mount_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_mount_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_mount_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3145,6 +4479,14 @@
       },
       {
         "name": "blacklight:consume/score/absorb_mount_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_mount_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_mount_4",
         "attenuation_distance": 28
       }
     ]
@@ -3159,6 +4501,14 @@
       {
         "name": "blacklight:consume/score/finish_mount_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_mount_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_mount_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3171,6 +4521,14 @@
       },
       {
         "name": "blacklight:consume/score/grip_hunter_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_hunter_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/grip_hunter_4",
         "attenuation_distance": 28
       }
     ]
@@ -3185,6 +4543,14 @@
       {
         "name": "blacklight:consume/score/absorb_hunter_2",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_hunter_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/absorb_hunter_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3197,6 +4563,14 @@
       },
       {
         "name": "blacklight:consume/score/finish_hunter_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_hunter_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/finish_hunter_4",
         "attenuation_distance": 28
       }
     ]
@@ -3215,6 +4589,10 @@
       {
         "name": "blacklight:consume/score/body_land_stone_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/body_land_stone_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3231,6 +4609,10 @@
       },
       {
         "name": "blacklight:consume/score/body_land_wood_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/body_land_wood_4",
         "attenuation_distance": 28
       }
     ]
@@ -3249,6 +4631,10 @@
       {
         "name": "blacklight:consume/score/body_land_soil_3",
         "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/body_land_soil_4",
+        "attenuation_distance": 28
       }
     ]
   },
@@ -3265,6 +4651,10 @@
       },
       {
         "name": "blacklight:consume/score/body_land_metal_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/consume/body_land_metal_4",
         "attenuation_distance": 28
       }
     ]
@@ -3564,37 +4954,684 @@
   },
   "feel.weight": {
     "sounds": [
-      "blacklight:feel/weight"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/weight"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/weight_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/weight_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/weight_4"
+      }
     ]
   },
   "feel.shale": {
     "sounds": [
-      "blacklight:feel/shale"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/shale"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/shale_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/shale_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/shale_4"
+      }
     ]
   },
   "feel.crystal": {
     "sounds": [
-      "blacklight:feel/crystal"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/crystal"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/crystal_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/crystal_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/crystal_4"
+      }
     ]
   },
   "feel.loam": {
     "sounds": [
-      "blacklight:feel/loam"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/loam"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/loam_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/loam_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/loam_4"
+      }
     ]
   },
   "feel.spray": {
     "sounds": [
-      "blacklight:feel/spray"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/spray"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/spray_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/spray_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/spray_4"
+      }
     ]
   },
   "feel.sinew": {
     "sounds": [
-      "blacklight:feel/sinew"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/sinew"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/sinew_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/sinew_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/sinew_4"
+      }
     ]
   },
   "feel.return": {
     "sounds": [
-      "blacklight:feel/return"
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:feel/return"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/return_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/return_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/feel/return_4"
+      }
+    ]
+  },
+  "firearm.carbine": {
+    "subtitle": "subtitles.blacklight.firearm.carbine",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/carbine_1",
+        "volume": 0.77,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:firearms/carbine_2",
+        "volume": 0.77,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/carbine_3",
+        "volume": 0.77,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/carbine_4",
+        "volume": 0.77,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/carbine_5",
+        "volume": 0.77,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "firearm.support": {
+    "subtitle": "subtitles.blacklight.firearm.support",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/support_1",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:firearms/support_2",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/support_3",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/support_4",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/support_5",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "firearm.breach": {
+    "subtitle": "subtitles.blacklight.firearm.breach",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/breach_1",
+        "volume": 0.9,
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/firearm/breach_2",
+        "volume": 0.9,
+        "attenuation_distance": 38
+      },
+      {
+        "name": "blacklight:field/firearm/breach_3",
+        "volume": 0.9,
+        "attenuation_distance": 38
+      }
+    ]
+  },
+  "firearm.launch": {
+    "subtitle": "subtitles.blacklight.firearm.launch",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/launch_1",
+        "volume": 0.86,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/launch_2",
+        "volume": 0.86,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/launch_3",
+        "volume": 0.86,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "firearm.seek": {
+    "subtitle": "subtitles.blacklight.firearm.seek",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/seek_1",
+        "volume": 0.85,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/seek_2",
+        "volume": 0.85,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/seek_3",
+        "volume": 0.85,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "firearm.pressurize": {
+    "subtitle": "subtitles.blacklight.firearm.pressurize",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/pressurize_1",
+        "volume": 0.92,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/pressurize_2",
+        "volume": 0.92,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "blacklight:field/firearm/pressurize_3",
+        "volume": 0.92,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "firearm.ampoule": {
+    "subtitle": "subtitles.blacklight.firearm.ampoule",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/ampoule_1",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/ampoule_2",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "blacklight:field/firearm/ampoule_3",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "firearm.rapid": {
+    "subtitle": "subtitles.blacklight.firearm.rapid",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/rapid_1",
+        "volume": 0.78,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/rapid_2",
+        "volume": 0.78,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/rapid_3",
+        "volume": 0.78,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/rapid_4",
+        "volume": 0.78,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/rapid_5",
+        "volume": 0.78,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "firearm.hellfire": {
+    "subtitle": "subtitles.blacklight.firearm.hellfire",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/hellfire_1",
+        "volume": 0.9,
+        "attenuation_distance": 46
+      },
+      {
+        "name": "blacklight:field/firearm/hellfire_2",
+        "volume": 0.9,
+        "attenuation_distance": 46
+      },
+      {
+        "name": "blacklight:field/firearm/hellfire_3",
+        "volume": 0.9,
+        "attenuation_distance": 46
+      }
+    ]
+  },
+  "firearm.chin": {
+    "subtitle": "subtitles.blacklight.firearm.chin",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/chin_1",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:firearms/chin_2",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/chin_3",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/chin_4",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/chin_5",
+        "volume": 0.81,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "firearm.fragment": {
+    "subtitle": "subtitles.blacklight.firearm.fragment",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/fragment_1",
+        "volume": 0.95,
+        "attenuation_distance": 46
+      },
+      {
+        "name": "blacklight:field/firearm/fragment_2",
+        "volume": 0.95,
+        "attenuation_distance": 46
+      },
+      {
+        "name": "blacklight:field/firearm/fragment_3",
+        "volume": 0.95,
+        "attenuation_distance": 46
+      }
+    ]
+  },
+  "firearm.thrust_hit": {
+    "subtitle": "subtitles.blacklight.firearm.thrust_hit",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/thrust_hit_1",
+        "volume": 0.95,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/thrust_hit_2",
+        "volume": 0.95,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/thrust_hit_3",
+        "volume": 0.95,
+        "attenuation_distance": 52
+      }
+    ]
+  },
+  "firearm.guided_hit": {
+    "subtitle": "subtitles.blacklight.firearm.guided_hit",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/guided_hit_1",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/guided_hit_2",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/guided_hit_3",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      }
+    ]
+  },
+  "firearm.heat_wave": {
+    "subtitle": "subtitles.blacklight.firearm.heat_wave",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/heat_wave_1",
+        "volume": 1.0,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "blacklight:field/firearm/heat_wave_2",
+        "volume": 1.0,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "blacklight:field/firearm/heat_wave_3",
+        "volume": 1.0,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "firearm.steam": {
+    "subtitle": "subtitles.blacklight.firearm.steam",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/steam_1",
+        "volume": 0.9,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/steam_2",
+        "volume": 0.9,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "blacklight:field/firearm/steam_3",
+        "volume": 0.9,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "firearm.aerosol": {
+    "subtitle": "subtitles.blacklight.firearm.aerosol",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/aerosol_1",
+        "volume": 0.91,
+        "attenuation_distance": 39
+      },
+      {
+        "name": "blacklight:field/firearm/aerosol_2",
+        "volume": 0.91,
+        "attenuation_distance": 39
+      },
+      {
+        "name": "blacklight:field/firearm/aerosol_3",
+        "volume": 0.91,
+        "attenuation_distance": 39
+      }
+    ]
+  },
+  "firearm.jet_hit": {
+    "subtitle": "subtitles.blacklight.firearm.jet_hit",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/jet_hit_1",
+        "volume": 0.85,
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/firearm/jet_hit_2",
+        "volume": 0.85,
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/firearm/jet_hit_3",
+        "volume": 0.85,
+        "attenuation_distance": 42
+      }
+    ]
+  },
+  "firearm.airburst": {
+    "subtitle": "subtitles.blacklight.firearm.airburst",
+    "sounds": [
+      {
+        "name": "blacklight:firearms/airburst_1",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/airburst_2",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/firearm/airburst_3",
+        "volume": 0.98,
+        "attenuation_distance": 52
+      }
+    ]
+  },
+  "weapon.tendrils.swing": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.swing",
+    "sounds": [
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/swing_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/swing_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/swing_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/swing_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/swing_5"
+      }
+    ]
+  },
+  "weapon.tendrils.hit": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.hit",
+    "sounds": [
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/hit_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/hit_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/hit_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/hit_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/hit_5"
+      }
+    ]
+  },
+  "weapon.tendrils.heavy": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.heavy",
+    "sounds": [
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/heavy_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/heavy_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/heavy_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/heavy_4"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/heavy_5"
+      }
+    ]
+  },
+  "weapon.tendrils.ground": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.ground",
+    "sounds": [
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/ground_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/ground_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/ground_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/ground_4"
+      }
+    ]
+  },
+  "weapon.tendrils.morph": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.morph",
+    "sounds": [
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/morph_1"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/morph_2"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/morph_3"
+      },
+      {
+        "attenuation_distance": 20,
+        "name": "blacklight:field/weapon/tendrils/morph_4"
+      }
+    ]
+  },
+  "defense.shield.parry": {
+    "subtitle": "subtitle.blacklight.defense.shield.parry",
+    "sounds": [
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/defense/shield/parry_1"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/defense/shield/parry_2"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/defense/shield/parry_3"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/defense/shield/parry_4"
+      },
+      {
+        "attenuation_distance": 24,
+        "name": "blacklight:field/defense/shield/parry_5"
+      }
     ]
   }
 }
