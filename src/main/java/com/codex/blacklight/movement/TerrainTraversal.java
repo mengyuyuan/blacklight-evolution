@@ -81,6 +81,24 @@ public final class TerrainTraversal {
                 player.level(), List.of()).y > -.12 + 1.0e-5;
     }
 
+    static double obstacleDistance(Player player, Vec3 inward) {
+        double probe=.28;
+        Vec3 step=Entity.collideBoundingBox(player,inward.scale(probe),
+                player.getBoundingBox(),player.level(),List.of());
+        double gap=step.dot(inward);
+        return gap<probe-1e-5 ? gap+player.getBbWidth()*.5 : Double.NaN;
+    }
+
+    // Full shoulder width across the obstacle but only a thin strip into the
+    // face. The height is measured with a foot probe. Headroom is swept below.
+    static AABB lipSensor(AABB box, Vec3 into, double distance) {
+        var face=box.move(into.scale(distance+.065));
+        double dx=Math.abs(into.x)*Math.max(0,box.getXsize()*.5-.04);
+        double dz=Math.abs(into.z)*Math.max(0,box.getZsize()*.5-.04);
+        return new AABB(face.minX+dx,box.minY+1.68,face.minZ+dz,
+                face.maxX-dx,box.minY+1.72,face.maxZ-dz);
+    }
+
     /** A sprint vault needs a real lip AND a reachable standing surface beyond
      * it. Probe near the leading face so narrow posts are not sampled past. */
     static double hurdleTop(Player player, Vec3 into, double distance) {
@@ -88,9 +106,7 @@ public final class TerrainTraversal {
         double reach=distance+1.08+player.getBbWidth()*.5;
         Vec3 far=into.scale(reach);
         if (!player.level().hasChunkAt(net.minecraft.core.BlockPos.containing(player.position().add(far)))) return Double.NaN;
-        // A narrow vertical probe must not land on the far side of a fence.
-        var sensor=area.deflate(player.getBbWidth()*.43, 0, player.getBbWidth()*.43)
-                .move(into.scale(distance+.065)).move(0,1.68,0);
+        var sensor=lipSensor(area,into,distance);
         if (!player.level().noCollision(player,sensor)) return Double.NaN;
         double lip=sensor.minY+Entity.collideBoundingBox(player,new Vec3(0,-1.70,0),sensor,player.level(),List.of()).y;
         double rise=lip-area.minY;
@@ -117,7 +133,10 @@ public final class TerrainTraversal {
     static final double BLOCKED_HURDLE=Double.NEGATIVE_INFINITY;
 
     static boolean validHurdle(double rise,double floor,double center) {
-        return rise>=.88 && rise<=1.56 && floor>=-.51 && floor<=.51 && Math.abs(floor-center)<.06;
+        // A fence can border a one-block higher path. Its far side still
+        // needs stable footing below the lip, and the same drop limit.
+        return rise>=.88 && rise<=1.56 && floor>=-.51 && floor<=Math.min(1.01,rise-.05)
+                && Math.abs(floor-center)<.06;
     }
 
     /** Find a reachable top in front of the body; no teleport or collision bypass. */

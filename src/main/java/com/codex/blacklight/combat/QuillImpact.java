@@ -23,12 +23,12 @@ public final class QuillImpact {
         PlayerHitEffects.emit(player,target,InfectedAttackStyle.PIERCE,size,report,FleshStrike.QUILL,heavy && central);
         var hardSound=PlayerHitEffects.hardContactSound(target,entry);
         float gain = central ? (heavy ? .98F : .82F) : .24F;
-        float pitch = central && heavy ? .85F : 1.05F + .025F * Math.abs(slot);
+        float pitch = central && heavy ? .97F : 1.05F + .025F * Math.abs(slot);
         if(hardSound!=null)
             player.level().playSound(null,entry.x,entry.y,entry.z,hardSound,net.minecraft.sounds.SoundSource.PLAYERS,gain,pitch);
         else
             com.codex.blacklight.registry.ModWeaponSounds.play(player,com.codex.blacklight.power.PowerForm.BACKSPINES,
-                    "hit",entry,gain,pitch);
+                    central && heavy ? "heavy" : "hit",entry,gain,pitch);
         if (central && heavy && target.isAlive() && !CombatTargeting.anchoredBody(target))
             target.knockback(.32, -direction.x, -direction.z);
         double force = heavy ? (central ? 1.11 : .29) : (central ? .39 : .22);

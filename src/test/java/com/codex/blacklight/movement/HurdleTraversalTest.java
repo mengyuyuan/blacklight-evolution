@@ -29,6 +29,30 @@ class HurdleTraversalTest {
         }
     }
 
+    @Test void fencePostsAtEitherShoulderAreSampledInAllFourDirections() {
+        var box=new net.minecraft.world.phys.AABB(-.30,2,-.30,.30,3.8,.30);
+        for(int sign:new int[]{-1,1}) for(boolean alongX:new boolean[]{true,false}) {
+            var dir=new net.minecraft.world.phys.Vec3(alongX?sign:0,0,alongX?0:sign);
+            var foot=TerrainTraversal.lipSensor(box,dir,.30);
+            assertEquals(3.68,foot.minY,1e-8);
+            assertEquals(.04,foot.getYsize(),1e-8);
+            for(double offset:new double[]{-.29,.29}){
+                double x=alongX?sign*.35:offset, z=alongX?offset:sign*.35;
+                assertTrue(foot.contains(x,3.70,z));
+                assertFalse(foot.contains(x+dir.x*.18,3.70,z+dir.z*.18));
+                assertFalse(foot.contains(alongX?x:.31,3.70,alongX?.31:z));
+            }
+        }
+    }
+
+    @Test void raisedPathsAreValidWithSupportAcrossTheLanding() {
+        assertTrue(TerrainTraversal.validHurdle(1.5,1,1));
+        assertFalse(TerrainTraversal.validHurdle(1.5,1,0));
+        assertFalse(TerrainTraversal.validHurdle(1.5,1.25,1.25));
+        assertFalse(TerrainTraversal.validHurdle(1.5,1.5,1.5));
+        assertFalse(TerrainTraversal.validHurdle(1.5,-1,-1));
+    }
+
     @Test void insufficientLandingSupportOrBlockedCeilingNeverForcesTraversal() {
         assertTrue(TerrainTraversal.validHurdle(1.5,.5,.5));
         assertTrue(TerrainTraversal.validHurdle(1,-.5,-.5));

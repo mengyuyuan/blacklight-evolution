@@ -40,17 +40,10 @@ public final class WallContacts {
             }
         }
         if (input!=null && input.forward()>0 && input.sprint() && !input.detach() && !input.jump()
-                && !wall.attached() && torso!=null && player.onGround() && !player.isShiftKeyDown()
-                && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {
-            Vec3 normal=Vec3.atLowerCornerOf(torso.getDirection().getNormal());
-            double distance=-torso.getLocation().subtract(player.position()).dot(normal);
-            if (look.dot(normal)<-.70 && distance>0 && distance<=player.getBbWidth()*.5+.28) {
-                double lip=TerrainTraversal.hurdleTop(player,normal.scale(-1),distance);
-                if (lip==TerrainTraversal.BLOCKED_HURDLE)
-                    return new WallTraversal.Surface(false,false,false,0,0,0);
-                if (Double.isFinite(lip))
-                    return new WallTraversal.Surface(true,true,false,normal.x,normal.z,look.dot(normal),true,true,lip,0,true);
-            }
+                && !wall.attached() && (torso!=null || player.horizontalCollision) && player.onGround()
+                && !player.isShiftKeyDown() && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {
+            var crossing=hurdle(player,look,torso);
+            if (crossing!=null) return crossing;
         }
         // Let vanilla step over a ledge before treating it as a wall. Both sides
         // must make this decision, otherwise one frame switches RUN to CLIMB.
@@ -90,6 +83,32 @@ public final class WallContacts {
         return new WallTraversal.Surface(torso!=null,lower!=null,ceiling,normal.x,normal.z,look.dot(normal),
                 player.onGround(), TerrainTraversal.centerSupported(player), ledgeY, overhangOutward);
     }
+    private static WallTraversal.Surface hurdle(Player player, Vec3 look, BlockHitResult torso) {
+        // A thin post can block one shoulder while both centre rays see open air.
+        // Only probe the full width on a real collision; flat sprinting stays cheap.
+        Vec3 inward;
+        double distance;
+        if (player.horizontalCollision) {
+            inward=Math.abs(look.x)>Math.abs(look.z) ? new Vec3(Math.signum(look.x),0,0)
+                    : new Vec3(0,0,Math.signum(look.z));
+            distance=TerrainTraversal.obstacleDistance(player,inward);
+            if (!Double.isFinite(distance) && torso!=null) {
+                inward=Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal());
+                distance=TerrainTraversal.obstacleDistance(player,inward);
+            }
+        } else {
+            inward=Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal());
+            distance=torso.getLocation().subtract(player.position()).dot(inward);
+        }
+        double alignment=look.dot(inward);
+        if (!(alignment>.70 && distance>0 && distance<=player.getBbWidth()*.5+.28)) return null;
+        double lip=TerrainTraversal.hurdleTop(player,inward,distance);
+        if (lip==TerrainTraversal.BLOCKED_HURDLE)
+            return new WallTraversal.Surface(false,false,false,0,0,0);
+        return Double.isFinite(lip) ? new WallTraversal.Surface(true,true,false,
+                -inward.x,-inward.z,-alignment,true,true,lip,0,true) : null;
+    }
+
     private static double facadeClearance(Player player, Vec3 into, Vec3 normal, boolean ceiling, double probeReach) {
         var level = player.level();
         var box = player.getBoundingBox();

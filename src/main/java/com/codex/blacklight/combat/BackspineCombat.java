@@ -433,7 +433,7 @@ public final class BackspineCombat {
             }
         }
         float pitch=paired?.68F:counter?.80F:groundHeavy?1.06F:heavy?(cutting?.98F:.76F):burst?(follow?1.35F:.99F):1.18F;
-        ModWeaponSounds.play(p,PowerForm.BACKSPINES,heavy?"heavy":"swing",release,heavy?.83F:.48F,pitch);
+        ModWeaponSounds.play(p,PowerForm.BACKSPINES,"swing",release,heavy?.76F:.48F,Math.max(.87F,pitch));
         boolean volley=heavy&&(paired||pairs>0||roofFour);
         var effect=volley?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_VOLLEY
                 :(centerRight?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_SHOT_RIGHT
