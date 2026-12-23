@@ -110,6 +110,7 @@ public final class ShaderPackCompat {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void nextRenderFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event){
         renderFrame++;
+        ShaderMobShadows.beginFrame();
     }
 
     public static void clearClientState(){

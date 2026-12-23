@@ -109,6 +109,11 @@ public final class BlackwatchRigPose {
     private static Vec mix(Vec a,Vec b,double t){
         return new Vec(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t);
     }
+    private static Vec gait(BlackwatchReferenceProfile.Track walk, BlackwatchReferenceProfile.Track run,
+                            double walkClock, double runClock, double weight) {
+        Vec value=walk.at(walkClock);
+        return weight==0 ? value : mix(value,run.at(runClock),weight);
+    }
     private static Matrix betweenUnitAndTarget(Vec a,Vec to){
         Vec b=to.normal(),axis=a.cross(b);double c=Math.max(-1,Math.min(1,a.dot(b))),s=axis.length();
         if(s<1e-8)return rotation(ZERO);axis=axis.mul(1/s);double t=1-c,x=axis.x,y=axis.y,z=axis.z;
@@ -166,12 +171,17 @@ public final class BlackwatchRigPose {
                                 double seconds,double movement,double crouchWeight,double shotAge,double meleeAge,double aimWeight,double gaitPhase,double gaitRun){
         double weight=clamp(equippedWeight),move=clamp(movement*2),run=Double.isFinite(gaitRun)?clamp(gaitRun):clamp((movement-.55)/.3),crouch=clamp(crouchWeight);
         double walkClock=Double.isFinite(gaitPhase)?gaitPhase*PROFILE.duration("walk"):seconds,runClock=Double.isFinite(gaitPhase)?gaitPhase*PROFILE.duration("run"):seconds;
-        Vec idleCarry=IDLE_CARRY_ROT.at(seconds);
-        Vec carryAuth=mix(idleCarry,mix(WALK_CARRY_ROT.at(walkClock),RUN_CARRY_ROT.at(runClock),run),move);
-        Vec bodyAuth=mix(ZERO,mix(WALK_TORSO_ROT.at(walkClock),RUN_TORSO_ROT.at(runClock),run),move);
-        Vec rootAuth=mix(ZERO,mix(WALK_ROOT_POS.at(walkClock),RUN_ROOT_POS.at(runClock),run),move);
+        // Standing, walking and aiming actors still use continuous clocks.
+        // Only skip a channel when its contribution is exactly zero.
+        Vec carryAuth=IDLE_CARRY_ROT.at(seconds),bodyAuth=ZERO,rootAuth=ZERO;
+        if (move>0) {
+            carryAuth=mix(carryAuth,gait(WALK_CARRY_ROT,RUN_CARRY_ROT,walkClock,runClock,run),move);
+            bodyAuth=mix(ZERO,gait(WALK_TORSO_ROT,RUN_TORSO_ROT,walkClock,runClock,run),move);
+            rootAuth=mix(ZERO,gait(WALK_ROOT_POS,RUN_ROOT_POS,walkClock,runClock,run),move);
+        }
         Vec carryPos=IDLE_CARRY_POS.at(seconds).mul(1-move);
-        Vec headAuth=IDLE_HEAD_ROT.at(seconds).mul(1-move).add(RUN_HEAD_ROT.at(runClock).mul(move*run));
+        Vec headAuth=IDLE_HEAD_ROT.at(seconds).mul(1-move);
+        if (move*run>0) headAuth=headAuth.add(RUN_HEAD_ROT.at(runClock).mul(move*run));
         double crouchClock=movement>.04?seconds:0;
         if(crouch>0){
             bodyAuth=mix(bodyAuth,CROUCH_TORSO_ROT.at(crouchClock),crouch);
@@ -182,8 +192,10 @@ public final class BlackwatchRigPose {
         // Raise the carried weapon and cancel its authored across-chest mount yaw.
         // Both hands are still solved against the same rigid grips below.
         double aim=clamp(aimWeight);
-        carryAuth=mix(carryAuth,leftHanded?LEFT_AIM:RIGHT_AIM,aim);
-        carryPos=carryPos.add(new Vec(0,3.25,0).mul(aim));
+        if(aim>0){
+            carryAuth=mix(carryAuth,leftHanded?LEFT_AIM:RIGHT_AIM,aim);
+            carryPos=carryPos.add(new Vec(0,3.25,0).mul(aim));
+        }
         if(Double.isFinite(shotAge)&&shotAge>=0&&shotAge<=.5){
             var shotTurn=crouch>.5?CROUCH_FIRE_ROT:FIRE_ROT;
             var shotMove=crouch>.5?CROUCH_FIRE_POS:FIRE_POS;
@@ -225,9 +237,17 @@ public final class BlackwatchRigPose {
         Arm left=poseArm(leftHanded?posedMain:posedSupport,torso,torsoPosition,weight);
         Vec headRotation=torso.mul(rotation(nativeDegrees(headAuth))).angles()
                 .add(new Vec(relativePitch,relativeYaw,0));
-        Vec rLeg=mix(mix(WALK_LEFT_LEG_ROT.at(walkClock),RUN_LEFT_LEG_ROT.at(runClock),run).mul(move),CROUCH_LEFT_LEG_ROT.at(crouchClock),crouch);
-        Vec lLeg=mix(mix(WALK_RIGHT_LEG_ROT.at(walkClock),RUN_RIGHT_LEG_ROT.at(runClock),run).mul(move),CROUCH_RIGHT_LEG_ROT.at(crouchClock),crouch);
-        Vec rPos=CROUCH_LEFT_LEG_POS.at(crouchClock).mul(crouch),lPos=CROUCH_RIGHT_LEG_POS.at(crouchClock).mul(crouch);
+        Vec rLeg=ZERO,lLeg=ZERO,rPos=ZERO,lPos=ZERO;
+        if(move>0){
+            rLeg=gait(WALK_LEFT_LEG_ROT,RUN_LEFT_LEG_ROT,walkClock,runClock,run).mul(move);
+            lLeg=gait(WALK_RIGHT_LEG_ROT,RUN_RIGHT_LEG_ROT,walkClock,runClock,run).mul(move);
+        }
+        if(crouch>0){
+            rLeg=mix(rLeg,CROUCH_LEFT_LEG_ROT.at(crouchClock),crouch);
+            lLeg=mix(lLeg,CROUCH_RIGHT_LEG_ROT.at(crouchClock),crouch);
+            rPos=CROUCH_LEFT_LEG_POS.at(crouchClock).mul(crouch);
+            lPos=CROUCH_RIGHT_LEG_POS.at(crouchClock).mul(crouch);
+        }
         return new Pose(right,left,torsoPosition,torsoRotation,carryPosition,carryRotation,torsoPosition,headRotation,
                 new Vec(-1.9,12-rPos.y,rPos.z).add(bob),nativeDegrees(rLeg),
                 new Vec(1.9,12-lPos.y,lPos.z).add(bob),nativeDegrees(lLeg),ZERO,ZERO,ZERO,ZERO,leftHanded,1-release,weight);

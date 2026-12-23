@@ -19,6 +19,7 @@ import org.joml.Vector3f;
 public final class MilitaryVehicleModel {
     private final ModelPart root;
     private final BlackwatchParts[] renderParts;
+    private final Map<ModelPart,BlackwatchParts> byPart;
     private final Map<String,ModelPart> bones=new LinkedHashMap<>();
     private final Map<String,String> parents=new LinkedHashMap<>();
     private final Map<String,Vec3> pivots=new LinkedHashMap<>();
@@ -51,6 +52,10 @@ public final class MilitaryVehicleModel {
     }
 
     public MilitaryVehicleModel(String chassis) {
+        this(chassis, true);
+    }
+
+    MilitaryVehicleModel(String chassis, boolean articulated) {
         var document=DOCUMENT;
         var entries=document.getAsJsonObject("chassis");
         if(document.get("schemaVersion").getAsInt()!=1 || !entries.has(chassis))throw new IllegalArgumentException("Unknown vehicle model: "+chassis);
@@ -167,8 +172,9 @@ public final class MilitaryVehicleModel {
             double rear=(pivots.get("left_wheel_2").z+pivots.get("left_wheel_3").z)*.5;
             steeringRatio=Math.abs(front.x)/(front.z-rear);
         }
-        renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
+        renderParts=articulated && (Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
                 ?BlackwatchParts.collect(List.of(root),List.of()):null;
+        byPart=BlackwatchParts.index(renderParts);
     }
     private static void addBox(CubeListBuilder cubes,JsonObject part,Vec3 origin){
         var uv=part.getAsJsonArray("uv");
@@ -182,14 +188,23 @@ public final class MilitaryVehicleModel {
     private static Vec3 vector(JsonArray value) { return new Vec3(value.get(0).getAsDouble(),value.get(1).getAsDouble(),value.get(2).getAsDouble()); }
     private static void finite(double value) { if(!Double.isFinite(value) || Math.abs(value)>360000)throw new IllegalArgumentException("Invalid vehicle model pose"); }
     public ModelPart root() { return root; }
-    public void deformation(List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent> value){dents=value;}
+    private final Map<String,List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent>> impacts=new java.util.HashMap<>();
+
+    public void deformation(List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent> value) {
+        if (dents == value) return;
+        dents = List.copyOf(value);
+        impacts.clear();
+        for (var hit : dents)
+            impacts.computeIfAbsent(hit.bone(), key -> new ArrayList<>()).add(hit);
+    }
     public void render(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay){
         if(dents.isEmpty()){
             if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
                 try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
-                    if(page!=null){
-                        boolean far=com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
-                        for(var part:renderParts)part.draw(stack,out,light,overlay,-1,far,false);
+                    if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
+                        boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
+                        boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
+                    for (var part : renderParts) part.drawHull(stack,out,light,overlay,far,cull);
                         return;
                     }
                 }
@@ -197,21 +212,39 @@ public final class MilitaryVehicleModel {
             root.render(stack,out,light,overlay);
             return;
         }
-        renderBone("root",stack,out,light,overlay);
-    }
-    private void renderBone(String name,PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay){
-        var bone=bones.get(name);if(!bone.visible)return;
-        stack.pushPose();bone.translateAndRotate(stack);
-        List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent> local=List.of();
-        for(var d:dents)if(d.bone().equals(name)){
-            if(local.isEmpty())local=new ArrayList<>();
-            local.add(d);
+        // The output material stays constant across articulated bones. The
+        // dent mesh converts to posed vertices before appending to this page.
+        boolean nativeParts=renderParts!=null && out instanceof com.mojang.blaze3d.vertex.BufferBuilder;
+        try (var page = nativeParts ? com.codex.blacklight.client.renderer.ShaderQuads.begin(out) : null) {
+            boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
+            renderBone("root",stack,out,light,overlay,nativeParts,page,cull);
         }
-        var deformed=local.isEmpty()?out:new com.codex.blacklight.client.vehicle.VehicleDentMesh(out,stack,local);
-        for(var part:skin.getOrDefault(name,List.of()))part.render(stack,deformed,light,overlay);
-        for(var child:children.getOrDefault(name,List.of()))renderBone(child,stack,out,light,overlay);
-        stack.popPose();
     }
+
+    private void renderBone(String name, PoseStack stack, com.mojang.blaze3d.vertex.VertexConsumer out,
+                            int light, int overlay, boolean nativeParts, com.codex.blacklight.client.renderer.ShaderQuads page, boolean cull) {
+        var bone=bones.get(name);
+        if (!bone.visible) return;
+        stack.pushPose();
+        try {
+            bone.translateAndRotate(stack);
+            var local=impacts.get(name);
+            var deformed=local==null ? out : new com.codex.blacklight.client.vehicle.VehicleDentMesh(out,stack,local,page);
+            for (var part : skin.getOrDefault(name,List.of())) {
+                var node=nativeParts ? byPart.get(part) : null;
+                if (node != null) node.drawHull(stack,deformed,light,overlay,false,cull && local==null);
+                else {
+                    com.codex.blacklight.client.renderer.ShaderQuads.beforeVanilla(deformed);
+                    part.render(stack,deformed,light,overlay);
+                }
+            }
+            for (var child : children.getOrDefault(name,List.of()))
+                renderBone(child,stack,out,light,overlay,nativeParts,page,cull);
+        } finally {
+            stack.popPose();
+        }
+    }
+
     private static void roll(List<Wheel> wheels,double travel,double phase,double amplitude) {
         for(int i=0;i<wheels.size();i++){
             var wheel=wheels.get(i);

@@ -53,7 +53,7 @@ public final class VehicleWreckRig {
         track="track_"+side;
         switch(event.type()){
             case HELICOPTER -> {
-                var helicopter=new HelicopterModel();
+                var helicopter=new HelicopterModel(false);
                 air(helicopter.breakupRoot(turret,pitch,rotorAngle),HelicopterModel.breakupAsset());
             }
             case UAV -> {
@@ -64,7 +64,7 @@ public final class VehicleWreckRig {
                 add(SENSOR,"sensor",root.getChild("sensor"));
             }
             default -> {
-                var model=new MilitaryVehicleModel(event.type().id);
+                var model=new MilitaryVehicleModel(event.type().id,false);
                 ground(model.breakupRoot(turret,pitch),MilitaryVehicleModel.breakupAsset(event.type().id));
             }
         }

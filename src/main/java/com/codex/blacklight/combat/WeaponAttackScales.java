@@ -29,6 +29,19 @@ public final class WeaponAttackScales {
             return v.set(v.x*scale(y,fx,px),y+(fy-1)*integral(y,.30F)+(py-fy)*integral(y-.28F,.12F),v.z*scale(y,fz,pz));
         }
         /** Inverse-transpose Jacobian of point(), preserving lighting and elbow seams. */
+        /** Five coefficients of the inverse transpose at a shared mesh point.
+         * Each adjoining face keeps its own normal, including at hard seams. */
+        public void normalTerms(float x,float y,float z,float[] terms,int start){
+            terms[start]=scale(y,fx,px);
+            terms[start+1]=scale(y,fy,py);
+            terms[start+2]=scale(y,fz,pz);
+            terms[start+3]=x*derivative(y,fx,px);
+            terms[start+4]=z*derivative(y,fz,pz);
+        }
+        public static Vector3f normal(float[] terms,int start,Vector3f n){
+            float nx=n.x/terms[start],nz=n.z/terms[start+2];
+            return n.set(nx,(n.y-terms[start+3]*nx-terms[start+4]*nz)/terms[start+1],nz).normalize();
+        }
         public Vector3f normal(float x,float y,float z,Vector3f n){
             float sx=scale(y,fx,px),sy=scale(y,fy,py),sz=scale(y,fz,pz);
             float nx=n.x/sx,nz=n.z/sz;

@@ -173,8 +173,12 @@ public final class TargetLockHud {
         int pulse = 205 + (int)(35*Math.sin((mc.level.getGameTime()+worldPartial)*.16));
         int red = pulse<<24 | 0xFF5650;
         g.drawManaged(() -> {
+            // Acquire GUI material once for the whole marker pass, retaining the
+            // projection, depth, scissors, winding and blend order of GuiGraphics.fill.
+            var out = g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
+            var pose = g.pose().last().pose();
             for (int i=0;i<readyCount*2;i+=2)
-                consumeMarker(g,projectedMarkers[i],projectedMarkers[i+1],red);
+                consumeMarker(out,pose,projectedMarkers[i],projectedMarkers[i+1],red);
         });
     }
     private static boolean canRecall(Minecraft mc,net.minecraft.world.entity.Mob mob){
@@ -193,13 +197,24 @@ public final class TargetLockHud {
             }
         });
     }
-    private static void consumeMarker(GuiGraphics g,int x,int y,int red){
-        for(int i=0;i<TWIST.length;i++){
-            int yy=y-6+i*2,dx=TWIST[i];
-            g.fill(x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);g.fill(x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
-            g.fill(x+dx,yy,x+dx+2,yy+2,red);g.fill(x-dx,yy,x-dx+2,yy+2,red);
-            if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
+    private static void consumeMarker(com.mojang.blaze3d.vertex.VertexConsumer out,
+                                      org.joml.Matrix4f pose,int x,int y,int red) {
+        for (int i=0; i<TWIST.length; i++) {
+            int yy=y-6+i*2, dx=TWIST[i];
+            mark(out,pose,x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);
+            mark(out,pose,x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
+            mark(out,pose,x+dx,yy,x+dx+2,yy+2,red);
+            mark(out,pose,x-dx,yy,x-dx+2,yy+2,red);
+            if ((i & 1)==0)
+                mark(out,pose,x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
         }
+    }
+    private static void mark(com.mojang.blaze3d.vertex.VertexConsumer out,org.joml.Matrix4f pose,
+                             int left,int top,int right,int bottom,int color) {
+        out.addVertex(pose,right,bottom,0).setColor(color);
+        out.addVertex(pose,right,top,0).setColor(color);
+        out.addVertex(pose,left,top,0).setColor(color);
+        out.addVertex(pose,left,bottom,0).setColor(color);
     }
     private static void brackets(GuiGraphics g,int x,int y,int color) {
         int r=9,l=5;

@@ -85,7 +85,10 @@ public final class MilitaryOrganization {
         return List.copyOf(result);
     }
     public Optional<UUID> rootOf(UUID id) {
-        var path = ancestors(id); return path.isEmpty() ? Optional.empty() : Optional.of(path.get(path.size() - 1));
+        UUID root = null;
+        for (var unit = id == null ? null : units.get(id); unit != null;
+             unit = unit.parent == null ? null : units.get(unit.parent)) root = unit.id;
+        return Optional.ofNullable(root);
     }
 
     public boolean assign(UUID id, UUID member, MilitaryRank rank) {
@@ -164,8 +167,11 @@ public final class MilitaryOrganization {
         return true;
     }
     public Optional<MilitaryOrder> effectiveOrder(UUID id) {
-        for (var ancestor : ancestors(id)) {
-            var order = units.get(ancestor).order; if (order != null) return Optional.of(order);
+        // This is also called from per-soldier goals. Read the current chain directly
+        // so a promotion or cancellation takes effect immediately without a list copy.
+        for (var unit = id == null ? null : units.get(id); unit != null;
+             unit = unit.parent == null ? null : units.get(unit.parent)) {
+            if (unit.order != null) return Optional.of(unit.order);
         }
         return Optional.empty();
     }

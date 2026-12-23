@@ -636,7 +636,7 @@ public final class AnatomicalTissue {
                     TissueDigestiveMotion.clock(host.level().getGameTime(),partial),TissueDigestiveMotion.active(graft.core,digestiveState),TissueDigestiveMotion.load(graft.core,digestiveState));
             if(graft.core.vital())TissueVitalMotion.module(vertices,graft.motionFrame==null?p.region.frame:graft.motionFrame,graft.core,vitalState,vitalClock);
             if(graft.core.defensive())TissueDefense.deform(vertices,graft.core,host.defenseVisual(),(double)host.level().getGameTime()+partial);
-            if(graft.core.colonial()){var link=host.vascularVisual();com.codex.blacklight.infection.TissueVascular.pulse(vertices,link,host.level().getGameTime()-link.getLong("Started")+partial);}
+            if(graft.core.colonial()&&host.hasVascularVisual()){var link=host.vascularVisual();com.codex.blacklight.infection.TissueVascular.pulse(vertices,link,host.level().getGameTime()-link.getLong("Started")+partial);}
         }
         if(graft!=null&&TissueMorphogenesis.blockContour(graft.core))
             TissueMorphogenesis.blockSteps(vertices);

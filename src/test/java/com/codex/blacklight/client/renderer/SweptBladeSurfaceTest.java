@@ -33,4 +33,21 @@ class SweptBladeSurfaceTest {
         var cut=new SweptBladeSurface(List.of(a,b));assertTrue(cut.covers(Vec3.ZERO));assertTrue(cut.covers(new Vec3(.5,.25,0)));
         assertFalse(cut.covers(new Vec3(0,.5,0)));assertTrue(cut.distance(new Vec3(0,.1,0))*cut.distance(new Vec3(0,-.1,0))<0);
     }
+
+    @Test void nearestPatchKeepsItsSideAndDistanceAtEdgesAndOutsideTheRibbon(){
+        var cut=new SweptBladeSurface(List.of(
+                new BladeSpan(new Vec3(-1,0,-1),new Vec3(1,0,-1)),
+                new BladeSpan(new Vec3(-1,0, 1),new Vec3(1,0, 1))));
+        for(double x:new double[]{-2,-1,-.75,0,.5,1,1.04,1.06}){
+            for(double z:new double[]{-1.05,-1,-.25,0,1,2}){
+                for(double y:new double[]{-.04,0,.01,.046}){
+                    var query=new Vec3(x,y,z);
+                    var onRibbon=new Vec3(Math.max(-1,Math.min(1,x)),0,Math.max(-1,Math.min(1,z)));
+                    assertEquals(query.distanceTo(onRibbon),cut.gap(query),1e-12);
+                    assertEquals(-y,cut.distance(query),1e-12);
+                    assertEquals(query.distanceTo(onRibbon)<=.045,cut.covers(query));
+                }
+            }
+        }
+    }
 }

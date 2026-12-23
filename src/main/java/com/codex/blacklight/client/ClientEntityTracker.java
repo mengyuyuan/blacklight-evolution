@@ -1,5 +1,7 @@
 package com.codex.blacklight.client;
 
+import com.codex.blacklight.combat.BlockThrowSystem;
+import com.codex.blacklight.entity.ThrownBlock;
 import com.codex.blacklight.entity.BlacklightHydra;
 import com.codex.blacklight.entity.TendrilWebEntity;
 import com.codex.blacklight.registry.ModAttachments;
@@ -28,6 +30,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientEntityTracker {
     private static ClientLevel trackedLevel;
+    private static final Set<ThrownBlock> CARRIED_BLOCKS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<TendrilWebEntity> WEBS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final java.util.List<LivingEntity> BOMB_HOSTS = new java.util.ArrayList<>();
     private static long bombTick = Long.MIN_VALUE;
@@ -72,6 +75,8 @@ public final class ClientEntityTracker {
     }
 
     private static void clearSets() {
+        CARRIED_BLOCKS.clear();
+        BlockThrowSystem.clientBlockInventory(null,false);
         LIVING.clear();
         WEBS.clear();
         BOMB_HOSTS.clear();
@@ -93,10 +98,13 @@ public final class ClientEntityTracker {
             for (Entity entity : level.entitiesForRendering()) {
                 track(entity);
             }
+            BlockThrowSystem.clientBlockInventory(level,CARRIED_BLOCKS.isEmpty());
         }
     }
 
     private static void track(Entity entity) {
+        if (entity instanceof ThrownBlock block && CARRIED_BLOCKS.add(block) && CARRIED_BLOCKS.size()==1)
+            BlockThrowSystem.clientBlockInventory(trackedLevel,false);
         if (entity instanceof LivingEntity living && LIVING.add(living)) bombTick = Long.MIN_VALUE;
         if (entity instanceof TendrilWebEntity web) WEBS.add(web);
         if (entity instanceof BlacklightHydra hydra) HYDRAS.add(hydra);
@@ -109,6 +117,8 @@ public final class ClientEntityTracker {
     }
 
     private static void untrack(Entity entity) {
+        if (entity instanceof ThrownBlock block && CARRIED_BLOCKS.remove(block) && CARRIED_BLOCKS.isEmpty())
+            BlockThrowSystem.clientBlockInventory(trackedLevel,true);
         if (entity instanceof LivingEntity living && LIVING.remove(living)) bombTick = Long.MIN_VALUE;
         if (entity instanceof TendrilWebEntity web) WEBS.remove(web);
         if (entity instanceof BlacklightHydra hydra) HYDRAS.remove(hydra);
@@ -158,6 +168,24 @@ public final class ClientEntityTracker {
         if (level == null) return Set.of();
         ensureLevel(level);
         return GREENE_PROJECTILES;
+    }
+
+    /** Check the tracked aircraft before doing any spatial work. Rendering a platoon
+     * used to run one 80-block entity query per soldier, including each shadow pass. */
+    public static boolean rappelling(com.codex.blacklight.entity.MilitarySoldier soldier) {
+        if (!(soldier.level() instanceof ClientLevel level))
+            return com.codex.blacklight.military.aircraft.HelicopterRappel.clientActive(soldier);
+        ensureLevel(level);
+        if (HELICOPTERS.isEmpty()) return false;
+        int id = soldier.getId();
+        for (var craft : HELICOPTERS) {
+            if (craft.isRemoved() || craft.level() != level || craft.isSpectator()) continue;
+            var data = craft.deploymentData();
+            if (!data.contains("Troops", 11)) continue;
+            for (int rider : data.getIntArray("Troops"))
+                if (rider == id && craft.getBoundingBox().intersects(soldier.getBoundingBox().inflate(40))) return true;
+        }
+        return false;
     }
 
     public static Collection<BlackwatchHelicopter> helicopters(ClientLevel level) {

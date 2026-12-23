@@ -133,12 +133,13 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
             var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
             var side=left?com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.LEFT:com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.RIGHT;
             var hammer=WeaponScaleRenderer.sample(player,partial)[left?1:0];
-            var view=com.codex.blacklight.client.animation.FirstPersonPose.convertArm(matrices,form,plated,false,
-                    com.codex.blacklight.client.animation.NativeShieldGrip.matrix(player,partial),
+            var bounds=java.util.EnumSet.of(form);
+            for(var part:morph.parts())if(part.uses(left))bounds.add(part.form());
+            var view=com.codex.blacklight.client.animation.FirstPersonPose.projectArm(matrices,plated,
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.limbWidth(side),
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.talonLength(side),
                     com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),frame,form==PowerForm.HAMMERFISTS?hammer.maximumScale():1F,left,
-                    morph.parts().stream().filter(part->part.uses(left)).map(WeaponMorphTracker.Part::form).toList(),.045F*morph.flow(),
+                    bounds,.045F*morph.flow(),
                     weave != null && HeavyConsumeLinks.active(weave.visual().heavyMove()) ? weave.envelope() : 0);
             VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial));
             if(weave!=null){

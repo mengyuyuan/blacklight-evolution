@@ -24,6 +24,13 @@ import com.codex.blacklight.registry.ModAttachments;
 /** Includes custom/Gecko renderers which never fire RenderLivingEvent. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class BiomassEntityRenderMixin {
+    @org.spongepowered.asm.mixin.injection.Inject(method="shouldRender",at=@At("HEAD"),cancellable=true)
+    private void blacklight$mobShadowRange(Entity entity,net.minecraft.client.renderer.culling.Frustum frustum,
+                                          double x,double y,double z,
+                                          org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> result) {
+        if(com.codex.blacklight.client.ShaderMobShadows.skip(entity,x,y,z))result.setReturnValue(false);
+    }
+
     /** The detached Hunter leaves a body. Whole-body receivers instead
      * gather into the grip, so shrink only their vanilla ground shadow. */
     @ModifyVariable(method="renderShadow", at=@At("HEAD"), argsOnly=true, ordinal=2, require=0)
