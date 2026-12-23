@@ -61,6 +61,37 @@ class VehicleDentMeshTest {
         return out.vertices;
     }
 
+    @Test void undamagedBoxesKeepTheSameShaderVerticesAsFaceByFaceDeformation() throws Exception {
+        var pages=new com.codex.blacklight.client.renderer.TestShaderPages();
+        var slow=new com.codex.blacklight.client.renderer.TestShaderPages();
+        var pose=new com.mojang.blaze3d.vertex.PoseStack();
+        pose.translate(-8.2,3.7,-17.1);
+        pose.mulPose(new Quaternionf().rotateXYZ(.26F,-.14F,.6F));
+        try(var page=pages.batch();var reference=slow.batch()) {
+            var fast=new VehicleDentMesh(null,pose,List.of(PANEL),page);
+            var control=new VehicleDentMesh(null,pose,List.of(PANEL),reference);
+            var far=new Vector3f[8];
+            java.util.Arrays.setAll(far,i->pose.last().pose().transformPosition(8+i%2,(i>>1)%2,i>>2,new Vector3f()));
+            assertSame(page,fast.undamagedBox(far));
+            far[0].set(pose.last().pose().transformPosition(new Vector3f()));
+            assertNull(fast.undamagedBox(far));
+            // Hide the receiver behind the public interface to force the scalar path.
+            var scalar=(VertexConsumer)Proxy.newProxyInstance(VertexConsumer.class.getClassLoader(),
+                    new Class<?>[]{VertexConsumer.class},(proxy,method,args)->method.invoke(control,args));
+            for(int i=0;i<80;i++){
+                var cube=new net.minecraft.client.model.geom.ModelPart.Cube(0,0,i%4==0?-1:16+i,-2,-1,4,4,2,
+                        0,0,0,i%3==0,64,64,java.util.EnumSet.allOf(net.minecraft.core.Direction.class));
+                var box=com.codex.blacklight.client.renderer.CrowdDetail.Box.bake(cube);
+                float green=i%7==0?.43F:1;
+                box.draw(pose.last(),fast,LIGHT,OVERLAY,1,green,1,1,false);
+                box.draw(pose.last(),scalar,LIGHT,OVERLAY,1,green,1,1,false);
+            }
+        }
+        assertTrue(pages.received.size()>1);
+        assertEquals(slow.received.size(),pages.received.size());
+        for(int i=0;i<pages.received.size();i++)assertArrayEquals(slow.received.get(i),pages.received.get(i));
+    }
+
     @Test void aDamagedHullKeepsPositionsNormalsUvsLightAndTintAcrossPages() throws Exception {
         var expected=new com.codex.blacklight.client.renderer.TestShaderPages();
         var actual=new com.codex.blacklight.client.renderer.TestShaderPages();

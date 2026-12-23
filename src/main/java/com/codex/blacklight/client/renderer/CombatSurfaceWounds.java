@@ -135,10 +135,12 @@ public final class CombatSurfaceWounds {
         if(base!=null)base.commit();
         // Delay the unaffected copy until a cut succeeds. Preserve the original
         // quad order and append the newly exposed surface exactly once.
+        var cutSkin=result.skin();
+        if(count==cutSkin.size() && cutSkin instanceof ArrayList<Vertex> complete)return complete;
         var rest=new ArrayList<Vertex>(count);
         for(int i=0;i<end;i+=4)if(!selected.get(i/4))
             for(int j=i;j<i+4;j++)rest.add(skin.get(j));
-        rest.addAll(result.skin());
+        for(int i=0;i<cutSkin.size();i++)rest.add(cutSkin.get(i));
         return rest;
     }
     private static Node root(LivingEntity e,Object key,float partial){

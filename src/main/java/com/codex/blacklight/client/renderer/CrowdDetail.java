@@ -118,6 +118,13 @@ public final class CrowdDetail {
             int tint=stream!=null?CrowdStream.abgr(color):0;
             var matrix=pose.pose();
             for(int i=0;i<local.length;i++)matrix.transformPosition(local[i],posed[i]);
+            // The vehicle material has a white multiplier. Preserve the
+            // consumer's version-specific tint rounding for other colours.
+            if(out instanceof com.codex.blacklight.client.vehicle.VehicleDentMesh dent
+                    && r==1 && g==1 && b==1 && a==1) {
+                stream=dent.undamagedBox(posed);
+                if(stream!=null)tint=-1;
+            }
             for(int f=0;f<faces.length;f++){
                 var face=faces[f];
                 pose.transformNormal(face.normal(),normal);

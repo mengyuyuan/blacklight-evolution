@@ -114,17 +114,28 @@ final class VertexPage {
         if(left==0)return;
         var out=output.getBuffer(type);
         try(var batch=RagdollSurface.begin(type,out,left)){
+            int last=-1,packed=0;
             for(int i=0;i<count;i+=4){
                 if(removed(i))continue;
                 for(int j=i;j<i+4;j++){
                     int p=j*3,a=j*8;
                     point.set((float)(projected[p]-origin.x),(float)(projected[p+1]-origin.y),(float)(projected[p+2]-origin.z));
                     matrix.transformPosition(point);
-                    toLocal.transform(normal.set(attributes[a+3],attributes[a+4],attributes[a+5]));
-                    RagdollSurface.unit(normal);
-                    normals.transform(normal);
-                    RagdollSurface.unit(normal);
-                    RagdollSurface.emit(attributes[a+6],attributes[a+7],out,batch,point,normal,data[p],data[p+1],data[p+2]);
+                    // Flat faces share a normal. Compare individual corners for
+                    // smooth models and skin layers emitted by other renderers.
+                    if(last<0 || Float.compare(attributes[a+3],attributes[last+3])!=0
+                            || Float.compare(attributes[a+4],attributes[last+4])!=0
+                            || Float.compare(attributes[a+5],attributes[last+5])!=0) {
+                        last=a;
+                        toLocal.transform(normal.set(attributes[a+3],attributes[a+4],attributes[a+5]));
+                        RagdollSurface.unit(normal);
+                        normals.transform(normal);
+                        RagdollSurface.unit(normal);
+                        if(batch!=null)packed=CrowdStream.packNormal(normal.x,normal.y,normal.z);
+                    }
+                    if(batch!=null)batch.packed(point.x,point.y,point.z,CrowdStream.abgr(data[p]),
+                            attributes[a+6],attributes[a+7],data[p+1],data[p+2],packed);
+                    else RagdollSurface.emit(attributes[a+6],attributes[a+7],out,null,point,normal,data[p],data[p+1],data[p+2]);
                 }
             }
         }

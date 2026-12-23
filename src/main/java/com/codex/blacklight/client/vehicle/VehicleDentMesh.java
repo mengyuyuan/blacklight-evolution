@@ -113,6 +113,30 @@ public final class VehicleDentMesh implements VertexConsumer {
         }
     }
 
+    /**
+     * A frame may need every face to find a new contact. Otherwise, test a
+     * closed box once in exactly the same local space as face(). When all
+     * dents miss its bounds, the six quads would just be copied unchanged.
+     */
+    public com.codex.blacklight.client.renderer.ShaderQuads undamagedBox(Vector3f[] points) {
+        if (page==null || index!=0 || triangles || points.length!=8 || frame!=null && frame.searching()) return null;
+        var q=quad[0].local;
+        inverse.transformPosition(points[0],q);
+        float x0=q.x, x1=q.x, y0=q.y, y1=q.y, z0=q.z, z1=q.z;
+        for (int i=1;i<8;i++) {
+            inverse.transformPosition(points[i],q);
+            x0=Math.min(x0,q.x); x1=Math.max(x1,q.x);
+            y0=Math.min(y0,q.y); y1=Math.max(y1,q.y);
+            z0=Math.min(z0,q.z); z1=Math.max(z1,q.z);
+        }
+        for (var field : fields) {
+            var p=field.dent.point();
+            double r=field.reach;
+            if (!(p.x+r<x0 || p.x-r>x1 || p.y+r<y0 || p.y-r>y1 || p.z+r<z0 || p.z-r>z1)) return null;
+        }
+        return page;
+    }
+
     private void raw() {
         for (int i = 0; i < (triangles ? 3 : 4); i++) {
             Vertex v = quad[i];

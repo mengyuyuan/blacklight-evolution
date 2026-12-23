@@ -42,6 +42,7 @@ final class ImpactChip {
         var b = new ArrayList<Vertex>(12);
         var other = new ArrayList<Vertex>(12);
         var outside = new ArrayList<Vertex>(32);
+        var backing = new ArrayList<Vertex>(12);
         boolean touched = false;
         for (int i = 0; i + 3 < mesh.size(); i += 4) {
             a.clear();
@@ -65,7 +66,7 @@ final class ImpactChip {
             touched = true;
             for (int j = 0; j < outside.size(); ++j) skin.add(outside.get(j));
             if (pieces != 0) patch.add(List.copyOf(a));
-            cap(skin, a, recess, lining, false, planes);
+            cap(skin, a, recess, lining, false, planes, backing);
         }
         if (!touched) return new Result(mesh, List.of(), false);
         if (pieces == 0) return new Result(skin, List.of(), true);
@@ -84,7 +85,7 @@ final class ImpactChip {
                 List<Vertex> strip = split(split(face, left, null), right, null);
                 if (!hasArea(strip)) continue;
                 tessellate(chip, strip);
-                cap(chip, strip, recess, lining, true, planes);
+                cap(chip, strip, recess, lining, true, planes, backing);
             }
             if (!chip.isEmpty()) chips.add(chip);
         }
@@ -144,8 +145,8 @@ final class ImpactChip {
     }
 
     private static void cap(List<Vertex> into, List<Vertex> face, Vec3 recess, RenderType lining,
-                            boolean loose, List<Plane> planes) {
-        var backing = new ArrayList<Vertex>();
+                            boolean loose, List<Plane> planes, ArrayList<Vertex> backing) {
+        backing.clear();
         for (int i = 0; i < face.size(); i++) {
             Vertex a = face.get(i), b = face.get((i + 1) % face.size());
             Vec3 at = a.p.add(recess), end = b.p.add(recess);
