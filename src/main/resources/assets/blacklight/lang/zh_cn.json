@@ -2352,5 +2352,7 @@
   "subtitle.blacklight.weapon.tendrils.morph": "卷须生长",
   "subtitle.blacklight.weapon.tendrils.ground": "卷须击地",
   "subtitle.blacklight.defense.shield.parry": "双盾弹反",
-  "subtitle.blacklight.vehicle.helicopter_door": "直升机舱门滑开"
+  "subtitle.blacklight.vehicle.helicopter_door": "直升机舱门滑开",
+  "command.blacklight.shadow_pack": "普通生物投影沿用光影包设置。输入 /blshadow 16 可保留 16 格内的投影。",
+  "command.blacklight.shadow_distance": "光影开启时，普通生物投影距离为 %s 格。输入 /blshadow 0 恢复光影包设置。"
 }

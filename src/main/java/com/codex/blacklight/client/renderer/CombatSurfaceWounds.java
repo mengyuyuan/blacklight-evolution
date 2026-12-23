@@ -82,6 +82,7 @@ public final class CombatSurfaceWounds {
     private static Site nearest(List<Vertex> skin, Vec3 contact, Map<Object,Node> nodes, int region, int preferred) {
         Site best=null;
         for(int i=0;i+3<skin.size();i+=4){
+            if(best!=null && faceDistance(skin,i,contact)>best.score+1e-10)continue;
             var a=skin.get(i);
             var node=nodes==null?null:nodes.get(a.key);
             int area=node!=null?node.region():region;
@@ -96,38 +97,81 @@ public final class CombatSurfaceWounds {
         return best;
     }
     /** Only nearby quads of this bone enter the polygon clipper. */
+    /** Squared distance to a quad's bounds, in the same frame as the impact. */
+    static double faceDistance(List<Vertex> skin,int index,Vec3 point) {
+        Vec3 a=skin.get(index).p,b=skin.get(index+1).p,c=skin.get(index+2).p,d=skin.get(index+3).p;
+        double dx=gap(point.x,a.x,b.x,c.x,d.x),dy=gap(point.y,a.y,b.y,c.y,d.y),dz=gap(point.z,a.z,b.z,c.z,d.z);
+        return dx*dx+dy*dy+dz*dz;
+    }
+
+    static double gap(double p,double a,double b,double c,double d) {
+        double lo=Math.min(Math.min(a,b),Math.min(c,d));
+        double hi=Math.max(Math.max(a,b),Math.max(c,d));
+        return Math.max(Math.max(lo-p,p-hi),0);
+    }
+
     private static ArrayList<Vertex> cut(List<Vertex> skin,Object key,Mark mark,Vec3 point,Vec3 axis,Vec3 tangent) {
-        var near=new ArrayList<Vertex>();var rest=new ArrayList<Vertex>();
-        for(int i=0;i+3<skin.size();i+=4){
-            var face=skin.subList(i,i+4);
-            var within=(key==null||face.get(0).key==key)
-                    && AdaptiveRagdoll.bounds(face).distanceToSqr(point)<mark.radius*mark.radius*2;
-            (within?near:rest).addAll(face);
+        return cut(skin,key,mark,point,axis,tangent,null);
+    }
+    private static ArrayList<Vertex> cut(List<Vertex> skin,Object key,Mark mark,Vec3 point,Vec3 axis,Vec3 tangent,BoundSkin base) {
+        double reach=mark.radius*mark.radius*2;
+        var near=new ArrayList<Vertex>();
+        if(base!=null)base.select(key,point,reach,near);
+        int original=near.size();
+        var selected=new java.util.BitSet();
+        int end=skin.size()&~3;
+        for(int i=0;i<end;i+=4){
+            if(key!=null && skin.get(i).key!=key || !(faceDistance(skin,i,point)<reach))continue;
+            selected.set(i/4);
+            for(int j=i;j<i+4;j++)near.add(skin.get(j));
         }
         if(near.isEmpty())return null;
         var lining=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
         var result=mark.shape==Shape.GROOVE?ImpactChip.groove(near,point,axis,tangent,mark.radius,lining):
                 ImpactChip.carve(near,point,axis,mark.radius,0,lining);
-        if(!result.cut()||rest.size()+result.skin().size()>24576)return null;
-        rest.addAll(result.skin());
+        if(!result.cut())return null;
+        int count=end-near.size()+original+result.skin().size();
+        if(count+(base==null?0:base.size()-original)>24576)return null;
+        if(base!=null)base.commit();
+        // Delay the unaffected copy until a cut succeeds. Preserve the original
+        // quad order and append the newly exposed surface exactly once.
+        var cutSkin=result.skin();
+        if(count==cutSkin.size() && cutSkin instanceof ArrayList<Vertex> complete)return complete;
+        var rest=new ArrayList<Vertex>(count);
+        for(int i=0;i<end;i+=4)if(!selected.get(i/4))
+            for(int j=i;j<i+4;j++)rest.add(skin.get(j));
+        for(int i=0;i<cutSkin.size();i++)rest.add(cutSkin.get(i));
         return rest;
     }
     private static Node root(LivingEntity e,Object key,float partial){
         return new Node(key,null,e.getPosition(partial),new Quaternionf().rotationY((float)Math.toRadians(180-e.yBodyRot)),32);
     }
     static ArrayList<Vertex> live(LivingEntity e,ArrayList<Vertex> skin,Map<Object,Node> nodes,float partial){
+        return live(e,skin,nodes,partial,null);
+    }
+
+    static boolean bound(LivingEntity e){
+        if(!active(e))return false;
+        for(var m:MARKS.get(e))if(m.key==null)return false;
+        return true;
+    }
+
+    static ArrayList<Vertex> live(LivingEntity e,ArrayList<Vertex> skin,Map<Object,Node> nodes,float partial,BoundSkin base){
         for(var m:MARKS.get(e)){
             if(m.key==null){
                 Vec3 expected=m.contact.add(e.getPosition(partial).subtract(m.origin));
                 var site=nearest(skin,expected,nodes,32,m.region);
                 if(site==null||site.score>maxGap(e))continue;
-                m.bind(site,nodes.getOrDefault(site.key,root(e,site.key,partial)));
+                var joint=nodes.get(site.key);
+                m.bind(site,joint==null?root(e,site.key,partial):joint);
             }
-            var n=nodes.getOrDefault(m.key,root(e,m.key,partial));
+            var n=nodes.get(m.key);
+            if(n==null)n=root(e,m.key,partial);
             Vec3 at=n.pivot().add(rotate(m.local,n.rotation()));
-            var changed=cut(skin,m.key,m,at,rotate(m.inward,n.rotation()),rotate(m.tangent,n.rotation()));
+            int before=skin.size()+(base==null?0:base.size());
+            var changed=cut(skin,m.key,m,at,rotate(m.inward,n.rotation()),rotate(m.tangent,n.rotation()),base);
             if(changed!=null){
-                m.report(e,new Site(m.key,n.region(),at,Vec3.ZERO,0),at,skin.size(),changed.size());
+                m.report(e,new Site(m.key,n.region(),at,Vec3.ZERO,0),at,before,changed.size()+(base==null?0:base.size()));
                 skin=changed;
             }
         }

@@ -435,7 +435,12 @@ public final class InfectedMorphology implements AutoCloseable {
         var context=ACTIVE.get();if(context==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return false;
         if(context.adaptive!=null){
             EvolvedDonorCapture.joint(part,pose);
-            return context.adaptive.rebuildPart(part,pose,light,overlay,color);
+            if(context.adaptive.rebuildPart(part,pose,light,overlay,color))return true;
+            // Rebuilt heads and trunks have already submitted their own skin.
+            // Other native limbs still need the same capture as the compile tail.
+            if(!InfectedSkinBuffers.batchPart(part,pose,out,light,overlay,color))return false;
+            capture(part,pose,light,overlay,color);
+            return true;
         }
         var originalPose=pose;
         if(context.skeleton!=null)pose=context.skeleton.pose(part,pose);
@@ -453,6 +458,10 @@ public final class InfectedMorphology implements AutoCloseable {
             boolean handled=context.anatomical.renderSkin(part,pose,out,light,overlay,color);
             if(handled)context.surface.capture(part,pose,light,overlay,color);
             if(!handled)for(var coat:context.anatomicalCoats)if(coat.renderSkin(part,pose,out,light,overlay,color))return true;
+            if(!handled&&InfectedSkinBuffers.batchPart(part,pose,out,light,overlay,color)){
+                capture(part,pose,light,overlay,color);
+                return true;
+            }
             if(!handled&&pose!=originalPose){for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes())cube.compile(pose,out,light,overlay,((color>>>16)&255)/255F,((color>>>8)&255)/255F,(color&255)/255F,((color>>>24)&255)/255F);capture(part,pose,light,overlay,color);return true;}
             return handled;
         }
@@ -474,6 +483,10 @@ public final class InfectedMorphology implements AutoCloseable {
             }
         }
         if(attachment==null||attachment.wound==null){
+            if(InfectedSkinBuffers.batchPart(part,pose,out,light,overlay,color)){
+                capture(part,pose,light,overlay,color);
+                return true;
+            }
             if(pose==originalPose)return false;
             for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes())cube.compile(pose,out,light,overlay,((color>>>16)&255)/255F,((color>>>8)&255)/255F,(color&255)/255F,((color>>>24)&255)/255F);
             capture(part,pose,light,overlay,color);return true;

@@ -12,7 +12,8 @@ import net.minecraft.world.phys.Vec3;
 final class TissueVascularFx {
     private TissueVascularFx(){}
     static void render(BlacklightInfectedHost host,float partial,PoseStack stack,MultiBufferSource buffers,int light){
-        render((net.minecraft.world.entity.Mob)host,host.vascularVisual(),partial,stack,buffers,light);
+        // The public visual accessor copies its tag. Most hosts have no active link.
+        if(host.hasVascularVisual())render((net.minecraft.world.entity.Mob)host,host.vascularVisual(),partial,stack,buffers,light);
     }
     static void render(net.minecraft.world.entity.Mob host,net.minecraft.nbt.CompoundTag state,float partial,PoseStack stack,MultiBufferSource buffers,int light){
         if(state.isEmpty()||host.isInvisible()||!host.isAlive())return;

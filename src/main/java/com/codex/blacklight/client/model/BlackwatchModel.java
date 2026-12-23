@@ -106,9 +106,14 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             // Light-space faces cannot be culled using the main camera's normals.
             boolean trimShadow=alpha==1F&&com.codex.blacklight.client.renderer.BattleFrames.trimShadow(actor);
             try(var page=alpha==1F?com.codex.blacklight.client.renderer.ShaderQuads.begin(out):null){
-                boolean sun=page!=null&&trimShadow&&com.codex.blacklight.client.renderer.CrowdDetail.sunlight(
+                // The far trim can omit tiny fittings. Close shadows retain every part.
+                // Both can reject the back side of fully sealed boxes.
+                boolean sun=page!=null&&com.codex.blacklight.client.ShaderPackCompat.shadowPass()
+                        &&com.codex.blacklight.client.renderer.CrowdDetail.sunlight(
                         pose.last().pose(),com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
-                for(var part:renderParts)part.draw(pose,out,light,overlay,red,green,blue,alpha,distant,trimShadow,sun);
+                boolean covered=page!=null&&!distant&&!trimShadow&&alpha==1F
+                        &&com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,pose.last().pose());
+                for(var part:renderParts)part.draw(pose,out,light,overlay,red,green,blue,alpha,distant,trimShadow,sun,covered);
             }
         }else super.renderToBuffer(pose,out,light,overlay,red,green,blue,alpha);
         if(actor==null||!carry.visible||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!(actor.getMainHandItem().getItem() instanceof FirearmItem gun))return;
@@ -575,7 +580,7 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     }
 
     private boolean riding(MilitarySoldier entity,ActorState state,float age){
-        if(com.codex.blacklight.military.aircraft.HelicopterRappel.clientActive(entity)){
+        if(com.codex.blacklight.client.ClientEntityTracker.rappelling(entity)){
             // Authored grip/leg pose; source zipline clip samples are not yet retargeted to this rig.
             state.reset();body.xRot=.08F;head.xRot=.12F;
             rightArm.setRotation(-2.35F,-.16F,.1F);leftArm.setRotation(-1.15F,.18F,-.12F);

@@ -21,6 +21,7 @@ public final class HelicopterModel {
     private final ModelPart[] missiles=new ModelPart[8];
     private final ModelPart mainRotor,tailRotor,gun,barrels,leftDoor,rightDoor;
     private final BlackwatchParts[] renderParts;
+    private final Map<ModelPart,BlackwatchParts> byPart;
     private final Map<String,ModelPart> bones=new LinkedHashMap<>();
     private static final JsonObject DOCUMENT=readDocument();
     static JsonObject breakupAsset(){return DOCUMENT;}
@@ -38,6 +39,10 @@ public final class HelicopterModel {
         return root;
     }
     public HelicopterModel(){
+        this(true);
+    }
+
+    HelicopterModel(boolean articulated) {
         var data=DOCUMENT;
         var mesh=new MeshDefinition();var bones=new HashMap<String,PartDefinition>();
         for(var entry:data.getAsJsonObject("bones").entrySet()){
@@ -103,8 +108,9 @@ public final class HelicopterModel {
         var dynamic=new ArrayList<>(this.bones.values());
         dynamic.add(root);dynamic.add(barrels);Collections.addAll(dynamic,blades);
         resetParts=dynamic.toArray(ModelPart[]::new);
-        renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
+        renderParts=articulated && (Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
                 ?BlackwatchParts.collect(List.of(root),List.of()):null;
+        byPart=BlackwatchParts.index(renderParts);
     }
     public ModelPart pose(BlackwatchHelicopter entity,float partial){
         for(var part:resetParts)part.resetPose();
@@ -155,8 +161,8 @@ public final class HelicopterModel {
         if(dents.isEmpty()){
             if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
                 try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
-                    if(page!=null){
-                        boolean far=com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
+                    if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
+                        boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
                         for(var part:renderParts)part.draw(stack,out,light,overlay,1,1,1,1,far,false);
                         return;
                     }
@@ -175,7 +181,12 @@ public final class HelicopterModel {
                 vertices=new VehicleDentMesh(out,stack,local);
                 stack.popPose();
             }
-            bone.render(stack,vertices,light,overlay);
+            var prepared = byPart.get(bone);
+            if (prepared != null && out instanceof com.mojang.blaze3d.vertex.BufferBuilder) {
+                try (var page = com.codex.blacklight.client.renderer.ShaderQuads.begin(vertices)) {
+                    prepared.draw(stack,vertices,light,overlay,1,1,1,1,false,false);
+                }
+            } else bone.render(stack,vertices,light,overlay);
         }
     }
 }

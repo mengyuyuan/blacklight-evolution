@@ -19,7 +19,7 @@ public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopte
         pose.translate(0,entity.mechanics().heave(partial),0);
         pose.mulPose(Axis.XP.rotation(entity.mechanics().nose(partial)));
         model.pose(entity,partial);
-        model.render(pose,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,entity.dents());
+        model.render(pose,BattleFrames.solid(buffers,RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,entity.dents());
         var boarding=entity.pilot().hijack().boarding();
         long now=entity.level().getGameTime();
         if(boarding!=null&&entity.distanceToSqr(net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())<32*32)

@@ -89,6 +89,9 @@ public final class BlacklightNeoMod {
             com.codex.blacklight.animation.MotionLibrary.requireInstalled();
             // Only immutable classpath data and local math. No level, actor or GL access.
             java.util.concurrent.CompletableFuture.runAsync(
+                    ()->com.codex.blacklight.combat.WeaponCutContact.prepare(),net.minecraft.Util.backgroundExecutor())
+                    .exceptionally(error->{LOGGER.warn("Deferred weapon contact geometry to first use",error);return null;});
+            java.util.concurrent.CompletableFuture.runAsync(
                     ()->com.codex.blacklight.combat.StalkerContact.prepare(),net.minecraft.Util.backgroundExecutor())
                     .exceptionally(error->{LOGGER.warn("Cannot prepare stalker contact samples",error);return null;});
             var health=(net.minecraft.world.entity.ai.attributes.RangedAttribute)net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH;

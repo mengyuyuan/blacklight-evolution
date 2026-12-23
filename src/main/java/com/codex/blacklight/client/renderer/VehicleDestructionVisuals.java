@@ -23,6 +23,7 @@ import java.util.*;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class VehicleDestructionVisuals {
     private static final VehicleWreckRig.Cache MESHES=new VehicleWreckRig.Cache();
+    private static final java.util.Map<net.minecraft.client.model.geom.ModelPart,WreckSurface> SURFACES=new java.util.WeakHashMap<>();
     private static final VehicleWreckTerrain TERRAIN=new VehicleWreckTerrain();
     private static final class Scene {
         final VehicleDestructionPayload data;
@@ -116,7 +117,7 @@ public final class VehicleDestructionVisuals {
         while(SCENES.size()>=VehicleDestruction.MAX_SCENES)SCENES.removeFirst();
         SCENES.addLast(new Scene(p,world.getGameTime()));received++;
     }
-    private static void clear(){SCENES.clear();SEEN.clear();MESHES.clear();TERRAIN.begin(null);world=null;}
+    private static void clear(){SCENES.clear();SEEN.clear();MESHES.clear();SURFACES.clear();TERRAIN.begin(null);world=null;}
     @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload event){if(event.getLevel()==world)clear();}
     @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent event){
         if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
@@ -176,18 +177,28 @@ public final class VehicleDestructionVisuals {
                 if(opaque ? !solid : !blended)continue;
                 var type=opaque?RenderType.entityCutoutNoCull(s.texture):RenderType.entityTranslucent(s.texture);
                 var out=buffers.getBuffer(type);
-                for(int i=0;i<parts.size();i++){
-                    float opacity=s.opacity[i];
-                    if(opacity<1f/255||opaque!=(opacity>=1))continue;
-                    var c=parts.get(i);
-                    var b=c.body();
-                    float dark=soot*(s.wet?.65f:1)*(b==s.wreck.hull()?1:.78f);
-                    int red=Math.min(255,(int)(242-dark*108+flash*42)),green=(int)(236-dark*111-38*flash),blue=(int)(230-dark*106-88*flash);
-                    stack.pushPose();
-                    try{
-                        VehicleWreckPose.apply(stack,b,camera,partial);
-                        c.mesh().render(stack,out,light,OverlayTexture.NO_OVERLAY,red/255f,green/255f,blue/255f,opacity);
-                    }finally{stack.popPose();}
+                // AFTER_ENTITIES runs after BattleFrames closes the normal
+                // scene batch. Submit all compatible pieces of this material
+                // together, before the translucent pass or its sort begins.
+                try(var page=ShaderQuads.beginEntity(type,out)){
+                    for(int i=0;i<parts.size();i++){
+                        float opacity=s.opacity[i];
+                        if(opacity<1f/255||opaque!=(opacity>=1))continue;
+                        var c=parts.get(i);
+                        var b=c.body();
+                        float dark=soot*(s.wet?.65f:1)*(b==s.wreck.hull()?1:.78f);
+                        int red=Math.min(255,(int)(242-dark*108+flash*42)),green=(int)(236-dark*111-38*flash),blue=(int)(230-dark*106-88*flash);
+                        stack.pushPose();
+                        try{
+                            VehicleWreckPose.apply(stack,b,camera,partial);
+                            if (!(out instanceof com.mojang.blaze3d.vertex.BufferBuilder)
+                                    || !SURFACES.computeIfAbsent(c.mesh(),WreckSurface::bake)
+                                            .draw(stack.last(),out,page,light,OverlayTexture.NO_OVERLAY,red/255f,green/255f,blue/255f,opacity)) {
+                                ShaderQuads.beforeVanilla(out);
+                                c.mesh().render(stack,out,light,OverlayTexture.NO_OVERLAY,red/255f,green/255f,blue/255f,opacity);
+                            }
+                        }finally{stack.popPose();}
+                    }
                 }
                 buffers.endBatch(type);
             }

@@ -11,7 +11,7 @@ import net.minecraft.world.level.pathfinder.Path;
 public final class PursuitNavigation extends GroundPathNavigation {
     boolean chasing;
     @Override protected net.minecraft.world.level.pathfinder.PathFinder createPathFinder(int limit){
-        var walker=new net.minecraft.world.level.pathfinder.WalkNodeEvaluator();
+        var walker=new com.codex.blacklight.infection.FootprintEvaluator();
         walker.setCanPassDoors(true);
         nodeEvaluator=walker;
         return new PursuitRoutes(this,walker,limit);

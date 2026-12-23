@@ -796,7 +796,15 @@ public final class BlacklightInfectedHost extends Monster {
         CompoundTag data=new CompoundTag();data.putLong("Home",home.asLong());data.putInt("Nodes",nodes);data.putBoolean("Supplied",supplied);
         if(!data.equals(nurseryData()))entityData.set(NURSERY,data);
     }
-    public CompoundTag hostData() { return entityData.get(HOST); }
+    // Retain only the live tag, never a derived species or equipment snapshot. Some
+    // integrations edit the tag in place. Both local and network replacement of HOST
+    // run onSyncedDataUpdated, including the dimension/part rebuild below.
+    private CompoundTag liveHost;
+    public CompoundTag hostData() {
+        var data = liveHost;
+        if (data == null) liveHost = data = entityData.get(HOST);
+        return data;
+    }
     public String speciesId() { return hostData().getString("Type"); }
     public String family() { return hostData().getString("Family"); }
     public boolean humanoid() { return hostData().getBoolean("Humanoid"); }
@@ -1068,6 +1076,7 @@ public final class BlacklightInfectedHost extends Monster {
         return profile==null?super.getStandingEyeHeight(pose,dimensions):profile.visualHeight()*bodyScale()*.77F;
     }
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        if (HOST.equals(key)) liveHost = null;
         super.onSyncedDataUpdated(key);
         if(TISSUE_INHERITANCE.equals(key)){inheritanceCache=null;refreshDimensions();}
         if(TISSUE_BODY_SCALE.equals(key)||TISSUE_FRAME.equals(key))refreshDimensions();

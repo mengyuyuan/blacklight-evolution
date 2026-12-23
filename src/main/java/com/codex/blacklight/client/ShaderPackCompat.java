@@ -102,7 +102,10 @@ public final class ShaderPackCompat {
     public static long renderFrame(){return renderFrame;}
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void nextRenderFrame(net.minecraftforge.event.TickEvent.RenderTickEvent event){
-        if(event.phase==net.minecraftforge.event.TickEvent.Phase.START)renderFrame++;
+        if(event.phase==net.minecraftforge.event.TickEvent.Phase.START){
+            renderFrame++;
+            ShaderMobShadows.beginFrame();
+        }
     }
 
     public static void clearClientState(){

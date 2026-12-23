@@ -10,7 +10,8 @@ final class HeldObjectIndex<O,T> {
     synchronized void remember(O owner,T object){held.put(owner,new WeakReference<>(object));}
     synchronized T get(O owner,Predicate<T> valid){
         var reference=held.get(owner);
-        var object=reference==null?null:reference.get();
+        if(reference==null)return null;
+        var object=reference.get();
         if(object!=null&&valid.test(object))return object;
         held.remove(owner);
         return null;

@@ -2352,5 +2352,7 @@
   "subtitle.blacklight.weapon.tendrils.morph": "Tendrils grow",
   "subtitle.blacklight.weapon.tendrils.ground": "Tendrils strike the ground",
   "subtitle.blacklight.defense.shield.parry": "Shield parries an attack",
-  "subtitle.blacklight.vehicle.helicopter_door": "Helicopter door slides open"
+  "subtitle.blacklight.vehicle.helicopter_door": "Helicopter door slides open",
+  "command.blacklight.shadow_pack": "Ordinary mob shadows follow the shader pack. Try /blshadow 16 to limit them to 16 blocks.",
+  "command.blacklight.shadow_distance": "Ordinary mob shadows are limited to %s blocks when shaders are active. Use /blshadow 0 to restore the shader pack setting."
 }

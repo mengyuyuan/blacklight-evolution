@@ -166,4 +166,15 @@ class FiniteMeshCutTest {
         }return out;
     }
     static double area(List<List<Vec3>> mesh){double sum=0;for(var face:mesh)for(int i=1;i+1<face.size();i++)sum+=face.get(i).subtract(face.get(0)).cross(face.get(i+1).subtract(face.get(0))).length()*.5;return sum;}
+
+    @Test void closureAndShellQueriesUseOriginalEdgeIndicesAfterSpatialSorting(){
+        var a=box(new Vec3(-1,-1,-1),new Vec3(1,1,1),3);
+        var corner=a.remove(0);
+        assertFalse(FiniteMeshCut.closed(a,VERTICES));
+        a.addAll(grid(corner,5));
+        a.addAll(box(new Vec3(2,-1,-1),new Vec3(4,1,1),2));
+        Collections.shuffle(a,new Random(407));
+        assertEquals(2,FiniteMeshCut.shells(a,VERTICES).size());
+        assertEquals(0,FiniteMeshCut.closureError(a,VERTICES),1e-10);
+    }
 }
