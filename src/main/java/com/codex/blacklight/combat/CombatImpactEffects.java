@@ -15,8 +15,23 @@ import com.codex.blacklight.forge.PacketDistributor;
 /** Different cues for a swing, a solid ground contact, and a successful body hit. */
 public final class CombatImpactEffects {
     private CombatImpactEffects(){}
+    // The arm accelerates before the hit check. Use the individual stroke id:
+    // a combo can have several swings while sharing one damage ledger.
+    static int audibleStroke(WeaponMove move, int tick) {
+        int lead = move.form == PowerForm.BLADE ? 2 : 1;
+        for (int i=0; i<=lead; i++) {
+            int stroke=move.cutIndex(tick+i);
+            if (stroke>=0) return stroke;
+        }
+        return -1;
+    }
+
     public static void swing(ServerPlayer p,WeaponMove move,Vec3 forward){
-        com.codex.blacklight.registry.ModWeaponSounds.play(p,com.codex.blacklight.registry.ModWeaponSounds.forMove(p,move),"swing",p.position(),.75F,WeaponImpact.finisher(move)?.86F:1F);
+        var form = com.codex.blacklight.registry.ModWeaponSounds.forMove(p,move);
+        // The pass belongs at the weapon, not underneath the listener's feet.
+        var origin=p.getEyePosition().add(0,-.27,0).add(forward.normalize().scale(.56));
+        float pitch=WeaponImpact.finisher(move) ? (form==PowerForm.BLADE?.97F:.92F) : 1F;
+        com.codex.blacklight.registry.ModWeaponSounds.play(p,form,"swing",origin,.75F,pitch);
     }
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward){return ground(p,move,forward,1F);}
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward,float heightScale){

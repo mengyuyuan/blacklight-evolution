@@ -95,11 +95,13 @@ public final class MovementAudio {
         float pitch=switch(hit.effect()){
             case HAMMER_SLAM, GROUND_SPIKE, DEVASTATING_LANDING -> .73F;
             case HAMMER_IMPACT, MUSCLE_IMPACT, UPPERCUT_LAUNCH -> .91F;
-            case BLADE_HEAVY, CLAW_HEAVY, BOSS_BREAK, SHIELD_PARRY -> 1.16F;
+            // Blade and claw contacts already carry their own body layer. The
+            // same camera cues are also used for casts with no struck target.
+            case BOSS_BREAK, SHIELD_PARRY -> 1.16F;
             default -> 0;
         };
         if(pitch<=0)return;
-        thump(mc.player.position(),Math.min(.55F,.42F*hit.intensity()),pitch);
+        thump(mc.player.position(),Math.min(.39F,.32F*hit.intensity()),pitch);
     }
 
     public static void ground(double x,double y,double z,float radius){
