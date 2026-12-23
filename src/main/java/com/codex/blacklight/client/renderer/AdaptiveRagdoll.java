@@ -573,22 +573,83 @@ public final class AdaptiveRagdoll {
             for(var collector:collectors.values())collector.replay();
             BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
         }
+        // Once a wound has a joint, the uncut skin can stay packed. New marks,
+        // extraction, ragdoll hand-off and mixed unbound layers need the full model.
+        private boolean drawBoundSkin(boolean bones){
+            if(vertexCount<512 || BODIES.containsKey(entity) || active(entity)
+                    || !CombatSurfaceWounds.bound(entity) || QuillWounds.has(entity)
+                    || QuillOrgan.extracting(entity)!=null)return false;
+            var skin=new BoundSkin(rigidOwners,WHOLE,inverse,inverseNormal,origin);
+            for(var c:collectors.values())if(c.page!=null && !skin.add(c.page,c.type,bones))return false;
+            if(skin.size()!=vertexCount)return false;
+            var wounds=CombatSurfaceWounds.live(entity,new ArrayList<>(),nodes,partial,skin);
+            var normal=new Matrix3f(inverseNormal).invert();
+            skin.draw(output,entry,normal);
+            RagdollSurface.live(wounds,output,entry,normal,origin);
+            return true;
+        }
+
+        private void renderBody(Body body,List<Vertex> vertices){
+            body.releaseQuillChip();
+            body.attachmentVertices=attachmentVertices;body.unboundAttachmentVertices=unboundAttachmentVertices;
+            body.nativeSkin=vertices;
+            if(body.quill==null){
+                body.target(nodes,origin,partial);
+                var organ=penetrating(entity);
+                if(organ!=null)body.burst(organ);
+            }
+            if(CombatSurfaceWounds.needsBody(entity,body.parts))
+                CombatSurfaceWounds.body(entity,body.parts,body.connectedPose(partial).positions(),partial);
+            body.render(entry,output,origin,partial);
+        }
+
+        private boolean updatePose(boolean bones){
+            if(vertexCount==0)return false;
+            var body=BODIES.get(entity);
+            if(body==null||QuillOrgan.extracting(entity)!=null)return false;
+            var pose=body.nativeSkin instanceof VertexPage.NativePose saved?saved:new VertexPage.NativePose();
+            pose.reset(vertexCount,inverse,inverseNormal,origin);
+            for(var c:collectors.values()){
+                if(c.page!=null&&!pose.append(c.page,c.type,bones,rigidOwners,WHOLE))return false;
+            }
+            if(pose.size()!=vertexCount)return false;
+            renderBody(body,pose);
+            return true;
+        }
+
         public void finish(){
             if(finished)return;finished=true;
             for(var c:collectors.values())c.flush();
             double time=scene.getGameTime()+partial;var history=HISTORY.get(entity);
             if(capturing&&!overflow){
-                boolean hasBones=collectors.values().stream().flatMap(c->c.vertices.stream()).anyMatch(v->v.key!=null);
-                var vertices=new ArrayList<Vertex>();var untouched=new ArrayList<Vertex>();
-                for(var c:collectors.values())for(var v:c.vertices){
-                    if(hasBones&&v.key==null){untouched.add(v);continue;}
-                    Vec3 p=transform(inverse,v.p).add(origin),n=vec(inverseNormal.transform(v.n.toVector3f())).normalize();
-                    if(!Double.isFinite(p.lengthSqr())||p.distanceToSqr(origin)>256*256){overflow=true;break;}
-                    vertices.add(v.world(rigidOwners.getOrDefault(v.key,v.key),p,n));
+                boolean hasBones=false,unbound=false;
+                for(var collector:collectors.values())if(collector.page!=null){
+                    hasBones|=collector.page.bound();
+                    unbound|=collector.page.unbound();
+                }
+                // Mixed attachments must be replayed in their original coordinate space.
+                if(!(unbound&&hasBones)&&(updatePose(hasBones)||drawBoundSkin(hasBones))){
+                    if(history==null||Math.abs(time-history.time)>=4.0)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+                    return;
+                }
+                var vertices=new ArrayList<Vertex>(vertexCount);
+                var untouched=new ArrayList<Vertex>();
+                var scratch=new Vector3f();
+                capture: for(var c:collectors.values()){
+                    var page=c.page;
+                    if(page==null)continue;
+                    for(int i=0;i<page.size();i++){
+                        var key=page.owner(i);
+                        if(hasBones&&key==null){untouched.add(page.original(c.type,i));continue;}
+                        var owner=rigidOwners.getOrDefault(key,key);
+                        var vertex=page.project(c.type,i,owner==null?WHOLE:owner,inverse,inverseNormal,origin,scratch);
+                        if(vertex==null){overflow=true;break capture;}
+                        vertices.add(vertex);
+                    }
                 }
                 if(!overflow&&!vertices.isEmpty()){
                     QuillTendrils.fit(QuillOrgan.extracting(entity),entity,origin,vertices,partial);
-                    for(var v:untouched)v.emit(output.getBuffer(v.type),v.p,v.n,v.color,v.overlay,v.light);
+                    if(!untouched.isEmpty())RagdollSurface.original(untouched,output);
                     var body=BODIES.get(entity);
                     if(body==null&&(QuillWounds.has(entity)||CombatSurfaceWounds.active(entity))){
                         if(QuillWounds.has(entity)) vertices=QuillWounds.decorate(entity,vertices,nodes,partial);
@@ -596,8 +657,7 @@ public final class AdaptiveRagdoll {
                             vertices=CombatSurfaceWounds.live(entity,vertices,nodes,partial);
                         if(!active(entity)){
                             var normal=new Matrix3f(inverseNormal).invert();
-                            for(var v:vertices)v.emit(output.getBuffer(v.type),transform(entry,v.p.subtract(origin)),
-                                    vec(normal.transform(v.n.toVector3f())).normalize(),v.color,v.overlay,v.light);
+                            RagdollSurface.live(vertices,output,entry,normal,origin);
                             if(history==null||Math.abs(time-history.time)>=4.0)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
                             return;
                         }
@@ -613,17 +673,7 @@ public final class AdaptiveRagdoll {
                         BODIES.put(entity,body);
                         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll built victim={} id={} parts={} joints={} vertices={} meshCuts={} components={}",entity.getType().getDescriptionId(),entity.getId(),body.parts.size(),body.joints.size(),vertices.size(),body.appliedCuts,body.components);
                     }
-                    body.releaseQuillChip();
-                    body.attachmentVertices=attachmentVertices;body.unboundAttachmentVertices=unboundAttachmentVertices;
-                    body.nativeSkin=vertices;
-                    if(body.quill==null){
-                        body.target(nodes,origin,partial);
-                        var organ=penetrating(entity);
-                        if(organ!=null)body.burst(organ);
-                    }
-                    if(CombatSurfaceWounds.needsBody(entity,body.parts))
-                        CombatSurfaceWounds.body(entity,body.parts,body.connectedPose(partial).positions(),partial);
-                    body.render(entry,output,origin,partial);
+                    renderBody(body,vertices);
                 }else {
                     com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll fallback id={} reason={} vertices={}",entity.getId(),overflow?"invalid-coordinates":"no-compatible-vertices",vertices.size());
                     for(var c:collectors.values())c.replay();BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
@@ -633,7 +683,12 @@ public final class AdaptiveRagdoll {
         }
         @Override public void close(){
             try{if(!finished)for(var c:collectors.values())c.replay();}
-            finally{if(placed)stack.popPose();if(previous==null){CURRENT.remove();anyFrameActive=false;}else{CURRENT.set(previous);anyFrameActive=true;}}
+            finally {
+                for(var collector:collectors.values())collector.release();
+                if(placed)stack.popPose();
+                if(previous==null){CURRENT.remove();anyFrameActive=false;}
+                else{CURRENT.set(previous);anyFrameActive=true;}
+            }
         }
     }
 
@@ -649,22 +704,62 @@ public final class AdaptiveRagdoll {
         }
     }
     private static final class Collector extends com.codex.blacklight.forge.ForgeVertexConsumer {
-        final Frame frame;final RenderType type;final List<Vertex> vertices=new ArrayList<>();
-        Vec3 p,n=Vec3.ZERO;Object key;float u,v;int color=-1,overlay=OverlayTexture.NO_OVERLAY,light;VertexConsumer direct;
+        final Frame frame;final RenderType type;VertexPage page;
+        boolean pending;float px,py,pz,nx,ny,nz,u,v;Object key;
+        int color=-1,overlay=OverlayTexture.NO_OVERLAY,light;VertexConsumer direct;
         Collector(Frame frame,RenderType type){this.frame=frame;this.type=type;}
-        void flush(){if(p!=null){vertices.add(new Vertex(key,type,p,n,u,v,color,overlay,light));p=null;}}
-        void replay(){flush();if(vertices.isEmpty())return;var out=frame.output.getBuffer(type);for(var v:vertices)v.emit(out,v.p,v.n,v.color,v.overlay,v.light);vertices.clear();}
+        void flush(){
+            if(!pending)return;
+            if(page==null)page=VertexPage.acquire();
+            page.add(key,px,py,pz,nx,ny,nz,u,v,color,overlay,light);
+            pending=false;
+        }
+        void replay(){
+            flush();
+            if(page==null||page.size()==0)return;
+            var out=frame.output.getBuffer(type);
+            for(int i=0;i<page.size();i++){
+                var v=page.original(type,i);
+                v.emit(out,v.p,v.n,v.color,v.overlay,v.light);
+            }
+            page.clear();
+        }
+        void release(){
+            if(page!=null){page.release();page=null;}
+            key=null;
+        }
+        // The full model-vertex overload already has every attribute. Commit
+        // it directly, but keep the final values for subsequent partial writes.
+        @Override public void addVertex(float x,float y,float z,int color,float u,float v,int overlay,int light,
+                                        float nx,float ny,float nz) {
+            if(frame.overflow || frame.vertexCount>=MAX_VERTICES) {
+                super.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
+                return;
+            }
+            flush();
+            frame.vertexCount++;
+            if(frame.attachmentDepth>0){
+                frame.attachmentVertices++;
+                if(frame.current==null)frame.unboundAttachmentVertices++;
+            }
+            if(page==null)page=VertexPage.acquire();
+            page.add(frame.current,x,y,z,nx,ny,nz,u,v,color,overlay,light);
+            this.color=color;
+            this.u=u;this.v=v;
+            this.overlay=overlay;this.light=light;
+            this.nx=nx;this.ny=ny;this.nz=nz;
+        }
         @Override public VertexConsumer addVertex(float x,float y,float z){
             flush();if(!frame.overflow&&++frame.vertexCount>MAX_VERTICES)frame.overflow();
             if(frame.attachmentDepth>0){frame.attachmentVertices++;if(frame.current==null)frame.unboundAttachmentVertices++;}
-            if(frame.overflow){direct=frame.output.getBuffer(type);direct.vertex(x,y,z);}else{p=new Vec3(x,y,z);key=frame.current;}
+            if(frame.overflow){direct=frame.output.getBuffer(type);direct.vertex(x,y,z);}else{px=x;py=y;pz=z;pending=true;key=frame.current;}
             return this;
         }
         @Override public VertexConsumer setColor(int r,int g,int b,int a){if(direct!=null)direct.color(r,g,b,a);else color=a<<24|r<<16|g<<8|b;return this;}
         @Override public VertexConsumer setUv(float u,float v){if(direct!=null)direct.uv(u,v);else{this.u=u;this.v=v;}return this;}
         @Override public VertexConsumer setUv1(int u,int v){if(direct!=null)direct.overlayCoords(u,v);else overlay=u|(v<<16);return this;}
         @Override public VertexConsumer setUv2(int u,int v){if(direct!=null)direct.uv2(u,v);else light=u|(v<<16);return this;}
-        @Override public VertexConsumer setNormal(float x,float y,float z){if(direct!=null)direct.normal(x,y,z).endVertex();else n=new Vec3(x,y,z);return this;}
+        @Override public VertexConsumer setNormal(float x,float y,float z){if(direct!=null)direct.normal(x,y,z).endVertex();else{nx=x;ny=y;nz=z;}return this;}
     }
 
     private record Imprint(FatalWeaponImpact style,Vec3 point,Vec3 direction,double radius){
@@ -999,9 +1094,14 @@ public final class AdaptiveRagdoll {
         boolean same(Boundary other){return !key.isEmpty()?key.equals(other.key):other.key.isEmpty()&&point.distanceToSqr(other.point)<1e-10&&normal.dot(other.normal)>.99999;}
     }
     static AABB bounds(List<Vertex> vertices){
-        Vec3 lo=new Vec3(Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY),hi=lo.scale(-1);
-        for(var v:vertices){lo=new Vec3(Math.min(lo.x,v.p.x),Math.min(lo.y,v.p.y),Math.min(lo.z,v.p.z));hi=new Vec3(Math.max(hi.x,v.p.x),Math.max(hi.y,v.p.y),Math.max(hi.z,v.p.z));}
-        return new AABB(lo,hi);
+        double x0=Double.POSITIVE_INFINITY,y0=x0,z0=x0;
+        double x1=-x0,y1=-x0,z1=-x0;
+        for(var vertex:vertices){
+            var p=vertex.p;
+            x0=Math.min(x0,p.x); y0=Math.min(y0,p.y); z0=Math.min(z0,p.z);
+            x1=Math.max(x1,p.x); y1=Math.max(y1,p.y); z1=Math.max(z1,p.z);
+        }
+        return new AABB(x0,y0,z0,x1,y1,z1);
     }
     /** Subdivide the skin enough to resolve curvature between blade samples. */
     private static List<Vertex> detailed(List<Vertex> mesh,SweptBladeSurface surface){
@@ -2592,26 +2692,39 @@ public final class AdaptiveRagdoll {
             Vec3[] shifts=new Vec3[parts.size()];
             // Resolve actual connected skin before choosing vertical support.
             // A shallow toe/slab overlap should not lift every grounded limb.
-            var skins=new LinkedHashMap<Integer,List<Vec3>>();
-            for(int i=0;i<parts.size();i++){
-                var p=parts.get(i);var skin=skins.computeIfAbsent(result.components()[i],key->new ArrayList<>());
-                for(var v:p.mesh)skin.add(result.positions()[i].add(rotate(p.skinPoint(v).subtract(p.center).scale(p.scale),poses.get(i).rotation())));
-            }
             var fallback=new HashSet<Integer>();
-            for(var entry:skins.entrySet()){
-                var skin=entry.getValue();if(skin.isEmpty())continue;
-                double minX=Double.POSITIVE_INFINITY,minY=minX,minZ=minX,maxX=-minX,maxY=-minX,maxZ=-minX;
-                for(var p:skin){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);minZ=Math.min(minZ,p.z);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);maxZ=Math.max(maxZ,p.z);}
-                var box=new AABB(minX,minY,minZ,maxX,maxY,maxZ);
-                if((box.getXsize()+2)*(box.getYsize()+2)*(box.getZsize()+2)>512){fallback.add(entry.getKey());continue;}
-                var terrain=new ArrayList<AABB>();
-                // Include obstacles that a bounded escape could move the skin into.
-                for(var shape:scene.getBlockCollisions(null,box.inflate(.75))){terrain.addAll(shape.toAabbs());if(terrain.size()>256)break;}
-                if(terrain.size()>256){fallback.add(entry.getKey());continue;}
-                var shift=RagdollTerrainSupport.settle(skin,terrain);
-                if(shift.lengthSqr()>0)for(int i=0;i<parts.size();i++)if(result.components()[i]==entry.getKey()){result.positions()[i]=result.positions()[i].add(shift);shifts[i]=shift;}
+            var skins=new LinkedHashMap<Integer,RagdollPoints>();
+            int[] capacities=new int[parts.size()];
+            for(int i=0;i<parts.size();i++)capacities[result.components()[i]]+=parts.get(i).mesh.size();
+            try {
+                for(int i=0;i<parts.size();i++){
+                    var p=parts.get(i);
+                    int group=result.components()[i];
+                    var skin=skins.get(group);
+                    if(skin==null){
+                        skin=RagdollPoints.acquire(capacities[group]);
+                        skins.put(group,skin);
+                    }
+                    var rotation=poses.get(i).rotation();
+                    var position=result.positions()[i];
+                    for(var v:p.mesh)skin.append(p.skinPoint(v),p.center,p.scale,rotation,position);
+                }
+                for(var entry:skins.entrySet()){
+                    var skin=entry.getValue();
+                    if(skin.end==0)continue;
+                    var box=skin.bounds();
+                    if((box.getXsize()+2)*(box.getYsize()+2)*(box.getZsize()+2)>512){fallback.add(entry.getKey());continue;}
+                    var terrain=new ArrayList<AABB>();
+                    // Include obstacles that a bounded escape could move the skin into.
+                    for(var shape:scene.getBlockCollisions(null,box.inflate(.75))){terrain.addAll(shape.toAabbs());if(terrain.size()>256)break;}
+                    if(terrain.size()>256){fallback.add(entry.getKey());continue;}
+                    var shift=RagdollTerrainSupport.settle(skin,terrain);
+                    if(shift.lengthSqr()>0)for(int i=0;i<parts.size();i++)if(result.components()[i]==entry.getKey()){result.positions()[i]=result.positions()[i].add(shift);shifts[i]=shift;}
+                }
+                // Preserve the bounded broad support path for exceptionally large rigs.
+            } finally {
+                for(var skin:skins.values())skin.close();
             }
-            // Preserve the bounded broad support path for exceptionally large rigs.
             if(!fallback.isEmpty()){
                 double[] lift=new double[parts.size()];
                 for(int i=0;i<parts.size();i++)if(fallback.contains(result.components()[i])){
@@ -2666,18 +2779,8 @@ public final class AdaptiveRagdoll {
                                 .rotate(turn).scale(p.scale)
                                 .translate((float)-p.center.x,(float)-p.center.y,(float)-p.center.z);
                         scratchNormalMatrix.set(normalMatrix).mul(scratchRotNormal.set(turn));
-                        for(var skin:skins)for(var v:skin){
-                            scratchPos.set((float)v.p.x,(float)v.p.y,(float)v.p.z);
-                            scratchPartMatrix.transformPosition(scratchPos);
-                            scratchNorm.set((float)v.n.x,(float)v.n.y,(float)v.n.z);
-                            scratchNormalMatrix.transform(scratchNorm).normalize();
-                            int color=v.color;
-                            if(p.flow>0){int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;color=(color&0xff000000)|((int)(r*(1-p.flow*.45F))<<16)|((int)(g*(1-p.flow*.85F))<<8)|(int)(b*(1-p.flow*.8F));}
-                            if(v.type!=lastType){lastType=v.type;lastOut=buffers.getBuffer(lastType);}
-                            lastOut.vertex(scratchPos.x,scratchPos.y,scratchPos.z).color(color).uv(v.u,v.v)
-                                    .overlayCoords(OverlayTexture.pack(v.overlay&0xffff,hurtV)).uv2(light)
-                                    .normal(scratchNorm.x,scratchNorm.y,scratchNorm.z).endVertex();
-                        }
+                        for(var skin:skins)RagdollSurface.rigid(skin,buffers,scratchPartMatrix,
+                                scratchNormalMatrix,scratchPos,scratchNorm,p.flow,hurtV,light);
                     }else{
                         for(var skin:skins)for(var v:skin){
                             Vec3 rest=skin==mark || p.imprint==null?v.p:p.imprint.apply(v.p);

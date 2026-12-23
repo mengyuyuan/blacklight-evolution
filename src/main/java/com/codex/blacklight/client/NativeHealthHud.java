@@ -45,9 +45,12 @@ final class NativeHealthHud {
             texture(g,"underline","underline",.8984375F);
             texture(g,"junction","junction",.8984375F);
             int end=bx+Math.round(bw*Mth.clamp(health,0,1));
-            g.fill(bx,by,bx+Math.round(bw*Mth.clamp(trail,0,1)),by+bh,color("damageColor",255));
-            g.fill(bx,by,end,by+bh,color("fillColor",230));
-            if(end>bx)g.fill(bx,by,end,by+1,color("edgeColor",230));
+            // The trail, fill and highlight are ordered quads of the same GUI material.
+            g.drawManaged(() -> {
+                g.fill(bx,by,bx+Math.round(bw*Mth.clamp(trail,0,1)),by+bh,color("damageColor",255));
+                g.fill(bx,by,end,by+bh,color("fillColor",230));
+                if(end>bx)g.fill(bx,by,end,by+1,color("edgeColor",230));
+            });
             texture(g,"heart","heart",.8984375F);
             // Minecraft absorption is separate from actual health, using the source's cyan accent.
             if(absorption>0)g.fill(bx,by+20,bx+Math.round(bw*Mth.clamp(absorption,0,1)),by+23,0xE633CCCC);

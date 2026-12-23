@@ -42,8 +42,38 @@ public final class FirstPersonPose {
     private static final ThreadLocal<EyeBounds> EYE = ThreadLocal.withInitial(EyeBounds::new);
     private static final class Bind {
         private static final Matrix4f[] NEUTRAL=BlacklightSkeleton.get().getPoseMatrices(new BlacklightPose());
+        private static final Matrix4f LEFT=alignment("Arm_L"), RIGHT=alignment("Arm_R");
+        private static final int[] LEFT_IDS=chain("_L"), RIGHT_IDS=chain("_R");
+
+        private static int[] chain(String suffix) {
+            return BlacklightSkeleton.get().bones().stream().filter(b->b.getName().endsWith(suffix))
+                    .mapToInt(BlacklightSkeleton.Bone::getId).toArray();
+        }
+
+        private static Matrix4f alignment(String joint) {
+            var rig=BlacklightSkeleton.get();
+            var root=new Matrix4f(NEUTRAL[rig.rootJoint.getId()]).invert();
+            var arm=root.mul(NEUTRAL[rig.searchJointByName(joint).getId()]);
+            // The source frame is X-left/Y-down/Z-forward. Keep the original
+            // order so the palm, thumb and grip remain aligned on both hands.
+            return new Matrix4f().scaling(-1,-1,1).mul(new Matrix4f(arm).setTranslation(0,0,0))
+                    .mul(new Matrix4f(arm).invert());
+        }
     }
     private static final Map<PowerForm,List<Surface>> BIO=new EnumMap<>(PowerForm.class);
+    private static final Map<PowerForm,Surface[]> LEFT_POINTS=new EnumMap<>(PowerForm.class);
+    private static final Map<PowerForm,Surface[]> RIGHT_POINTS=new EnumMap<>(PowerForm.class);
+
+    private static Surface[] half(PowerForm form,boolean left) {
+        var side=left?LEFT_POINTS:RIGHT_POINTS;
+        var result=side.get(form);
+        if (result==null) {
+            result=biological(form).stream().filter(point->point.left==left).toArray(Surface[]::new);
+            side.put(form,result);
+        }
+        return result;
+    }
+
     private static List<Surface> armor,shield;
     private FirstPersonPose() { }
     public static String idle(PowerForm form){return PlayerStance.REST;}
@@ -64,29 +94,35 @@ public final class FirstPersonPose {
     public static Result convertArm(Matrix4f[] source,PowerForm form,boolean plated,boolean shielded,Matrix4f shieldGrip,
                                    float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,float hammerScale,boolean left,
                                    Collection<PowerForm> visibleBounds,float liquidMargin,float tetherWeight) {
-        var rig=BlacklightSkeleton.get();String side=left?"L":"R";
-        var neutral=Bind.NEUTRAL;
-        var neutralRoot=new Matrix4f(neutral[rig.rootJoint.getId()]).invert();
-        var neutralArm=new Matrix4f(neutralRoot).mul(neutral[rig.searchJointByName("Arm_"+side).getId()]);
-        // The original model frame is X-left/Y-down/Z-forward. Its product
-        // with the anatomical arm bind keeps the same palm and thumb orientation.
-        var basis=new Matrix4f().scaling(-1,-1,1).mul(new Matrix4f(neutralArm).setTranslation(0,0,0));
-        var mapping=new Matrix4f(basis).mul(new Matrix4f(neutralArm).invert())
-                .mul(new Matrix4f(source[rig.rootJoint.getId()]).invert());
-        var suffix=left?"_L":"_R";
         var result=new Matrix4f[source.length];
         for(int i=0;i<source.length;i++)result[i]=new Matrix4f(source[i]);
-        for(var bone:rig.bones())if(bone.getName().endsWith(suffix)){
-            int id=bone.getId();
-            mapping.mul(source[id], result[id]);
-        }
+        var bounds=EnumSet.of(form);
+        if(visibleBounds!=null)for(var candidate:visibleBounds)if(candidate!=null)bounds.add(candidate);
+        return project(result,plated,shielded,shieldGrip,width,talons,projection,nativeArmFrame,
+                hammerScale,left,bounds,liquidMargin,tetherWeight);
+    }
+
+    /** Takes ownership of the renderer's freshly evaluated matrices. Shared
+     * animation data and external callers use the copying convertArm API. */
+    public static Result projectArm(Matrix4f[] owned,boolean plated,float width,float talons,
+                                    Matrix4f projection,Matrix4f frame,float hammerScale,boolean left,
+                                    EnumSet<PowerForm> bounds,float margin,float tether) {
+        return project(owned,plated,false,null,width,talons,projection,frame,hammerScale,left,bounds,margin,tether);
+    }
+
+    private static Result project(Matrix4f[] result,boolean plated,boolean shielded,Matrix4f shieldGrip,
+                                  float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,
+                                  float hammerScale,boolean left,EnumSet<PowerForm> bounds,
+                                  float liquidMargin,float tetherWeight) {
+        var rig=BlacklightSkeleton.get();
+        int[] chain=left?Bind.LEFT_IDS:Bind.RIGHT_IDS;
+        var mapping=new Matrix4f(left?Bind.LEFT:Bind.RIGHT).mul(new Matrix4f(result[rig.rootJoint.getId()]).invert());
+        for (int id : chain) mapping.mul(result[id],result[id]);
         float margin=Float.isFinite(liquidMargin)?com.codex.blacklight.util.MathCompat.clamp(liquidMargin,0,.045F):0;
         var eye=EYE.get();
         eye.reset();
-        var bounds=EnumSet.of(form);
-        if(visibleBounds!=null)for(var candidate:visibleBounds)if(candidate!=null)bounds.add(candidate);
         for(var boundedForm:bounds)if(WeaponMorphTiming.arm(boundedForm,left)) {
-            for(var surface:biological(boundedForm))if(surface.left==left) {
+            for(var surface:half(boundedForm,left)) {
                 var p=surface.point;
                 float x=p.x,y=p.y,z=p.z;
                 if(boundedForm==PowerForm.CLAWS) {
@@ -126,7 +162,7 @@ public final class FirstPersonPose {
             clear = sign * Math.min(clear, .40F) * tetherWeight;
         }
         var localShift=new Matrix4f(nativeArmFrame).invert().transformDirection(new Vector3f(clear,0,-shift));
-        for(var bone:rig.bones())if(bone.getName().endsWith(suffix))result[bone.getId()].translateLocal(localShift);
+        for(int id:chain)result[id].translateLocal(localShift);
         float near=Float.POSITIVE_INFINITY,maxX=0,maxY=0;
         for(int i=0;i<eye.size;i+=4) {
             float depth=shift-points[i+2];

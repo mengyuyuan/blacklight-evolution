@@ -22,14 +22,30 @@ public final class PopulationGuard {
     static boolean infected(Mob mob) {
         return occupant(mob) && BlacklightInfectionSystem.isInfected(mob);
     }
+    /** Stop on the deciding entity. Below the limit the result remains complete,
+     * including native infections and excluding hives, dead mobs and player proxies. */
+    static ArrayList<Mob> infectedUpTo(ServerLevel level, AABB area, int limit) {
+        var result = new ArrayList<Mob>(Math.min(16,Math.max(0,limit)));
+        if (limit > 0)
+            level.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(Mob.class),
+                    area, PopulationGuard::infected, result, limit);
+        return result;
+    }
+
+    static boolean room(ServerLevel level, AABB area, int remaining) {
+        return remaining > 0 && infectedUpTo(level,area,remaining).size() < remaining;
+    }
+
     public static boolean allowsPlayerCrowd(ServerLevel level,net.minecraft.core.BlockPos pos){
         double spawnMult=OutbreakData.spawnRateMultiplier(level);
         if(spawnMult<=0.0D)return false;
         int rawCrowd=OutbreakConfig.PLAYER_CROWD_CAP.get();
         int crowdCap=rawCrowd<=0?0:OutbreakData.scaleCap(rawCrowd,spawnMult);
+        if(crowdCap<=0)return true;
+        var centre=pos.getCenter();
         for(Player player:level.players()){
-            if(player.isSpectator()||player.distanceToSqr(pos.getCenter())>64*64)continue;
-            if(!below(level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(48),PopulationGuard::infected).size(),crowdCap))return false;
+            if(player.isSpectator()||player.distanceToSqr(centre)>64*64)continue;
+            if(!room(level,player.getBoundingBox().inflate(48),crowdCap))return false;
         }
         return true;
     }
@@ -38,9 +54,10 @@ public final class PopulationGuard {
         if(spawnMult<=0.0D)return false;
         int rawChunk=OutbreakConfig.CHUNK_CAP.get();
         int chunkCap=rawChunk<=0?0:OutbreakData.scaleCap(rawChunk,spawnMult);
+        if(chunkCap<=0)return allowsPlayerCrowd(level,pos);
         int cx=pos.getX()>>4,cz=pos.getZ()>>4;
         var chunk=new AABB(cx<<4,level.getMinBuildHeight(),cz<<4,(cx<<4)+16,level.getMaxBuildHeight(),(cz<<4)+16);
-        if(!below(level.getEntitiesOfClass(Mob.class,chunk,PopulationGuard::infected).size(),chunkCap))return false;
+        if(!room(level,chunk,chunkCap))return false;
         return allowsPlayerCrowd(level,pos);
     }
     /** Every ten seconds, discard at most a few idle ambient births beyond the trim distance. */

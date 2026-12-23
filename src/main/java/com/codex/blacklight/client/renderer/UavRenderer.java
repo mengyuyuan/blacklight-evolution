@@ -74,7 +74,7 @@ public final class UavRenderer extends AnatomicalGeoRenderer<MilitaryUav> {
     @Override public void renderCubesOfBone(PoseStack pose,GeoBone bone,VertexConsumer out,int light,int overlay,
                                             float r,float g,float b,float a){
         boolean distant=a==1F&&!glow&&CrowdDetail.distant(out,pose.last().pose());
-        if(a==1F&&out instanceof BufferBuilder&&(distant||ShaderQuads.supportedPass())){
+        if(a==1F&&out instanceof BufferBuilder&&(distant||ShaderQuads.supportedPass()||ShaderQuads.plain(out))){
             if(mask==null){
                 var texture=getTextureLocation(getAnimatable());
                 mask=preparedMask!=null&&DRONE.equals(texture)?preparedMask:RigidGeoParts.mask(texture);
@@ -86,7 +86,7 @@ public final class UavRenderer extends AnatomicalGeoRenderer<MilitaryUav> {
                 parts.put(bone,mesh);
             }
             try(var page=ShaderQuads.begin(out)){
-                if((page!=null||distant)&&mesh.draw(pose.last(),out,light,overlay,r,g,b,glow,distant))return;
+                if((page!=null||distant||ShaderQuads.plain(out))&&mesh.draw(pose.last(),out,light,overlay,r,g,b,glow,distant))return;
             }
         }
         super.renderCubesOfBone(pose,bone,out,light,overlay,r,g,b,a);

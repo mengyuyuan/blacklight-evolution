@@ -106,7 +106,9 @@ public enum WeaponMove {
         this.end=local.map(LocalWeaponMotion.Definition::contactEndTick).orElse(end);
         this.damage=damage;this.reach=reach;this.arc=arc;
     }
-    public static WeaponMove byId(int id){return id<0||id>=values().length?null:values()[id];}
+    // Rendering resolves a network move for each trail, hand and joint.
+    private static final WeaponMove[] BY_ID=values();
+    public static WeaponMove byId(int id){return id<0||id>=BY_ID.length?null:BY_ID[id];}
     /** Resolve sound bank from the actual move so shared unarmed/kick/devastator actions never play Blade sounds. */
     public static PowerForm soundForm(PowerForm equipped, WeaponMove move) {
         if (move == null) return PowerForm.NONE;

@@ -28,7 +28,9 @@ public record RagdollImpactPayload(int entityId,int motion,int ticks,int freeze,
     public record BladeSpan(List<Vec3> points,double time,Vec3 origin,float yaw) {
         public BladeSpan {
             points=List.copyOf(points);
-            if(points.size()<2||points.size()>MAX_BLADE_POINTS||points.stream().anyMatch(p->!Double.isFinite(p.lengthSqr())))throw new IllegalArgumentException("Invalid blade profile");
+            if(points.size()<2||points.size()>MAX_BLADE_POINTS)throw new IllegalArgumentException("Invalid blade profile");
+            for(int i=0;i<points.size();i++)if(!Double.isFinite(points.get(i).lengthSqr()))
+                throw new IllegalArgumentException("Invalid blade profile");
             if(!Double.isFinite(time)||(time<0&&time!=-1)||!Double.isFinite(origin.lengthSqr())
                     ||Math.max(Math.abs(origin.x),Math.max(Math.abs(origin.y),Math.abs(origin.z)))>32_000_000||!Float.isFinite(yaw))throw new IllegalArgumentException("Invalid blade sample frame");
         }

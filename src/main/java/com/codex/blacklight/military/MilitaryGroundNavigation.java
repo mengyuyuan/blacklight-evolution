@@ -13,7 +13,7 @@ public final class MilitaryGroundNavigation extends GroundPathNavigation {
     private boolean permitted;
     public MilitaryGroundNavigation(MilitarySoldier soldier,Level level){super(soldier,level);this.soldier=soldier;}
     @Override protected net.minecraft.world.level.pathfinder.PathFinder createPathFinder(int limit){
-        var walker=new net.minecraft.world.level.pathfinder.WalkNodeEvaluator();
+        var walker=new com.codex.blacklight.infection.FootprintEvaluator();
         walker.setCanPassDoors(true);
         nodeEvaluator=walker;
         return new com.codex.blacklight.infection.FlatGroundPathFinder(walker,limit);

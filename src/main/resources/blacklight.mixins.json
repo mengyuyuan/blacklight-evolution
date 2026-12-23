@@ -132,6 +132,7 @@
     "client.SeveredHeldItemMixin",
     "client.SeveredHeadLayerMixin",
     "client.GeoRagdollMixin",
+    "client.ShieldAtlasMixin",
     "client.CrushDeathParticlesMixin",
     "client.OptionalTheBoysBodyRenderMixin",
     "client.ApexSkyAtmosphereMixin",

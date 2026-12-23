@@ -149,7 +149,8 @@ public final class WorldOutbreakSystem {
         int infected=com.codex.blacklight.world.LevelEntityCensus.get(level).infectedMobs;
         if(infected+pendingConversions(level,null)>=OutbreakData.scaleCap(InfectionEcologyConfig.dimensionCap(level),spawnMult))return false;
         var area=new AABB(pos).inflate(48);
-        return pendingConversions(level,area)+level.getEntitiesOfClass(Mob.class,area,PopulationGuard::infected).size()<OutbreakData.scaleCap(BROOD_LOCAL_CAP,spawnMult);
+        int remaining=OutbreakData.scaleCap(BROOD_LOCAL_CAP,spawnMult)-pendingConversions(level,area);
+        return PopulationGuard.room(level,area,remaining);
     }
     public static final int BROOD_LOCAL_CAP=14;
     public static boolean addBrood(ServerLevel level,Mob mob){
@@ -175,6 +176,14 @@ public final class WorldOutbreakSystem {
     }
     public static OutbreakRules.Tier tierForPopulation(ServerLevel level,BlockPos pos,double roll){
         var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),PopulationGuard::infected);
+        var counts=lineages(local);
+        return OutbreakRules.populationTier(CityEcology.stage(level,pos),counts.common,counts.developed,counts.mature,counts.ancient,
+                OutbreakConfig.COMMON_RESERVE.get(),CityEcology.populationCap(level,pos),roll);
+    }
+
+    private record Lineages(int common, int developed, int mature, int ancient) {}
+
+    private static Lineages lineages(java.util.List<Mob> local) {
         int common=0,developed=0,mature=0,ancient=0;
         for(var mob:local){
             if(mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected)common++;
@@ -183,25 +192,35 @@ public final class WorldOutbreakSystem {
                 if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS)ancient++;
             }
         }
-        return OutbreakRules.populationTier(CityEcology.stage(level,pos),common,developed,mature,ancient,
-                OutbreakConfig.COMMON_RESERVE.get(),CityEcology.populationCap(level,pos),roll);
+        return new Lineages(common,developed,mature,ancient);
     }
-    /** Repair saturated early cohorts without culling, adding population, or awarding captures. */
+
     public static BlacklightInfectedHost developSurplusCommon(ServerLevel level,BlockPos pos){
         if(!GameplayBalanceConfig.LINEAGE_GUARANTEES.get()||!level.getServer().isSameThread()||!active(level)||level.getDifficulty()==Difficulty.PEACEFUL
                 ||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)||sanctuary(level,pos)||!ready(level,pos)
                 ||!level.isPositionEntityTicking(pos)||PROMOTED_AT.getOrDefault(level,Long.MIN_VALUE)==level.getGameTime()
                 ||CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population))return null;
         var local=level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(96),PopulationGuard::infected);
-        var common=local.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).map(m->(com.codex.blacklight.entity.BlacklightCommonInfected)m).toList();
-        long developed=local.stream().filter(m->m instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()).count();
         int reserve=Math.min(OutbreakConfig.COMMON_RESERVE.get(),OutbreakConfig.LOCAL_CAP.get());
-        if(common.size()<=reserve||developed>=OutbreakRules.lineageFloor(CityEcology.stage(level,pos),reserve,OutbreakConfig.LOCAL_CAP.get()))return null;
-        var candidates=common.stream().filter(candidate->candidate.tickCount>=200&&!candidate.isNoAi()&&!candidate.hasCustomName()&&candidate.getPersistentData().getBoolean("blacklight:outbreak_spawn"))
-                .sorted(java.util.Comparator.comparingInt(Entity::getId)).toList();
-        if(!candidates.isEmpty()){
-            int after=PROMOTED_AFTER.getOrDefault(level,Integer.MIN_VALUE);
-            var candidate=candidates.stream().filter(m->m.getId()>after).findFirst().orElse(candidates.get(0));
+        int common=0,developed=0;
+        for (var body : local) {
+            if (body instanceof com.codex.blacklight.entity.BlacklightCommonInfected) common++;
+            if (body instanceof BlacklightInfectedHost host && !host.hasMultipartBody()) developed++;
+        }
+        if(common<=reserve||developed>=OutbreakRules.lineageFloor(CityEcology.stage(level,pos),reserve,OutbreakConfig.LOCAL_CAP.get()))return null;
+        // The same round-robin order as sorting IDs, without building two temporary
+        // lists in every populated district. Never advance the cursor on a miss.
+        int after=PROMOTED_AFTER.getOrDefault(level,Integer.MIN_VALUE);
+        com.codex.blacklight.entity.BlacklightCommonInfected first=null, next=null;
+        for (var body : local) {
+            if (!(body instanceof com.codex.blacklight.entity.BlacklightCommonInfected m)
+                    || m.tickCount<200 || m.isNoAi() || m.hasCustomName()
+                    || !m.getPersistentData().getBoolean(PopulationGuard.AMBIENT)) continue;
+            if (first==null || m.getId()<first.getId()) first=m;
+            if (m.getId()>after && (next==null || m.getId()<next.getId())) next=m;
+        }
+        var candidate=next!=null?next:first;
+        if(candidate!=null){
             // Reserve before the real join event, including vetoed attempts and reentrant callbacks.
             PROMOTED_AT.put(level,level.getGameTime());
             PROMOTED_AFTER.put(level,candidate.getId());
@@ -461,23 +480,17 @@ public final class WorldOutbreakSystem {
         for(int index=0;index<players.size()&&births<batchLimit;index++){
             var player=players.get((index+offset)%players.size());
             if(!visited.add(CityEcology.key(level,player.blockPosition())))continue;
-            var local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
-            if(developSurplusCommon(level,player.blockPosition())!=null)
-                local=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
+            developSurplusCommon(level,player.blockPosition());
             if(census.infectedMobs>=dimCap
                     ||CityTravel.isCity(level.dimension())&&com.codex.blacklight.city.CityPopulationRules.slots(census.totalMobs,census.infectedMobs,CityConfig.MOB_LIMIT.get(),cityDimCap,true)==0)continue;
             int localCap=OutbreakData.scaleCap(CityEcology.populationCap(level,player.blockPosition()),spawnMult);
+            var local=PopulationGuard.infectedUpTo(level,player.getBoundingBox().inflate(96),localCap);
             if(local.size()>=localCap)continue;
-            long common=local.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).count();
-            int developed=0,mature=0,ancient=0;
-            for(var mob:local)if(mob instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()){
-                developed++;if(host.tissueAge()>=TissueGrowth.MATURITY_TICKS)mature++;
-                if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS)ancient++;
-            }
             // Probability belongs to the batch, not to each placement retry.
             int batchRoll=level.random.nextInt(100);
             int spawnChance=OutbreakData.scalePercentChance(DistrictThreat.ambientChance(CityEcology.zone(level,player.blockPosition())),spawnMult);
             if(Math.floorMod(batchRoll,100)>=spawnChance)continue;
+            var counts=lineages(local);
             int flyerRoll=level.random.nextInt(100);
             int playerBirths = 0;
             int quota = Math.min(localCap - local.size(), OutbreakData.scaleCap(
@@ -493,16 +506,15 @@ public final class WorldOutbreakSystem {
             int safety=GameplayBalanceConfig.SPAWN_SAFETY.get();
             if(!ready(level,pos)||!level.isPositionEntityTicking(pos)||!InfectionEcology.ambientSource(level,pos,census)||Math.abs(pos.getY()-player.getY())>GameplayBalanceConfig.SPAWN_HEIGHT.get()
                     ||players.stream().anyMatch(p->p.distanceToSqr(pos.getCenter())<(double)safety*safety))continue;
-            var tier=OutbreakRules.ambientTier(CityEcology.stage(level,pos),(int)common,developed,mature,ancient,
+            var tier=OutbreakRules.ambientTier(CityEcology.stage(level,pos),counts.common,counts.developed,counts.mature,counts.ancient,
                     OutbreakConfig.COMMON_RESERVE.get(),CityEcology.populationCap(level,pos),level.random.nextDouble());
             boolean airborne=AirPopulation.wantsFlyer(CityEcology.stage(level,pos),flyerRoll)
                     &&AirPopulation.spawnFlyer(level,pos);
             if(airborne)flyerRoll=100;
             if(airborne||spawnAt(level,pos,tier)!=null){births++;playerBirths++;if(CityEcology.zone(level,pos)!=DistrictThreat.Zone.GREEN&&level.random.nextDouble()<OutbreakData.scaleChance(GameplayBalanceConfig.SEED_CHANCE.get(),chanceMult))seed(level,pos);if(births>=batchLimit || playerBirths>=quota)break;
-                var newborn=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),PopulationGuard::infected);
+                var newborn=PopulationGuard.infectedUpTo(level,player.getBoundingBox().inflate(96),localCap);
                 if (newborn.size() >= localCap) break;
-                common=newborn.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).count();developed=0;mature=0;ancient=0;
-                for(var body:newborn)if(body instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()){developed++;if(host.tissueAge()>=TissueGrowth.MATURITY_TICKS)mature++;if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS)ancient++;}
+                counts=lineages(newborn);
             }
             }
         }

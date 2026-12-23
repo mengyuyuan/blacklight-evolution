@@ -14,22 +14,46 @@ import java.util.BitSet;
 /** A rigid bone can share local face positions across the squad. The animated parent
  * matrix, including the spinning rotor and the selected lamp, is live on every draw. */
 final class RigidGeoParts {
-    private record Face(Vector3f normal,Vector3f[] positions,float[] uv){}
+    private static final class Face {
+        final Vector3f[] positions;
+        final float[] uv;
+        Direction normal;
+
+        Face(Vector3f normal,Vector3f[] positions,float[] uv) {
+            this.normal = new Direction(normal);
+            this.positions = positions;
+            this.uv = uv;
+        }
+    }
+
+    private static final class Direction {
+        final Vector3f local, posed = new Vector3f();
+        int packed;
+        Direction(Vector3f local) { this.local = local; }
+    }
     private record Corner(Vector3f local,Vector3f posed){}
     private final Face[] faces,lit;
     private final Corner[] corners,litCorners;
-    private final Vector3f normal=new Vector3f();
+    private final Direction[] directions, litDirections;
     private RigidGeoParts(Face[] faces,Face[] lit){
         this.faces=faces;this.lit=lit;
-        if(faces==null){corners=litCorners=null;return;}
+        if(faces==null){corners=litCorners=null;directions=litDirections=null;return;}
         // Canonicalize positions once in bone space. Each face still owns its UV and
         // normal. Keep the emissive pass sparse even on a large multi-cube rotor.
         var all=new java.util.LinkedHashMap<Vector3f,Corner>();
         var emissive=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Corner,Boolean>());
+        var axes=new java.util.LinkedHashMap<Vector3f,Direction>();
+        var lamps=new java.util.LinkedHashSet<Direction>();
         int nextLit=0;
         for(var face:faces){
             boolean lamp=nextLit<lit.length&&face==lit[nextLit];
-            if(lamp)nextLit++;
+            // Many separate cuboids in this bone point the same way.
+            // Only local space is shared. Refresh lighting for every pose.
+            face.normal=axes.computeIfAbsent(face.normal.local,Direction::new);
+            if(lamp){
+                lamps.add(face.normal);
+                nextLit++;
+            }
             for(int i=0;i<4;i++){
                 var corner=all.computeIfAbsent(face.positions[i],v->new Corner(v,new Vector3f()));
                 if(lamp)emissive.add(corner);
@@ -38,6 +62,8 @@ final class RigidGeoParts {
         }
         corners=all.values().toArray(Corner[]::new);
         litCorners=emissive.toArray(Corner[]::new);
+        directions=axes.values().toArray(Direction[]::new);
+        litDirections=lamps.toArray(Direction[]::new);
     }
 
     // Read the active pack's alpha, not a fixed list of lamp names. Retain faces
@@ -116,16 +142,25 @@ final class RigidGeoParts {
         var stream=ShaderQuads.sink(out);
         int tint=stream!=null?CrowdStream.rgba(r,g,b,1F):0;
         for(var corner:glow?litCorners:corners)pose.pose().transformPosition(corner.local,corner.posed);
+        for(var dir:glow?litDirections:directions){
+            var v=dir.posed;
+            pose.normal().transform(dir.local,v);
+            if(stream!=null)dir.packed=CrowdStream.packNormal(v.x,v.y,v.z);
+        }
         for(var face:glow?lit:faces){
-            pose.normal().transform(face.normal,normal);
+            var normal=face.normal.posed;
             if(sun&&normal.z<-.0001F)continue;
-            int packed=stream!=null?CrowdStream.packNormal(normal.x,normal.y,normal.z):0;
+            var p=face.positions;
+            if(cull&&CrowdDetail.backFacing(normal.x,normal.y,normal.z,p[0].x,p[0].y,p[0].z))continue;
+            if(stream!=null){
+                float[] uv=face.uv;
+                stream.quad(p[0],p[1],p[2],p[3],tint,overlay,light,face.normal.packed,
+                        uv[0],uv[1],uv[2],uv[3],uv[4],uv[5],uv[6],uv[7]);
+                continue;
+            }
             for(int i=0;i<4;i++){
-                var point=face.positions[i];
-                if(cull&&i==0&&CrowdDetail.backFacing(normal.x,normal.y,normal.z,point.x,point.y,point.z))break;
-                if(stream!=null)
-                    stream.packed(point.x,point.y,point.z,tint,face.uv[i*2],face.uv[i*2+1],overlay,light,packed);
-                else out.vertex(point.x,point.y,point.z,r,g,b,1F,face.uv[i*2],face.uv[i*2+1],overlay,light,normal.x,normal.y,normal.z);
+                var point=p[i];
+                out.vertex(point.x,point.y,point.z,r,g,b,1F,face.uv[i*2],face.uv[i*2+1],overlay,light,normal.x,normal.y,normal.z);
             }
         }
         return true;
