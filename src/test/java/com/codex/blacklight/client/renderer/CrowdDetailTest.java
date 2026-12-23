@@ -348,6 +348,34 @@ class CrowdDetailTest {
         for (int i=0;i<a.received.size();i++) assertArrayEquals(a.received.get(i),b.received.get(i));
     }
 
+    @Test void separatedWreckPiecesKeepNormalsFadeAndDrawOrderAcrossPageBoundaries() throws Exception {
+        var pieces=new ArrayList<ModelPart.Cube>();
+        for(int i=0;i<23;i++)pieces.add(new ModelPart.Cube(3,1,-2,-3,i-4,4,6,4,0,0,0,
+                i%2==0,64,64,EnumSet.allOf(Direction.class)));
+        var surface=WreckSurface.bake(new ModelPart(pieces,java.util.Map.of()));
+        var reference=new TestShaderPages();
+        var actual=new TestShaderPages();
+        var pose=new PoseStack();
+        try(var page=actual.batch();var expected=reference.batch()){
+            for(int i=0;i<7;i++){
+                pose.translate(i*.03,.41,-2.2);
+                pose.mulPose(new org.joml.Quaternionf().rotationXYZ(.14F,.041F,-.55F));
+                var corners=new ArrayList<Object[]>();
+                int alpha=255-i*36;
+                assertTrue(surface.draw(pose.last(),capture(corners),null,993+i,31,(alpha<<24)|0xca6f53));
+                assertEquals(23*24,corners.size());
+                for(var v:corners){
+                    expected.vertex((float)v[0],(float)v[1],(float)v[2],(int)v[3],
+                            (float)v[4],(float)v[5],(int)v[6],(int)v[7],(float)v[8],(float)v[9],(float)v[10]);
+                }
+                assertTrue(surface.draw(pose.last(),null,page,993+i,31,(alpha<<24)|0xca6f53));
+            }
+        }
+        assertTrue(actual.received.size()>2);
+        assertEquals(reference.received.size(),actual.received.size());
+        for(int i=0;i<actual.received.size();i++)assertArrayEquals(reference.received.get(i),actual.received.get(i));
+    }
+
     @Test void rigidWreckSurfaceMatchesEachArticulatedPartBeforeAndAfterRotation() {
         var cubes=new ArrayList<ModelPart.Cube>();
         for (int i=0;i<21;i++) cubes.add(new ModelPart.Cube(3,1,-2,-4,-3+i,4,8,6,0,0,0,
@@ -366,7 +394,7 @@ class CrowdDetailTest {
             stack.mulPose(new org.joml.Quaternionf().rotationXYZ(.11F,-.13F,.86F));
             List<Object[]> expected=new ArrayList<>(),actual=new ArrayList<>();
             mesh.render(stack,capture(expected),900+frame,31,0xE0B5A423);
-            assertTrue(surface.draw(stack.last(),capture(actual),900+frame,31,0xE0B5A423));
+            assertTrue(surface.draw(stack.last(),capture(actual),null,900+frame,31,0xE0B5A423));
             assertEquals(expected.size(),actual.size());
             for (int i=0;i<expected.size();i++) {
                 Object[] a=expected.get(i), b=actual.get(i);

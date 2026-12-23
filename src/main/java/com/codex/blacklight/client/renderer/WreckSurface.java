@@ -37,7 +37,7 @@ final class WreckSurface {
 
     int vertices() { return corners.length / 4; }
 
-    boolean draw(PoseStack.Pose pose, VertexConsumer out, int light, int overlay, int color) {
+    boolean draw(PoseStack.Pose pose, VertexConsumer out, ShaderQuads page, int light, int overlay, int color) {
         if (corners.length==0) return false;
         for (int i=0; i<points.length; i+=3) {
             pose.pose().transformPosition(points[i],points[i+1],points[i+2],scratch);
@@ -45,23 +45,21 @@ final class WreckSurface {
             xyz[i+1]=scratch.y;
             xyz[i+2]=scratch.z;
         }
-        try (var page=ShaderQuads.begin(out)) {
-            for (int face=0, at=0; face<packed.length; face++, at+=3) {
-                scratch.set(directions[at],directions[at+1],directions[at+2]);
-                pose.transformNormal(scratch,scratch);
-                if (page!=null) {
-                    packed[face]=CrowdStream.packNormal(scratch.x,scratch.y,scratch.z);
-                    continue;
-                }
-                for (int i=face*16, end=i+16; i<end; i+=4) {
-                    int p=corners[i];
-                    out.addVertex(xyz[p],xyz[p+1],xyz[p+2],color,
-                            Float.intBitsToFloat(corners[i+2]), Float.intBitsToFloat(corners[i+3]),
-                            overlay,light,scratch.x,scratch.y,scratch.z);
-                }
+        for (int face=0, at=0; face<packed.length; face++, at+=3) {
+            scratch.set(directions[at],directions[at+1],directions[at+2]);
+            pose.transformNormal(scratch,scratch);
+            if (page!=null) {
+                packed[face]=CrowdStream.packNormal(scratch.x,scratch.y,scratch.z);
+                continue;
             }
-            if (page!=null) page.skin(xyz,packed,corners,color,overlay,light);
+            for (int i=face*16, end=i+16; i<end; i+=4) {
+                int p=corners[i];
+                out.addVertex(xyz[p],xyz[p+1],xyz[p+2],color,
+                        Float.intBitsToFloat(corners[i+2]), Float.intBitsToFloat(corners[i+3]),
+                        overlay,light,scratch.x,scratch.y,scratch.z);
+            }
         }
+        if (page!=null) page.skin(xyz,packed,corners,color,overlay,light);
         return true;
     }
 

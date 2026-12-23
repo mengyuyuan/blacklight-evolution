@@ -1,9 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.client.renderer.AdaptiveRagdoll.Vertex;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.List;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -26,12 +24,7 @@ final class RagdollSurface {
     }
 
     static ShaderQuads begin(net.minecraft.client.renderer.RenderType type,VertexConsumer out,int count) {
-        // A detached body also renders at AFTER_ENTITIES, when the world-only
-        // batch has closed. Its own buffer still accepts complete model quads.
-        // Never bypass a custom vertex consumer or the private crowd stream.
-        if (!(out instanceof com.mojang.blaze3d.vertex.BufferBuilder) || (count&3)!=0 || type.format()!=DefaultVertexFormat.NEW_ENTITY
-                || type.mode()!=VertexFormat.Mode.QUADS || out instanceof CrowdStream) return null;
-        return ShaderQuads.beginModel(out);
+        return (count&3)==0 ? ShaderQuads.beginEntity(type,out) : null;
     }
 
     static void original(List<Vertex> skin,MultiBufferSource buffers) {

@@ -110,6 +110,16 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         return begin(out,true);
     }
 
+    /** A complete entity quad list owns its buffer even after the living
+     * entity phase has closed. Keep wrappers and other layouts on their
+     * original writers. Only the caller knows the material boundaries. */
+    static ShaderQuads beginEntity(net.minecraft.client.renderer.RenderType type,VertexConsumer out) {
+        if (!(out instanceof BufferBuilder) || out instanceof CrowdStream
+                || type.format()!=DefaultVertexFormat.NEW_ENTITY
+                || type.mode()!=com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS) return null;
+        return beginModel(out);
+    }
+
     /** Only for entity materials using NEW_ENTITY. Does not depend on the combat crowd budget. */
     public static ShaderQuads beginModel(VertexConsumer out) {
         return begin(out,false,true);
