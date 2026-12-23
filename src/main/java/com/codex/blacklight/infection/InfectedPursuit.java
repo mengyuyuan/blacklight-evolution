@@ -81,7 +81,7 @@ public final class InfectedPursuit {
         if(route!=null){
             if(now<until&&mob.getNavigation().getPath()==route&&!mob.getNavigation().isDone()
                     &&!mob.horizontalCollision&&(withdrawing?distance<110:!hurt&&distance>12)){
-                if(pack!=null)pack.join(mob.getUUID(),now,(mob.getId()&1)==0?1:-1);
+                if(pack!=null)pack.reserve(mob.getUUID(),now,(mob.getId()&1)==0?1:-1,mob.position(),target.position());
                 mob.getLookControl().setLookAt(target,25,25);
                 return true;
             }
@@ -97,10 +97,20 @@ public final class InfectedPursuit {
                 ||distance<25||distance>324||now<retrySide||mob.hurtTime>0)return false;
         if(!mob.getSensing().hasLineOfSight(target))return false;
         if(pack==null)pack=LANES.computeIfAbsent(target,t->new PackApproach());
-        int side=pack.join(mob.getUUID(),now,preferred);
-        if(side==0)return false;
-        var to=PackApproach.point(mob.position(),target.position(),side,false);
-        retrySide=now+50;
-        return to!=null&&route(level,to,false,now);
+        int side=pack.reserve(mob.getUUID(),now,preferred,mob.position(),target.position());
+        if(side==0){
+            // Also throttle the direct runners. Their normal attack goal keeps running.
+            retrySide=now+4+(mob.getId()&3);
+            return false;
+        }
+        var to=pack.intercept(mob.position(),target.position(),side);
+        if(to!=null&&route(level,to,false,now)){
+            retrySide=now+42+(mob.getId()&7);
+            return true;
+        }
+        // An unreachable flank should not occupy a lane or trigger another path this tick.
+        pack.leave(mob.getUUID());
+        retrySide=now+22+(mob.getId()&7);
+        return false;
     }
 }

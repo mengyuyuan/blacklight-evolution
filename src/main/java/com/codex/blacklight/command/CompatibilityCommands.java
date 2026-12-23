@@ -23,6 +23,9 @@ public final class CompatibilityCommands {
                 if(!(entity instanceof LivingEntity living)){c.getSource().sendFailure(Component.literal("目标不是生物。"));return 0;}
                 var pools=NativeCombatAccess.read(living,true);
                 c.getSource().sendSuccess(()->Component.literal(String.format(Locale.ROOT,"%s | 生命 %.2f/%.2f，伤害吸收 %.2f，机制储备 %s",living.getType().toShortString(),pools.health(),living.getMaxHealth(),pools.absorption(),pools.reserves())),false);
+                c.getSource().sendSuccess(() -> Component.translatable("command.blacklight.skill_rule",
+                        net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(living.getType()).toString(),
+                        com.codex.blacklight.combat.BossSkillDamage.applies(living) ? "ON" : "OFF"), false);
                 if(living instanceof Mob mob)c.getSource().sendSuccess(()->Component.literal("感染="+NativeInfection.active(mob)+"，保留原实体="+NativeInfection.preserve(mob)+"，AI="+mob.getNavigation().getClass().getSimpleName()+" / "+mob.getMoveControl().getClass().getSimpleName()+"，无敌标记="+mob.isInvulnerable()),false);
                 var trace=NativeHitObservation.last(living);
                 c.getSource().sendSuccess(()->Component.literal(trace.map(t->String.format(Locale.ROOT,"最近命中：%s，输入 %.2f，结果 %s，返回 %s，生命 %.2f→%.2f，吸收 %.2f→%.2f，储备 %s→%s，记录时间 %d",t.source(),t.requested(),t.result(),t.returned(),t.before().health(),t.after().health(),t.before().absorption(),t.after().absorption(),t.before().reserves(),t.after().reserves(),t.gameTime())).orElse("暂无命中记录。可用 /blacklight compat trace <目标> 30 开始观察，再正常攻击。")),false);

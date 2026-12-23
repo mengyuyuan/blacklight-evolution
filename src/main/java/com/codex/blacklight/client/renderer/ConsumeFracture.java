@@ -173,7 +173,8 @@ public final class ConsumeFracture implements MultiBufferSource {
                 var history = MountedConsumeWound.history(mob,visual);
                 if (!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) history.hands(tick,left,right);
                 separation = new HeavySeparation(history,move,tick,visual.facing(),span,side,up,spinAxis,ground,
-                        left,right,sink,com.codex.blacklight.combat.HeavyConsume.brood(mob) || mob.getBbWidth() >= .78F * mob.getBbHeight());
+                        left,right,sink,com.codex.blacklight.combat.HeavyConsume.brood(mob) || mob.getBbWidth() >= .78F * mob.getBbHeight())
+                        .injury(com.codex.blacklight.combat.BattleWounds.state(mob));
             }
             pairedReturn = new HunterReturn(local,sink,span,splitSkin ? 0 : HunterConsume.returnFraction(seconds));
         } else pairedReturn = null;

@@ -2,15 +2,28 @@ package com.codex.blacklight.firearms;
 
 import net.minecraft.world.phys.Vec3;
 
-/** Cosmetic timing only. The server chin cannon currently resolves damage by hitscan. */
+/** Shared tracer timing. Server hitscan and player input stay instantaneous. */
 public final class HelicopterCannonTrace {
-    // Original GunAmmoProfile speed 200 world units/s, adapted to blocks at 20 ticks/s.
-    public static final double BLOCKS_PER_TICK=10;
-    public static double arrival(double length){return Math.max(0,length)/BLOCKS_PER_TICK;}
-    public static double head(double age,double length){return Math.min(length,Math.max(0,age)*BLOCKS_PER_TICK);}
-    public static double tail(double age,double length){return Math.min(length,Math.max(0,age*BLOCKS_PER_TICK-8));}
+    public static double travel(int id,double length){
+        double speed=id==1?50:id==2||id==12?62:id==15?70:58;
+        return Math.max(.8,Math.max(0,length)/speed);
+    }
+    public static double head(int id,double age,double length){
+        return Math.min(length,Math.max(0,age)*length/travel(id,length));
+    }
+    public static double tail(int id,double age,double length){
+        double span=id==1?7:id==0?10:id==15?18:13;
+        double speed=length/travel(id,length);
+        return Math.max(0,Math.min(length,age*speed-Math.max(span,speed*.46)));
+    }
     public static boolean visibleFrom(Vec3 observer,Vec3 from,Vec3 to,double radius){
-        return observer.distanceToSqr(from)<=radius*radius||observer.distanceToSqr(to)<=radius*radius;
+        double limit=radius*radius;
+        if(observer.distanceToSqr(from)<=limit||observer.distanceToSqr(to)<=limit)return true;
+        // A long tracer can cross the viewer while both endpoints are far away.
+        Vec3 span=to.subtract(from);
+        if(span.lengthSqr()<1e-9)return false;
+        double t=observer.subtract(from).dot(span)/span.lengthSqr();
+        return t>0&&t<1&&observer.distanceToSqr(from.add(span.scale(t)))<=Math.min(32*32,limit);
     }
     private HelicopterCannonTrace(){}
 }

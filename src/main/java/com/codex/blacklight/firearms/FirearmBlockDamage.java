@@ -35,11 +35,12 @@ public final class FirearmBlockDamage {
         var level=(ServerLevel)owner.level();var at=hit.getBlockPos();
         if(!loaded(level,at))return;
         var material=material(level,at,level.getBlockState(at));
-        apply(level,owner,at,BlockDamagePolicy.bulletImpact(material,definition.damage(),definition==WeaponCatalog.MACHINE_GUN));
+        apply(level,owner,at,BlockDamagePolicy.bulletImpact(material,BlockDamagePolicy.stress(definition),definition==WeaponCatalog.MACHINE_GUN));
     }
     public static int blast(ServerLevel level,LivingEntity owner,WeaponDefinition definition,Vec3 center){
         if(!FirearmsWorldConfig.EXPLOSIVES.get()||!valid(owner)||owner.level()!=level||!Double.isFinite(center.lengthSqr()))return 0;
-        double radius=Math.min(definition.radius(),BlockDamagePolicy.blastRadius(definition.kind()));
+        double radius=Math.min(definition.id().equals("autocannon")?1.2:definition.radius(),
+                BlockDamagePolicy.blastRadius(definition.kind()));
         if(radius<=0)return 0;
         var candidates=new ArrayList<BlockPos>();var origin=BlockPos.containing(center);int extent=(int)Math.ceil(radius);
         for(int x=-extent;x<=extent;x++)for(int y=-extent;y<=extent;y++)for(int z=-extent;z<=extent;z++){
@@ -57,7 +58,7 @@ public final class FirearmBlockDamage {
                 var wall=level.clip(new ClipContext(start,point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
                 if(wall.getType()!=HitResult.Type.MISS&&!wall.getBlockPos().equals(at))continue;
             }
-            float impact=BlockDamagePolicy.blastImpact(material,definition.kind(),definition.damage(),distance,radius);
+            float impact=BlockDamagePolicy.blastImpact(material,definition.kind(),BlockDamagePolicy.stress(definition),distance,radius);
             if(impact<=0)continue;
             processed++;if(apply(level,owner,at,impact))broken++;
         }
@@ -125,8 +126,9 @@ public final class FirearmBlockDamage {
         flush(level,ledger);
     }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event){
+        if(event.getLevel() instanceof ServerLevel world)ThermobaricWave.tick(world);
         if(event.getLevel() instanceof ServerLevel level&&level.getGameTime()%20==0){var ledger=LEDGERS.get(level);if(ledger!=null){ledger.expire(level.getGameTime());flush(level,ledger);}}
     }
-    @SubscribeEvent public static void unload(LevelEvent.Unload event){if(event.getLevel() instanceof ServerLevel level)LEDGERS.remove(level);}
-    @SubscribeEvent public static void stop(ServerStoppedEvent event){LEDGERS.clear();}
+    @SubscribeEvent public static void unload(LevelEvent.Unload event){if(event.getLevel() instanceof ServerLevel level){LEDGERS.remove(level);ThermobaricWave.unload(level);}}
+    @SubscribeEvent public static void stop(ServerStoppedEvent event){LEDGERS.clear();ThermobaricWave.clear();}
 }

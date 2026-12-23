@@ -57,7 +57,11 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             if(!local){
                 CityImpactVisuals.rock(stack,at,yaw,partial);
                 var boarding=entity.boarding();
-                if(boarding!=null)model.boarding(boarding,boarding.time(entity.level().getGameTime(),partial));
+                if(boarding!=null){
+                    float t=boarding.time(entity.level().getGameTime(),partial);
+                    model.boarding(boarding,t);
+                    if(distance<32*32)HatchSparks.render(stack,buffers,light,body,boarding,t);
+                }
                 else model.access(entity.accessMotion(),entity.tickCount,partial);
             }
             model.distanceDetail(distance);

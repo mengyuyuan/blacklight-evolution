@@ -112,10 +112,14 @@ public final class VehicleHijackSystem {
             Vec3 chosen=null;
             // Search around the actual release side, not a fixed world direction.
             for(int n=0;n<24&&chosen==null;n++){
-                double angle=2*Math.PI*((n+1)/2)*(n%2==0?1:-1)/24;
+                // The operator follows the throw. Unseat the transport detail
+            // at the rear door first; keep every fallback on blocked terrain.
+            int spoke=(n+1)/2*(n%2==0?1:-1);
+            if(!b.tank()&&!b.driver(member.getUUID()))spoke-=6;
+            double angle=2*Math.PI*spoke/24;
                 double x=b.side()*Math.cos(angle)*(vehicle.definition().width()/2+1.3);
                 double z=Math.sin(angle)*(vehicle.definition().length()/2+1.3);
-                if(n==0)z=b.port().z+.66;
+                if(spoke==0)z=b.port().z+.66;
                 for(int dy:new int[]{0,1,-1}){
                     var at=BoardingContact.world(vehicle,new Vec3(x,Math.floor(vehicle.getY())-vehicle.getY()+dy,z));
                     var box=member.getDimensions(member.getPose()).makeBoundingBox(at);
@@ -158,7 +162,8 @@ public final class VehicleHijackSystem {
             e.moveTo(at.x,at.y,at.z,e.getYRot(),e.getXRot());
             e.fallDistance=0;
             var out=at.subtract(vehicle.position()).multiply(1,0,1).normalize();
-            e.setDeltaMovement(out.scale(thrown?.23:.065).add(0,thrown?.085:0,0));
+            // Continue the descent instead of bouncing up at detachment.
+            e.setDeltaMovement(out.scale(thrown?.23:.065).add(0,thrown?(b.roof()?-.23:-.12):0,0));
             e.hasImpulse=true;
             BoardingContact.released(e,out,thrown,false);
         }

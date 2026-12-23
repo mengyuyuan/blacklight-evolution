@@ -73,10 +73,11 @@ public final class FirearmItemRendering {
             for(var quad:mesh.magazine)out.putBulkData(pose.last(),quad,1,1,1,1,light,OverlayTexture.NO_OVERLAY);
             pose.popPose();
         }
-        if(shotAge>=0&&shotAge<.085){
-            var flash=buffers.getBuffer(RenderType.entityTranslucent(ConsumedMobVisuals.WHITE));double size=.25*(1-shotAge/.085);var at=mesh.muzzle.add(.025,0,0);
-            GunplayGeometry.rod(pose,flash,at,at.add(size,0,0),size*.25,0,0xffffc361,LightTexture.FULL_BRIGHT);
-            GunplayGeometry.rod(pose,flash,at,at.add(size*.6,0,0),size*.11,0,0xfffff0c0,LightTexture.FULL_BRIGHT);
+        if(shotAge>=0&&shotAge<.094){
+            var flash=buffers.getBuffer(RenderType.entityTranslucent(ConsumedMobVisuals.WHITE));
+            int id=GunplayEffects.weapon(((FirearmItem)item.getItem()).definition());
+            com.codex.blacklight.client.renderer.BallisticVisuals.flash(pose,flash,mesh.muzzle.add(.018,0,0),
+                    new Vec3(1,0,0),id,shotAge/.094,weapon.hashCode(),true);
         }
         pose.popPose();
     }

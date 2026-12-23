@@ -1,6 +1,7 @@
 package com.codex.blacklight.client;
 
 import com.codex.blacklight.disguise.CapturedSkill;
+import com.codex.blacklight.disguise.MorphOrgans;
 import com.codex.blacklight.disguise.DisguiseIdentity;
 import com.codex.blacklight.disguise.DisguiseSystem;
 import com.codex.blacklight.disguise.MorphMovementProfile;
@@ -33,7 +34,7 @@ public final class MorphSkillHud {
             return;
         }
         DisguiseIdentity identity = mc.player.getData(ModAttachments.DISGUISE_IDENTITY);
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         if (!identity.valid()) return;
 
         GuiGraphics g = event.getGuiGraphics();
@@ -74,7 +75,7 @@ public final class MorphSkillHud {
         for (int i = 0; i < count; i++) {
             CapturedSkill sk = skills.get(i);
             String kLbl = "[" + MorphKeyRouter.keyLabel(sk.boundKeyCode()) + "]";
-            int rowW = 5 + mc.font.width(kLbl) + 4 + mc.font.width(sk.displayName()) + 6 + statusBudget;
+            int rowW = 5 + mc.font.width(kLbl) + 4 + mc.font.width(MorphOrgans.skillName(sk)) + 6 + statusBudget;
             maxRowW = Math.max(maxRowW, rowW);
         }
         int top = Math.max(38, DisguiseControls.hudBottom(mc.player) + 4);
@@ -167,7 +168,7 @@ public final class MorphSkillHud {
             int nameX = x + 5 + keyW + 4;
             int nameBudget = Math.max(0, (x + panelW - 4 - statusW) - nameX);
             if (nameBudget > 4) {
-                String sName = BlacklightUi.fit(mc.font, skill.displayName(), nameBudget);
+                String sName = BlacklightUi.fit(mc.font, MorphOrgans.skillName(skill), nameBudget);
                 g.drawString(mc.font, sName, nameX, textY, lockedSlot ? 0xFF8C8286 : 0xFFF4ECEE, false);
             }
             if (!rightLabel.isEmpty()) {

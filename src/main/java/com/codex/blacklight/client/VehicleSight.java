@@ -70,18 +70,25 @@ final class VehicleSight {
             eye=first?pivot:clear(mc,pivot,view.position());
         }else eye=stable.position();
         Vec3 look=Vec3.directionFromRotation(pitch,yaw).normalize();
-        var lock=ClientTargetLock.entityTarget();
-        var sight=lock!=null&&ClientTargetLock.visibleInRange(lock)?new Ray(ClientTargetLock.focusPoint(lock),true):
-                ray(mc,vehicle,eye,look,128);
-        var origin=vehicle.position();
         var version=secondary?vehicle.secondaryWeapon():vehicle.selectedPrimaryWeapon();
         var weapon=VehicleWeaponDefinition.require(version);
         double range=weapon.weapon().range();
+        var origin=vehicle.position();
+        var lock=ClientTargetLock.entityTarget();
+        boolean locked=lock!=null&&ClientTargetLock.visibleInRange(lock);
+        var sight=locked?new Ray(ClientTargetLock.focusPoint(lock),true):
+                ray(mc,vehicle,eye,look,range+eye.distanceTo(origin)+4);
         Vec3 at=sight.at();
+        if(locked&&weapon.speed()>0){
+            var bore=point(def.mountWorld(weapon.muzzle(),nativePoint(origin),vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch()));
+            var velocity=com.codex.blacklight.firearms.OrdnanceTuning.leadVelocity(lock);
+            var future=VehicleAim.intercept(bore,at,velocity,weapon.speed(),range);
+            if(future!=null)at=future;
+        }
         // Steep views can hit the pavement between camera and tank. It must
         // never make the gun swing 180 degrees back at the driver.
         double forward=(at.x-origin.x)*look.x+(at.z-origin.z)*look.z;
-        boolean inside=lock==null && forward<1.4*look.horizontalDistance();
+        boolean inside=!locked && forward<1.4*look.horizontalDistance();
         if(inside)at=origin.add(0,def.gunPivot().y(),0).add(look.scale(range));
         var bearing=VehicleAim.solve(def,origin,vehicle.getYRot(),at,secondary);
         float y=vehicle.turretYaw(),p=vehicle.gunPitch();

@@ -65,9 +65,9 @@ class VehicleBoardingTest {
             assertEquals(b.complete(),released.tick(118+b.complete()));
             assertSame(released,released.hold(contact+19,true));
             var first=released.press(118+b.approach());
-            var second=first.press(118+b.impact()+2-b.strokeGain());
+            var second=first.press(118+b.impact()+2);
             assertTrue(first.early()>=0&&second.late()>=0);
-            assertEquals(b.complete(),second.tick(118+b.complete()-6));
+            assertEquals(b.complete(),second.tick(118+b.complete()));
         }
     }
     @Test void jumpsLeaveTheActiveSurfaceWithoutMovingThePilotOrOpeningTheDoor(){
@@ -115,8 +115,8 @@ class VehicleBoardingTest {
         assertEquals(Route.NOSE,airAt(.6,.4,4.3).route());
         assertEquals(Route.WING,airAt(3.4,.2,0).route());
         assertEquals(Route.COCKPIT,airAt(-3.1,0,2.1).route());
-        assertEquals(29,airAt(-3.1,0,2.1).extract());
-        assertEquals(38,airAt(-3.1,0,2.1).complete());
+        assertEquals(33,airAt(-3.1,0,2.1).extract());
+        assertEquals(43,airAt(-3.1,0,2.1).complete());
         assertTrue(airAt(3.1,0,2.1).complete()>airAt(-3.1,0,2.1).complete());
         assertTrue(airAt(.5,1,-5.3).approach()>airAt(.8,.3,4.02).approach());
     }
@@ -181,15 +181,15 @@ class VehicleBoardingTest {
         }
     }
     @Test void everyAbsorptionHasDistinctContactBeatsAtFullSpeed(){
-        assertEquals(43,body("tank",-3,0,0,0).complete());
-        assertEquals(44,body("tank", 3,0,0,0).complete());
-        assertEquals(38,airAt(-3,0,2).complete());
-        assertEquals(40,airAt( 3,0,2).complete());
-        assertEquals(56,airAt(-1.3,1,-5).complete());
-        assertEquals(58,airAt( 1.3,1,-5).complete());
+        assertEquals(55,body("tank",-3,0,0,0).complete());
+        assertEquals(56,body("tank", 3,0,0,0).complete());
+        assertEquals(43,airAt(-3,0,2).complete());
+        assertEquals(45,airAt( 3,0,2).complete());
+        assertEquals(61,airAt(-1.3,1,-5).complete());
+        assertEquals(63,airAt( 1.3,1,-5).complete());
         for(var original:cases())if(original.absorbs()){
-            assertEquals(original.tank()?2:3,original.stop()-original.impact());
-            assertTrue(original.complete()<=58,original::toString);
+            assertEquals(3,original.stop()-original.impact());
+            assertTrue(original.complete()<=66,original::toString);
             assertTrue(original.open(original.impact())<.10);
             assertTrue(original.open(original.stop())>=1);
             assertEquals(original.tank()?0:1,original.open(original.release()),.002);
@@ -207,8 +207,8 @@ class VehicleBoardingTest {
                 }
                 assertTrue(seen.containsAll(EnumSet.of(Stage.CATCH,Stage.CROSS,
                     b.tank()?Stage.PRY:Stage.SEIZE,Stage.BREAK,Stage.ABSORB,Stage.ENTER)),b::toString);
-                assertEquals(b.tank()?3:9,closed-paid,"last protected ticks before taking control");
-                assertEquals(b.complete()-(boost?6:0),closed);
+                assertEquals(b.tank()?3:10,closed-paid,"last protected ticks before taking control");
+                assertEquals(b.complete(),closed);
             }
         }
     }
@@ -217,20 +217,38 @@ class VehicleBoardingTest {
             long press=original.began()+(original.tank()?original.firstPull():original.impact()-2);
             var first=original.press(press);
             assertNotSame(original,first);
-            long pull=original.began()+(original.tank()?original.impact()-2:original.wrench()+1)-first.strokeGain();
+            long pull=original.began()+(original.tank()?original.impact()-2:original.wrench()+1);
             var b=first.press(pull);
             assertNotSame(first,b);
             assertSame(b,b.press(pull+1));
-            long drain=b.began()+b.extract()-2*b.strokeGain();
+            long drain=b.began()+b.extract();
             assertEquals(Stage.ABSORB,b.stage(b.tick(drain-1)));
             assertEquals(b.tank()?Stage.ABSORB:Stage.ENTER,b.stage(b.tick(drain)));
             assertEquals(b.tank()?1:0,b.enter(b.tick(drain)),.02);
-            long handoff=drain+(b.tank()?3:9);
+            long handoff=drain+(b.tank()?3:10);
             assertEquals(b.complete()-1,b.tick(handoff-1));
             assertEquals(b.complete(),b.tick(handoff));
             assertEquals(0,b.open(b.tick(handoff)));
         }
     }
+    @Test void eachEffortLoadsAnExistingContactAtNormalSpeed(){
+        for(var b:cases())if(b.tank()){
+            assertEquals(7,b.secondPull()-b.firstPull());
+            assertEquals(9,b.impact()-b.secondPull());
+            var pressed=b.press(b.began()+b.approach()).press(b.began()+b.secondPull()-2);
+            assertTrue(pressed.open(b.firstPull())>b.open(b.firstPull()));
+            assertTrue(pressed.open(b.secondPull())>b.open(b.secondPull()));
+            assertTrue(pressed.open(b.impact()+1)<.4f,"the panel first has to overcome resistance");
+            assertTrue(pressed.open(b.impact()+2)>.64f,"the free lid gains angular velocity");
+            for(int t=0;t<b.complete();t++){
+                assertEquals(b.stage(t),pressed.stage(pressed.time(b.began()+t,0)));
+                if(t<b.impact())assertTrue(pressed.open(t)<.10f);
+            }
+            assertTrue(b.entryStart()>b.stop()+1);
+            assertEquals(0,b.open(b.complete()));
+        }
+    }
+
     @Test void twoResistedPullsBeforeTheHingeLetsGoThenCloseOnceBelowTheRim(){
         for(var b:cases())if(b.tank()){
             assertTrue(b.open(b.firstPull())>.04f);
@@ -245,6 +263,34 @@ class VehicleBoardingTest {
             }
             assertTrue(b.open(b.stop())>1&&b.open(b.stop()+1.2f)<.99);
             assertEquals(0,b.open(b.release()),.001);
+        }
+    }
+    @Test void tankEntryIsFeetFirstAndAllTurningIsBelowTheRoofBeforeTheLidCloses(){
+        for(var b:cases())if(b.tank()){
+            var prev=BoardingPath.actor(b,b.stop()+.5f);
+            for(float t=b.stop()+.625f;t<=b.entryStart()+8;t+=.125f){
+                var at=BoardingPath.actor(b,t);
+                assertTrue(at.y<=prev.y+.0001,"the rider rose off the roof");
+                assertTrue(prev.y-at.y<.065,"too fast through the ring");
+                if(at.y<b.port().y-.76)assertTrue(at.subtract(b.port()).horizontalDistance()<.067);
+                prev=at;
+            }
+            assertTrue(prev.y+1.8<b.port().y);
+        }
+    }
+    @Test void thrownDriversClearThePlayerAndKeepMovingToTheExit(){
+        for(var b:cases())if(!b.absorbs()){
+            var last=BoardingPath.driver(b,b.seat(),b.release());
+            for(float t=b.wrench();t<=b.extract();t+=.125f){
+                var at=BoardingPath.driver(b,b.seat(),t);
+                assertTrue(at.distanceTo(BoardingPath.actor(b,t))>.67,"body overlap "+b.route()+" t="+t);
+                if(t>b.release())assertTrue((at.x-last.x)*b.side()>.002,"throw stalled "+b.route()+" t="+t);
+                last=at;
+            }
+            assertEquals(b.cab()?2.75:2.95,Math.abs(last.x),.0001);
+            assertEquals(b.cab()?.48:1.06,last.y,.0001);
+            assertEquals(b.port().z+.66,last.z,.0001);
+            assertTrue(b.open(b.extract())>.99,"door closed on the passenger");
         }
     }
     @Test void pairedPathsAreContinuousAndHaveExactEndpoints(){
@@ -268,7 +314,7 @@ class VehicleBoardingTest {
             assertTrue(b.approach()<b.impact()&&b.impact()<b.wrench()&&b.wrench()<b.release()&&b.release()<b.extract());
         }
     }
-    @Test void repeatedOrStaleStrikesCannotSkipAnExitOrAccelerateOutsideTheWindows(){
+    @Test void twoAcceptedStrokesChangeEffortWithoutSkippingAnyTickOrFrame(){
         for(var original:cases()){
             var b=original;
             assertSame(b,b.press(99));
@@ -282,12 +328,17 @@ class VehicleBoardingTest {
                 b=next;
                 assertSame(b,b.press(now));
                 int t=b.tick(now);
-                assertTrue(t>=previous&&t-previous<=2,b::toString);
+                assertEquals(n,t,b::toString);
+                if(n>0)assertEquals(1,t-previous);
+                for(float part:new float[]{.125f,.5f,.82f})
+                    assertEquals(Math.min(b.complete(),n+part),b.time(now,part),1E-5);
                 previous=t;
                 if(t>=b.complete()){done=n;break;}
             }
             assertEquals(2,accepted);
-            assertEquals(original.complete()-(b.fast()?4:b.absorbs()?6:10),done,b::toString);
+            assertEquals(original.complete(),done,b::toString);
+            assertEquals(1,b.firstEffort(done));
+            assertEquals(1,b.secondEffort(done));
             assertEquals(b,VehicleBoarding.read(b.write()));
         }
     }

@@ -38,6 +38,14 @@ public final class BlacklightCommands {
                         .then(Commands.literal("dynamic").executes(ctx->absorbStyle(ctx.getSource(),AbsorbStyle.DYNAMIC))))
                 .then(HiveCommands.commands())
                 .then(CompatibilityCommands.commands())
+                .then(Commands.literal("movement").executes(ctx -> {
+                    var player = ctx.getSource().getPlayerOrException();
+                    var move = player.getData(com.codex.blacklight.registry.ModAttachments.MOVEMENT_STATE);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.blacklight.movement_server",
+                            move.mode().name(), move.forwardHeld(), move.sprinting(), player.isSprinting(),
+                            player.onGround(), String.format(java.util.Locale.ROOT, "%.3f", player.getDeltaMovement().horizontalDistance())), false);
+                    return 1;
+                }))
                 .then(MilitaryCommands.commands())
                 .then(Commands.literal("infect").requires(source -> source.hasPermission(2)).executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();

@@ -48,13 +48,22 @@ public final class VehicleAim {
                 clear();return false;
             }
             var next=traverse(true,currentYaw,currentPitch,aim.yaw(),aim.reachablePitch());
-            if(Math.abs(net.minecraft.util.Mth.wrapDegrees(next.yaw()-aim.yaw()))<.25
-                    && Math.abs(next.pitch()-aim.reachablePitch())<.25){
+            if(Math.abs(net.minecraft.util.Mth.wrapDegrees(next.yaw()-aim.yaw()))<.06
+                    && Math.abs(next.pitch()-aim.reachablePitch())<.06){
                 clear();return true;
             }
             if(down){tap=aim;deadline=tick+4;}
             return false;
         }
+    }
+    /** Constant-speed, zero-gravity ground shells. A lost solution keeps the reticle on the visible point. */
+    public static Vec3 intercept(Vec3 muzzle,Vec3 point,Vec3 movement,double speed,double range) {
+        if(!(speed>0&&range>0)||!Double.isFinite(speed+range+movement.lengthSqr()))return null;
+        Vec3 offset=point.subtract(muzzle);
+        double a=speed*speed-movement.lengthSqr(),b=offset.dot(movement);
+        if(a<=1e-8||!Double.isFinite(offset.lengthSqr()))return null;
+        double ticks=(b+Math.sqrt(b*b+a*offset.lengthSqr()))/a;
+        return speed*ticks<=range?point.add(movement.scale(ticks)):null;
     }
     private VehicleAim(){}
     public static float yaw(Vec3 from,Vec3 to){var d=to.subtract(from);return (float)Math.toDegrees(Math.atan2(-d.x,d.z));}

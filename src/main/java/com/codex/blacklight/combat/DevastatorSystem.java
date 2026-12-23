@@ -41,6 +41,7 @@ public final class DevastatorSystem {
         TargetSelection painFocus;
         Vec3 origin,direction;Entity target;final Set<UUID> struck=new HashSet<>();
         final Map<Integer,Set<UUID>> directStruck=new HashMap<>();
+        final BossHitWindow bossHits = new BossHitWindow();
         final List<TargetPlan> targets=new ArrayList<>();
         Session(ServerPlayer p,WeaponMove move,WeaponMove.Input input){
             this.move=move;this.input=input;form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
@@ -359,6 +360,7 @@ public final class DevastatorSystem {
             }
             float damage=s.timing.damage();
             if(kind==3)damage=BulletdivePhysics.impactDamage(damage,s.highest-s.origin.y);
+            if (BossSkillDamage.applies(target) && !s.bossHits.claim(target.getUUID())) continue;
             if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("target_control",0,contact,damage))){
                 if(ACTIVE.get(p)!=s)return;
                 s.struck.add(target.getUUID());s.hits++;
@@ -427,12 +429,22 @@ public final class DevastatorSystem {
         var prior=HIT_CONTEXT.get();HIT_CONTEXT.set(context);
         try {
             if (bulletdive) {
-                var source = BulletdiveDamage.source(p);
+                var source = BossSkillDamage.applies(target) ? p.damageSources().playerAttack(p) : BulletdiveDamage.source(p);
                 return skin == null ? target.hurt(source, damage) : ((AnimatedHurtBody)target).hurtAt(source, damage, skin);
             }
             return DevastatorDamage.hurt(p, target, damage, skin);
         }
         finally{if(prior==null)HIT_CONTEXT.remove();else HIT_CONTEXT.set(prior);}
+    }
+    // Do not spend the boss's one contact on the weak leading edge. An
+    // unplanned bystander or a missed, expired plan can still take a real hit.
+    private static boolean primaryPending(Session s, LivingEntity target, double age) {
+        for (var plan : s.targets) {
+            if (plan.target() == target) {
+                return age <= Math.min(s.timing.damageEnd(), plan.contact() + DevastatorCollision.targetDuration(s.move));
+            }
+        }
+        return false;
     }
     private static void directStrike(ServerPlayer p,Session s,double age){
         double active=age-DevastatorCollision.activeStart(s.move,s.timing);
@@ -482,6 +494,8 @@ public final class DevastatorSystem {
                             :CombatTargeting.distanceSquared(center,target);
                     if (contactDistance > radius*radius || !withinArc(CombatTargeting.closestPoint(center,target),center,forward,track.arc())) continue;
                 }
+                if (BossSkillDamage.applies(target)
+                        && (primaryPending(s, target, age) || !s.bossHits.claim(target.getUUID()))) continue;
                 float damage=DevastatorDamage.secondary(track.damage());
                 if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("direct_"+track.sourceTrack(),track.sourceTrack(),
                         DevastatorCollision.activeStart(s.move,s.timing)+track.begin(),damage))){

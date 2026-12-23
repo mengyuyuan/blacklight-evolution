@@ -154,7 +154,10 @@ public final class HelicopterHijack {
             Vec3 selected=null;
             for(int n=0;n<12;n++){
                 int direction=n%2==0?side():-side();
-                Vec3 at=craft.local(direction*4.1,.05,2.4-(n/2)*1.35);
+                // Prefer the troop doors, away from the open cockpit. The
+                // same six stations on each side remain available.
+                int station=(n/2+2)%6;
+                Vec3 at=craft.local(direction*4.1,.05,2.4-station*1.35);
                 var box=member.getDimensions(member.getPose()).makeBoundingBox(at);
                 if(!VehicleKinematics.loaded(level,box.inflate(.2))||!level.getWorldBorder().isWithinBounds(box)||!level.noCollision(member,box)
                         ||occupied.stream().anyMatch(b->b.inflate(.1).intersects(box))

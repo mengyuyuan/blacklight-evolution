@@ -1292,8 +1292,17 @@ public final class ConsumeSystem {
                 // Paired hits already spray from the skinned wound on the client.
                 // A second cloud at eye height obscures both hands at close range.
                 if (!pair) emitStrikeBurst(player.serverLevel(),point,session.large);
-                TerrainImpactEffects.heldBodyFloor(session.victim,session.large&&ordinal>=2?26:session.large?18:12);
-                staggerNearbyHostiles(player,session.victim,shockCenter,session.large&&ordinal>=2?5.2:session.large?4.0:2.6,session.large&&ordinal>=2?0.58:session.large?0.44:0.28);
+                double weight = session.large ? InjuryRules.impactFactor(session.victim.getBbWidth(),
+                            session.victim.getBbHeight(), session.victim.getDeltaMovement().length()) : 1;
+                    boolean groundedStrike = !session.hunterPair() || ordinal > 0 && switch (HeavyConsumeMove.byId(session.variant)) {
+                        case PRESS, VAULT, CRUSH -> true;
+                        default -> false;
+                    };
+                    if (groundedStrike) TerrainImpactEffects.heldBodyFloor(session.victim,
+                            (int)Math.round((session.large && ordinal >= 2 ? 26 : session.large ? 18 : 12) * weight));
+                staggerNearbyHostiles(player, session.victim, shockCenter,
+                            session.large ? Math.min(6.0, (ordinal >= 2 ? 5.2 : 4.0) * Math.sqrt(weight)) : 2.6,
+                            session.large ? (ordinal >= 2 ? .58 : .44) * weight : .28);
             }
         }
         // The paired skin and tendrils already travel from the grip to the chest.

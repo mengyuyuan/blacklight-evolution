@@ -67,7 +67,7 @@ class ConsumeImpactKindTest {
             return JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonObject();
         }
     }
-    @Test void contactsAndSurfacesHaveThreeTakesAndLifecyclePhasesHaveTwo() throws Exception {
+    @Test void contactsSurfacesAndLifecyclePhasesEachHaveFourDistinctTakes() throws Exception {
         var all=new HashSet<>(Set.of("quill_extract","quill_return","quill_merge","weave"));
         for(var form:FORMS) {
             for(int stage:List.of(ConsumeVisual.CONSUME,ConsumeVisual.MOUNT_CONSUME,ConsumeVisual.HUNTER_CONSUME)) {
@@ -97,8 +97,7 @@ class ConsumeImpactKindTest {
             assertTrue(cue.length()<=16,cue);
             var event=events.getAsJsonObject("consume."+cue);assertNotNull(event,cue);
             var sub=event.get("subtitle").getAsString();assertTrue(en.has(sub),sub);assertTrue(zh.has(sub),sub);
-            boolean phase=cue.startsWith("grip_")||cue.startsWith("absorb_")||cue.startsWith("finish_");
-            var sounds=event.getAsJsonArray("sounds");assertEquals(phase?2:3,sounds.size(),cue);
+            var sounds=event.getAsJsonArray("sounds");assertEquals(4,sounds.size(),cue);
             for(var sound:sounds) {
                 var file=sound.getAsJsonObject().get("name").getAsString().replace("blacklight:","/assets/blacklight/sounds/")+".ogg";
                 try(var stream=getClass().getResourceAsStream(file)) {
@@ -108,6 +107,7 @@ class ConsumeImpactKindTest {
                 }
             }
         }
-        assertEquals(174,hashes.size());
+        assertEquals(67,all.size());
+        assertEquals(all.size()*4,hashes.size());
     }
 }

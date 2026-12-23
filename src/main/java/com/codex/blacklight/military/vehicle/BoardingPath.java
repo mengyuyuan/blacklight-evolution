@@ -11,7 +11,9 @@ public final class BoardingPath {
     /** The hatch centre rotates with the turret. Its offset from the vertical spindle
      * is fixed, so recover the hinge direction without sending another angle. */
     public static float hatchYaw(VehicleBoarding b) {
-        return b.tank()?(float)(Math.atan2(b.port().x,b.port().z)-Math.atan2(.594,-.437)):0;
+        if(b.tank())return (float)(Math.atan2(b.port().x,b.port().z)-Math.atan2(.594,-.437));
+        if(b.kind()==Kind.APC)return (float)(Math.atan2(b.port().x,b.port().z-.12069)-Math.atan2(-.16,-.30769));
+        return 0;
     }
     public static Vec3 hatch(VehicleBoarding b,double x,double y,double z) {
         return b.port().add(new Vec3(x,y,z).yRot(hatchYaw(b)));
@@ -25,13 +27,25 @@ public final class BoardingPath {
         return hatch(b,0,.18*c-.69*s,.18*s+.69*c-.4123);
     }
 
+    /** The fingertips of one hand hook the lip. The other palm bears on the
+     * raised sight. Both surfaces rotate about the model's actual hinge. */
+    public static Vec3 palmSeat(VehicleBoarding b,float t,boolean right) {
+        boolean front=right==(b.side()<0);
+        double x=b.side()*(front?.101:.132),y=front?.239:.337,z=front?.784:.420;
+        float angle=hatchAngle(b,t);
+        double c=Math.cos(angle),s=Math.sin(angle);
+        return hatch(b,x,y*c-z*s,y*s+z*c-.4123);
+    }
+
     public static Vec3 actor(VehicleBoarding b,float t) {
         int s=b.side();
         var port=b.port();
         float a=b.approach();
-        var brace=port.add(s*(b.roof()?.86:b.cab()?.64:.67),b.roof()?-.17:b.cab()?-.56:-.57,
-                b.roof()?-.37:b.cab()?-.51:.63);
+        Vec3 brace;
         if(b.tank())brace=hatch(b,s*.79,-.115,.255);
+        else if(b.air())brace=port.add(s*.438,-.653,.914);
+        else if(b.cab())brace=port.add(s*.475,-.437,-.846);
+        else brace=port.add(s*.677,-.177,-.441);
         if (b.departing() && t>=b.leapAt()) {
             var grip=approach(b,b.leapAt()/a,brace);
             float u=b.leapPhase(t);
@@ -48,37 +62,55 @@ public final class BoardingPath {
         if (t<a) return approach(b,t/a,brace);
         if(b.tank())return TankHatch.rider(b,t,brace);
         if(b.air())return cockpit(b,t,brace);
-        double drop=.21*pulse(t,b.impact()+1,3)+.12*pulse(t,b.wrench(),3);
-        float lift=ease(t,b.wrench()-1,b.release());
-        float twist=ease(t,b.release()-1,b.extract());
-        var press=brace.add(-s*(drop*.72-.04*lift),-drop+.19*lift,-.12*lift-.1*twist);
-        if(b.air())press=press.add(s*.25*lift,.02*lift,-.23*twist);
-        if (t<b.extract()) return press;
-        float enter=b.enter(t);
-        var rim=port.add(0,b.roof()?.24:-.17,0);
-        if(enter<.44f)return press.lerp(rim,ease(enter,0,.44f));
-        // For armoured hulls first drop through the hatch, then slide below the roof into the driver's seat.
-        if(b.roof()) {
-            var inside=port.add(0,-1.78,0);
-            if(enter<.83f)return rim.lerp(inside,ease(enter,.44f,.83f));
-            return inside.lerp(b.seat(),ease(enter,.83f,1));
-        }
-        return rim.lerp(b.seat(),ease(enter,.44f,1));
+        return disarm(b,t,brace);
     }
+
+    private static Vec3 disarm(VehicleBoarding b,float t,Vec3 brace) {
+        int s=b.side();
+        boolean cab=b.cab();
+        float strike=peak(t,b.approach(),b.impact()-.08f,b.stop()+.42f);
+        float take=peak(t,b.stop()-.61f,b.wrench()+.77f,b.release()+.09f);
+        float yank=peak(t,b.release()-2.56f,b.release()+.8f,b.extract()-.73f);
+        float give=ease(t,b.release()-1.27f,b.release()+2.61f);
+        float step=ease(t,b.extract()-2.67f,b.extract()+2.24f);
+        float force=yank*(1+.19f*b.secondEffort(t));
+        var at=brace.add(s*(-.063*strike-(cab?.071:-.018)*take+.071*force-.139*step),
+                -.114*strike-(cab?.11:.133)*take+.083*force-.037*give+.098*step,
+                .065*strike+(cab?.081:-.024)*take-(cab?.067:.107)*force-.066*give+.289*step);
+        if(t<=b.extract())return at;
+        float u=t-b.extract(),end=b.complete()-b.extract()-1;
+        if(cab){
+            // Pull up on the rear pillar, get a knee onto the running
+            // board, and enter behind the open door.
+            var sill=b.port().add(s*.018,-.028,-.318);
+            return at.lerp(sill,ease(u,0,3.57f)).lerp(b.seat(),ease(u,1.81f,end));
+        }
+        // Lead boot was already in motion while the driver was clear.
+        // Duck through the top opening before sliding to the fixed seat.
+        // Bring the hips above the opening before the arms catch the load.
+        // Keep the last slide to the seat below the rotating gunner's ring.
+        float cross=ease(u,0,2.88f);
+        double down=.738*ease(u,0,2.97f)+1.254*ease(u,2.96f,5.78f);
+        var low=at.lerp(b.port(),cross).add(0,-down,0);
+        return low.lerp(b.seat(),ease(u,5.16f,end));
+    }
+
     private static Vec3 cockpit(VehicleBoarding b,float t,Vec3 brace) {
         int s=b.side();
-        float strain=b.strain(t), heave=b.heave(t), reach=b.reach(t), tug=b.tug(t);
-        float draw=b.draw(t);
-        float recoil=peak(t,b.stop()+.06f,b.stop()+.98f,b.wrench());
-        // The leg swings away when the latch lets go and hooks back over the sill.
-        var root=brace.add(s*(-.15*strain+.224*heave-.087*recoil-.16*reach+.152*tug+.11*draw),
-                -.07*peak(t,b.approach(),b.approach()+.94f,b.impact()-1.15f)-.14*strain+.095*heave-.045*reach+.12*tug+.14*draw,
-                -.19*heave-.17*reach-.12*draw);
-        if(t<b.extract())return root;
-        float u=(t-b.extract())/(b.complete()-b.extract()-1);
-        var sill=b.port().add(.02*s,-.29,.21);
-        var carry=root.lerp(sill,ease(u,0,.53f)).lerp(b.controlSeat(),ease(u,.30f,1));
-        return carry.add(0,.18*peak(u,0,.39f,.93f),0);
+        float pry=b.strain(t),swing=b.heave(t)*(1+.11f*b.firstEffort(t));
+        float grab=b.reach(t),tug=b.tug(t)*(1+.15f*b.secondEffort(t)),draw=b.draw(t);
+        // Pull from the fixed nose step, ahead of the panel swept by the
+        // overhead hinge. Keep the pilot and the attacker on opposite jambs.
+        var root=brace.add(s*(-.067*pry+.081*swing-.058*grab+.087*tug+.011*draw),
+                -.08*pry+.076*swing-.076*grab+.048*tug+.031*draw,
+                -.055*pry+.124*swing-.173*grab-.171*tug-.23*draw);
+        if(t<=b.extract())return root;
+        // Only after assimilation: duck, lead with one knee, take the
+        // weight on the sill, then slide across to the real pilot seat.
+        float u=t-b.extract();
+        var sill=b.port().add(.073*s,-.394,.031);
+        var crossing=root.lerp(sill,ease(u,0,4.84f)).add(0,.074*peak(u,.17f,3.11f,5.59f),0);
+        return crossing.lerp(b.controlSeat(),ease(u,2.94f,b.complete()-b.extract()-1));
     }
 
     private static Vec3 approach(VehicleBoarding b,float u,Vec3 brace) {
@@ -145,48 +177,63 @@ public final class BoardingPath {
         if(b.side()*b.port().x<-.25) {
             var crest=new Vec3(s*.83,3.16,b.port().z-.17);
             if(u<.8f)return arc(ledge,crest,(u-.52f)/.28f,.26);
-            return arc(crest,brace,(u-.8f)/.20f,.14);
+            return arc(crest,brace,(u-.8f)/.20f,b.tank()?.026:.14);
         }
         return arc(ledge,brace,(u-.52f)/.48f,.39);
     }
     private static Vec3 arc(Vec3 a,Vec3 b,float u,double height) {
         u=Mth.clamp(u,0,1);
-        return a.lerp(b,ease(u,0,1)).add(0,4*u*(1-u)*height,0);
+        // Zero vertical velocity at a plant. Adjacent arcs must not reverse foot speed in one frame.
+        float arch=4*u*(1-u);
+        return a.lerp(b,ease(u,0,1)).add(0,arch*arch*height,0);
     }
     public static Vec3 driver(VehicleBoarding b,Vec3 seat,float t) {
         if(b.departing()||b.tank())return seat;
         float reach=ease(t,b.impact()+1,b.wrench());
         var p=b.port();
         if(b.air()){
-            float draw=b.draw(t),strain=peak(t,b.wrench()+.65f,b.release()+.24f,b.release()+2.88f);
-            var window=p.add(b.side()*(-.23+.18*b.pull(t)+.076*strain+.15*draw),-.63-.084*b.pull(t)-.09*draw,
-                    .185+.104*b.pull(t)+.11*draw);
+            float lift=b.pull(t),draw=b.draw(t);
+            float resist=peak(t,b.wrench()+.42f,b.release()+.27f,b.release()+3.03f);
+            var window=p.add(b.side()*(.098+.14*lift+.054*resist+.089*draw),
+                    -.612+.047*lift-.056*resist-.044*draw,-.109+.191*lift+.032*draw);
             return seat.lerp(window,reach);
         }
-        var grabbed=p.add(0,b.roof()?-1.13:-.45,.04);
-        var lifted=p.add(b.side()*.17,b.roof()?.04:b.air()?-.22:.15,b.air()?-.04:.13);
-        var contact=b.roof()?seat.lerp(p.add(0,-1.96,0),ease(reach,0,.46f))
-                .lerp(grabbed,ease(reach,.46f,1)):seat.lerp(grabbed,reach);
-        if(t<b.release())return contact.lerp(lifted,b.pull(t));
-        // Clear the attacker's rear shoulder; the server releases to a validated real exit.
-        float v=(t-b.release())/(b.extract()-b.release());
-        var out=new Vec3(b.side()*(b.cab()?2.74:b.kind()==Kind.TANK?3.3:2.95),
-                b.roof()?1.06:.48,p.z+.66);
-        // Hold height over the armour during the first half of the throw.
-        var mid=new Vec3(b.side()*(b.roof()?1.96:2.24),b.roof()?p.y+.21:1.72,p.z+.74);
-        if (v<.56f)return arc(lifted,mid,v/.56f,.28);
-        return arc(mid,out,(v-.56f)/.44f,.17);
+        // Bring the driver to the opening before the throw. Do not
+        // stand a seated soldier upright on top of the roof or door.
+        int s=b.side();
+        boolean cab=b.cab();
+        var collar=p.add(s*(cab?-.168:.006),cab?-.103:-.936,cab?-.128:.089);
+        Vec3 under=cab?seat:p.add(0,-1.89,0);
+        float rise=ease(t,b.impact()+(cab?.45f:1.44f),b.wrench());
+        var contact=cab?seat.lerp(collar,rise):
+                seat.lerp(under,ease(t,b.approach()-.27f,b.impact()+1.44f)).lerp(collar,rise);
+        float lift=b.pull(t);
+        var raised=contact.add(s*(cab?.413:.096)*lift,(cab?.137:.857)*lift,
+                (cab?-.051:.119)*lift);
+        float u=Mth.clamp((t-b.release()+.64f)/(b.extract()-b.release()+.64f),0,1);
+        // Keep the direction of travel through the old mid-flight join.
+        // Clear the outer plate before gravity takes over. End at the
+        // standard, collision-checked dismount point used by the server.
+        double launch=u*u*(2.15-1.15*u);
+        double x=Mth.lerp(launch,raised.x,s*(cab?2.75:2.95));
+        double z=Mth.lerp(cab?ease(u,.35f,1):ease(u,0,.8f),raised.z,p.z+.66);
+        double fall=u*u*(cab?1:u);
+        double arc=(cab?.38:.66)*u*(1-u);
+        double y=Mth.lerp(fall,raised.y,cab?.48:1.06)+arc;
+        return new Vec3(x,y,z);
     }
+
     /** Heading relative to the chassis, in Minecraft entity yaw degrees. */
     public static float yaw(VehicleBoarding b,float t,boolean attacker) {
         float s=b.side();
         if((b.departing()||b.tank())&&!attacker)return 0;
         if(!attacker&&b.air()){
             // Pick the shortest turn before easing. atan2 can straddle the rear of a rotated turret.
-            float face=Mth.wrapDegrees(s*-67-(float)Math.toDegrees(hatchYaw(b)));
+            float face=-s*39;
             return face*ease(t,b.impact(),b.wrench())+s*17*b.draw(t);
         }
-        if(!attacker)return s*(-54*ease(t,b.impact(),b.wrench())-88*ease(t,b.wrench(),b.extract()));
+        if(!attacker)return s*(-(b.cab()?98:126)*ease(t,b.impact(),b.wrench()+.53f)
+                +73*ease(t,b.release()-1.31f,b.extract()));
         float begin=s*90;
         switch(b.route()){
             case STERN, TAIL -> begin=0;
@@ -194,7 +241,7 @@ public final class BoardingPath {
             case UNDER_GUN -> begin=(float)Math.toDegrees(Math.atan2(b.start().x,-b.start().z));
             default -> {}
         }
-        float face=s*(b.roof()?66:b.air()?132:57);
+        float face=s*(b.roof()?54:b.air()?142:41);
         if(b.tank())face=Mth.wrapDegrees(s*105-(float)Math.toDegrees(hatchYaw(b)));
         float yaw=Mth.rotLerp(ease(t,0,b.approach()),begin,face);
         yaw=Mth.rotLerp(b.handPlant(t),yaw,s*(b.route()==Route.NOSE?180:90));
@@ -204,14 +251,20 @@ public final class BoardingPath {
             return Mth.rotLerp(ease(b.leapPhase(t),.12f,.72f),yaw,outward);
         }
         if(b.tank()){
-            yaw+=s*(4*TankHatch.brace(b,t)-8*TankHatch.tension(b,t)-23*b.heave(t));
-            return Mth.rotLerp(ease(TankHatch.descent(b,t),.15f,.86f),yaw,0);
+            // Unwind toward the front of the *turret*. Only turn toward
+            // the controls after the shoulders have gone through the ring.
+            float settle=ease(t,b.stop()+.38f,b.entryStart()+4.35f);
+            float load=4*TankHatch.brace(b,t)-6*TankHatch.tension(b,t);
+            yaw+=s*(load+4*ease(t,b.impact()-.55f,b.stop()+.16f)-109*settle);
+            return Mth.rotLerp(ease(t,b.entryStart()+7,b.release()),yaw,0);
         }
         if(b.air()) {
-            yaw+=s*(8*b.strain(t)-23*b.heave(t)-13*b.draw(t)+12*b.reach(t)-6*b.tug(t));
-            return Mth.rotLerp(ease(t,b.extract()-.16f,b.complete()-1),yaw,0);
+            float duck=ease(t,b.extract(),b.extract()+4.55f);
+            yaw+=s*(4*b.strain(t)-9*b.heave(t)+5*b.reach(t)-6*b.tug(t)-8*b.draw(t)-51*duck);
+            return Mth.rotLerp(ease(t,b.extract()+3.6f,b.complete()-1),yaw,0);
         }
-        yaw+=s*(12*pulse(t,b.impact()-2,3)-11*pulse(t,b.impact()+2,3)-49*ease(t,b.release()-2,b.extract()));
-        return Mth.rotLerp(ease(t,b.extract(),b.complete()-2),yaw,0);
+        yaw+=s*(5*b.strain(t)-6*b.heave(t)+4*b.reach(t)-46*ease(t,b.release()-1.07f,b.release()+2.92f)
+                +(b.cab()?61:28)*ease(t,b.extract()-2.52f,b.extract()+2.14f));
+        return Mth.rotLerp(ease(t,b.extract()+1.62f,b.complete()-1),yaw,0);
     }
 }

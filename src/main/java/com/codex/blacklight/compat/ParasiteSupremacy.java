@@ -363,7 +363,8 @@ public final class ParasiteSupremacy {
     public static boolean shouldBoostApexHit(LivingEntity target, DamageSource source) {
         return target != null && !target.level().isClientSide && !(target instanceof Player)
                 && CrossModDamageRules.externalNamespace(entityNamespace(target))
-                && apexAttacker(source);
+                && apexAttacker(source)
+                && !com.codex.blacklight.combat.BossSkillDamage.useBossRules(target, source);
     }
 
     public static double apexMultiplier() {

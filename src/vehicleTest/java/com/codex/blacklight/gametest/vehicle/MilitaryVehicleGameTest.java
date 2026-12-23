@@ -247,6 +247,21 @@ public final class MilitaryVehicleGameTest {
         final ServerLevel level;final int x;final Map<Long,Boolean> forced=new LinkedHashMap<>();final List<Entity> entities=new ArrayList<>();
         Fixture(GameTestHelper h,int x){this.level=h.getLevel();this.x=x;
             for(int cx=(x-16)>>4;cx<=(x+16)>>4;cx++)for(int cz=-2;cz<=2;cz++){var key=net.minecraft.world.level.ChunkPos.asLong(cx,cz);forced.put(key,level.getForcedChunks().contains(key));level.setChunkForced(cx,cz,true);}
+            // This headless runner can advance many game ticks during a single I/O wait.
+            // Wait only during setup, before spawning actors or starting any timed behavior.
+            long start=System.nanoTime();
+            for(long key:forced.keySet()){
+                var chunk=new net.minecraft.world.level.ChunkPos(key);
+                var pos=new BlockPos(chunk.getMiddleBlockX(),81,chunk.getMiddleBlockZ());
+                while(!level.isPositionEntityTicking(pos)){
+                    if(System.nanoTime()-start>5_000_000_000L){
+                        close();
+                        h.fail("Test arena did not become entity-ticking at "+chunk+" (fixture x="+x+")");
+                        return;
+                    }
+                    if(!level.getChunkSource().pollTask())java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
+                }
+            }
             for(int dx=-10;dx<=10;dx++)for(int z=-10;z<=24;z++){level.setBlock(new BlockPos(x+dx,80,z),Blocks.STONE.defaultBlockState(),2);for(int y=81;y<87;y++)level.setBlock(new BlockPos(x+dx,y,z),Blocks.AIR.defaultBlockState(),2);}
         }
         MilitaryVehicle truck(){var v=ModEntities.MILITARY_TRUCK.get().create(level);v.setPos(x+.5,81,.5);level.addFreshEntity(v);entities.add(v);return v;}

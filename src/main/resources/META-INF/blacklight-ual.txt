@@ -1,0 +1,11 @@
+Universal Animation Library and Universal Animation Library 2
+Quaternius, Standard editions, CC0 1.0 Universal
+https://quaternius.com/packs/universalanimationlibrary.html
+https://quaternius.com/packs/universalanimationlibrary2.html
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Adaptations in assets/blacklight/animation/ual_additive.bin use local joint
+rotations from Jump_Land, Hit_Chest, ClimbUp_1m, Slide_Start, Shield_OneShot
+and Hit_Knockback. Blacklight remaps axes to its own player bind, removes
+root displacement, resamples and quantizes the rotations. The source meshes
+and library files are excluded. See tools/retarget_cc0.py for digests.

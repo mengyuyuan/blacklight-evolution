@@ -79,7 +79,8 @@ public final class MilitaryBulletMultipartGameTest {
         var hit = ProjectileUtil.getEntityHitResult(h.getLevel(), shooter, ray.from, end, new AABB(ray.from,end).inflate(.3),
                 e -> FirearmsCombat.bulletCandidate(shooter,e));
         h.assertTrue(hit != null && hit.getEntity() != parent && CombatTargeting.resolveTarget(hit.getEntity()) == parent,
-                "Real ordinary-bullet candidate query selects the visible part and resolves its living parent");
+                "Real ordinary-bullet candidate query selects the visible part and resolves its living parent"
+                        +" ray="+ray+" hit="+hit+" target="+parent.getId()+" at="+parent.position());
         h.assertTrue(hit.getLocation().distanceTo(ray.contact.point()) < .002, "Proxy AABB is narrowed to the visible surface");
     }
     @GameTest(template="blackwatch_arena", timeoutTicks=40, batch="military_hydra_bullet")

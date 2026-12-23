@@ -99,8 +99,9 @@ public final class FirearmViewEvents {
             var state=main?MAIN:OFF;double now=mc.level.getGameTime()+event.getPartialTick();
             var frame=state.frame(now);double reload=state.reloadProgress(now);
             // One common camera basis keeps the two real hands and the item in phase.
-            FirearmHandTransforms.feedback(pose,frame,side==HumanoidArm.LEFT);
-            String weapon=((FirearmItem)event.getItemStack().getItem()).definition().id();boolean leftMain=side==HumanoidArm.LEFT;
+            var definition=((FirearmItem)event.getItemStack().getItem()).definition();
+            FirearmHandTransforms.feedback(pose,frame,side==HumanoidArm.LEFT,definition);
+            String weapon=definition.id();boolean leftMain=side==HumanoidArm.LEFT;
             var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
             var weaponBasis=new com.mojang.blaze3d.vertex.PoseStack();access.blacklight$applyItemArmTransform(weaponBasis,side,0);weaponBasis.translate(-sign*.13,.035,0);
             var context=leftMain?ItemDisplayContext.FIRST_PERSON_LEFT_HAND:ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;

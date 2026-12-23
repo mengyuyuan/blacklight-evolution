@@ -459,6 +459,8 @@ public final class WoundBlood {
         for(var e:EMITTERS)e.tick();
         DROPS.removeIf(d->!d.tick()||mc.player==null||mc.player.position().distanceToSqr(d.pos)>64*64);
         SPLATS.removeIf(s->now-s.started>160||scene.getBlockState(s.block)!=s.state||mc.player==null||mc.player.position().distanceToSqr(s.center)>64*64);
+        if (FRAMES.isEmpty()) return;
+        if (EMITTERS.isEmpty()) { FRAMES.clear(); return; }
         var tracked=Collections.newSetFromMap(new IdentityHashMap<LivingEntity,Boolean>());for(var e:EMITTERS)tracked.add(e.entity);
         FRAMES.keySet().removeIf(e->!tracked.contains(e));
     }
@@ -466,21 +468,27 @@ public final class WoundBlood {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||scene==null||scene!=Minecraft.getInstance().level||(DROPS.isEmpty()&&SPLATS.isEmpty()))return;
         var buffers=Minecraft.getInstance().renderBuffers().bufferSource();var out=buffers.getBuffer(RenderType.entityTranslucent(ConsumedMobVisuals.WHITE));
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        for(var d:DROPS)d.render(out,stack,camera,partial);
-        for(var s:SPLATS){
-            float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
-            int light=s.light;Vec3 center=s.center.subtract(camera);
-            int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
-            if(BattleFrames.busy()&&center.lengthSqr()>18*18&&s.rim.size()==8){
-                // Four opposite, collision-tested points preserve the stretch and face.
-                for(int i=0;i<8;i+=2)vertex(out,stack,center.add(s.rim.get(i).scale(growth)),s.normal,red,alpha,light);
-                continue;
-            }
-            int step=BattleFrames.pressure()>0&&center.lengthSqr()>18*18?2:1;
-            for(int i=0;i<s.rim.size();i+=step){
-                Vec3 a=center.add(s.rim.get(i).scale(growth)),b=center.add(s.rim.get((i+step)%s.rim.size()).scale(growth));
-                vertex(out,stack,center,s.normal,red,alpha,light);vertex(out,stack,a,s.normal,red,alpha,light);
-                vertex(out,stack,b,s.normal,red,alpha,light);vertex(out,stack,b,s.normal,red,alpha,light);
+        try(var batch=ShaderQuads.beginModel(out)) {
+            for(var d:DROPS)d.render(out,stack,camera,partial);
+            for(var s:SPLATS){
+                float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
+                int light=s.light;Vec3 center=s.center.subtract(camera);
+                int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
+                if(BattleFrames.busy()&&center.lengthSqr()>18*18&&s.rim.size()==8){
+                    // Four opposite, collision-tested points preserve the stretch and face.
+                    for(int i=0;i<8;i+=2)vertex(out,stack,center.add(s.rim.get(i).scale(growth)),s.normal,red,alpha,light);
+                    continue;
+                }
+                int step=BattleFrames.pressure()>0&&center.lengthSqr()>18*18?2:1;
+                // C-A-B and C-B-D share a diagonal. The quad index order draws both original
+                // fan triangles without repeating their center or emitting degenerate triangles.
+                for(int i=0;i<s.rim.size();i+=2*step){
+                    vertex(out,stack,center,s.normal,red,alpha,light);
+                    for(int edge=0;edge<3;edge++){
+                        Vec3 radial=s.rim.get((i+edge*step)%s.rim.size());
+                        vertex(out,stack,center.add(radial.scale(growth)),s.normal,red,alpha,light);
+                    }
+                }
             }
         }
     }

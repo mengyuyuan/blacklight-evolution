@@ -145,7 +145,9 @@ public final class MilitaryFireLineGameTest {
                 h.assertTrue(hit!=null&&hit.getEntity()!=f.hydra&&CombatTargeting.resolveTarget(hit.getEntity())==f.hydra,"real posed part, not coarse parent, is first receiver");
                 var contact=HydraHurtContact.ray(f.hydra.hurtRegions(0),f.muzzle(),f.enemy.getBoundingBox().getCenter(),InfectedAttackStyle.PIERCE);
                 h.assertTrue(contact!=null&&contact.point().distanceTo(hit.getLocation())<.002,"LoF picker retains the exact visible skin contact");
-                h.assertTrue(f.ammunition()==f.ammunition&&f.hydra.getHealth()==f.blockerHealth&&f.enemy.getHealth()==f.health,"protected parent prevents real AI ammo debit through its part");
+                h.assertTrue(f.ammunition()==f.ammunition&&f.hydra.getHealth()==f.blockerHealth&&f.enemy.getHealth()==f.health,"protected parent prevents real AI ammo debit through its part"
+                        +" age="+f.age+" rounds="+f.ammunition+"->"+f.ammunition()
+                        +" blocker="+f.blockerHealth+"->"+f.hydra.getHealth()+" enemy="+f.health+"->"+f.enemy.getHealth());
                 if(f.age>=35){
                     h.getLevel().getScoreboard().removePlayerFromTeam(f.hydra.getScoreboardName(),f.team);
                     f.enemy.discard();f.soldier.setTarget(f.hydra);

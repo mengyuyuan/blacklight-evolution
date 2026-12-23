@@ -63,6 +63,7 @@ public final class ClientDevastatorPostEffect {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
         boolean molt=com.codex.blacklight.client.renderer.GreeneMoltRenderer.hasPendingWork();
         boolean pain=SpiderPainEffect.hasPendingWork();
+        if(pain)SpiderPainEffect.preserveHeatDepth();
         if(molt||pain){
             var view=new org.joml.Matrix4f(event.getModelViewMatrix());
             var proj=new org.joml.Matrix4f(event.getProjectionMatrix());

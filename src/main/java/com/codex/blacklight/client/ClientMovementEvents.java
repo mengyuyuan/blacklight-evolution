@@ -464,6 +464,12 @@ public final class ClientMovementEvents {
         // Match the server acceleration locally.  Without this prediction the integrated
         // server repeatedly corrects the vanilla-speed client, which looks like a ghost
         // copy or stuttering trail behind the player.
+        if (!wallHandled && !(forwardHeld && sprinting)) {
+            var driveState=minecraft.player.getData(ModAttachments.MOVEMENT_STATE);
+            com.codex.blacklight.movement.SprintBrake.release(minecraft.player,driveState,
+                    !movingHeld && !jumpHeld && !detach && !isChargingJump() && minecraft.screen==null);
+            driveState.clearSprintDrive();
+        }
         if (!wallHandled && !isChargingJump() && com.codex.blacklight.movement.TerrainTraversal.sprintSupported(minecraft.player) && forwardHeld && sprinting
                 && !ClientClawEvents.isGroundSpikeActionActive()) {
             minecraft.player.setSprinting(true);
@@ -516,6 +522,67 @@ public final class ClientMovementEvents {
     }
     public static int visualJumpCharge(){return CLIENT_WALL.attached()?CLIENT_WALL.visualChargeTicks():lastChargingAnimation?clientChargeTicks:0;}
 
+    private static com.codex.blacklight.movement.RunDiagnostics runDiagnostics;
+    private static java.util.UUID diagnosticPlayer;
+
+    @SubscribeEvent
+    public static void registerRunDiagnostics(net.neoforged.neoforge.client.event.RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(net.minecraft.commands.Commands.literal("blmotion").executes(context -> {
+            var mc = Minecraft.getInstance();
+            if (mc.player == null) return 0;
+            if (runDiagnostics != null) {
+                runDiagnostics = null;
+                diagnosticPlayer = null;
+                mc.player.displayClientMessage(net.minecraft.network.chat.Component.translatable("command.blacklight.motion_stop"), false);
+            } else {
+                runDiagnostics = new com.codex.blacklight.movement.RunDiagnostics();
+                diagnosticPlayer = mc.player.getUUID();
+                mc.player.displayClientMessage(net.minecraft.network.chat.Component.translatable("command.blacklight.motion_start"), false);
+            }
+            return 1;
+        }));
+    }
+
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void sampleRunDiagnostics(ClientTickEvent.Post event) {
+        var report = runDiagnostics;
+        if (report == null) return;
+        var mc = Minecraft.getInstance();
+        var p = mc.player;
+        if (p == null || mc.level == null || mc.getConnection() == null
+                || !p.getUUID().equals(diagnosticPlayer) || p != inputOwner) {
+            runDiagnostics = null;
+            diagnosticPlayer = null;
+            return;
+        }
+        boolean external = mc.getCameraEntity() != p || com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView();
+        if (!report.sample(lastForwardHeld && lastSprinting, p.input.up && p.input.forwardImpulse > .001F,
+                p.isSprinting(), p.onGround(), external, steadySprintView(mc), p.getDeltaMovement().horizontalDistance())) return;
+        runDiagnostics = null;
+        diagnosticPlayer = null;
+        var message = net.minecraft.network.chat.Component.translatable("command.blacklight.motion_report",
+                report.ticks(), report.requested(), report.blockedInput(), report.lostFlag(), report.stalled(),
+                report.external(), report.bobSuppressed(), String.format(java.util.Locale.ROOT, "%.3f", report.meanSpeed()),
+                String.format(java.util.Locale.ROOT, "%.3f", report.maxSpeed()), isPrototype(mc));
+        p.displayClientMessage(message, false);
+        BlacklightNeoMod.LOGGER.info("[blmotion] {}", message.getString());
+    }
+
+    /** The first-person camera belongs to a local, on-foot runner only.
+     * Do not take a spell, zoom, possessed entity or external camera's view. */
+    public static boolean steadySprintView(Minecraft mc) {
+        var player = mc.player;
+        return player != null && player == inputOwner && mc.level != null && mc.screen == null
+                && mc.options.getCameraType().isFirstPerson() && mc.getCameraEntity() == player
+                && com.codex.blacklight.movement.SprintView.groundedRun(
+                        lastForwardHeld, lastSprinting, clientOffGroundTicks, CLIENT_WALL.attached())
+                && player.isAlive() && !player.isSpectator() && !player.isPassenger() && !player.isSleeping()
+                && !player.isUsingItem() && !player.isScoping() && !player.isFallFlying()
+                && !player.getAbilities().flying && !isChargingJump() && isPrototype(mc)
+                && !com.codex.blacklight.disguise.DisguiseSystem.active(player)
+                && !com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView();
+    }
+
     @SubscribeEvent
     public static void onFov(ComputeFovModifierEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -526,6 +593,12 @@ public final class ClientMovementEvents {
             event.setNewFovModifier(1);return;
         }
         boolean wallFast = CLIENT_WALL.mode() == WallTraversal.Mode.RUN || CLIENT_WALL.mode() == WallTraversal.Mode.LEAP;
+        if (minecraft.getCameraEntity() != minecraft.player || minecraft.player.isUsingItem()
+                || minecraft.player.isScoping() || com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()) return;
+        // ClientPhysicalFeedback already interpolates a run envelope. Stacking
+        // raw velocity on top made stair corrections and sprint flags pump FOV.
+        if (!wallFast && minecraft.options.getCameraType().isFirstPerson()
+                && (steadySprintView(minecraft) || ClientPhysicalFeedback.sprintFading())) return;
         double moveSpeed = wallFast
                 ? minecraft.player.getDeltaMovement().length()
                 : minecraft.player.getDeltaMovement().horizontalDistance();
@@ -533,7 +606,7 @@ public final class ClientMovementEvents {
                 MovementTuningSettings.sprintMaxSpeed()
                         * MovementUpgrade.sprintMultiplier(minecraft.player
                         .getData(ModAttachments.PLAYER_STATE).getMovementUpgradeMask()));
-        event.setNewFovModifier((float)(event.getFovModifier()
+        event.setNewFovModifier((float)(event.getNewFovModifier()
                 * (1.0D + MovementTuningSettings.fovBoost() * ratio * PresentationSettings.fov())));
     }
 

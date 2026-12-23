@@ -68,9 +68,8 @@ public final class HelicopterVehicleCombatGameTest {
         }f.observe();
         if(!infected&&rocket&&f.projectileSeen&&!f.sortieStopped){f.attacker.combat().finish();f.sortieStopped=true;}
         if(f.hullHealth()<f.health){
-            // The gunship fires the 20-damage 30 mm autocannon. The four-damage
-            // coaxial gun belongs to ground vehicles. Heavy armor retains 30% vs 50%.
-            double expected=air?20:(rocket?10:6);h.assertTrue(Math.abs(f.health-f.hullHealth()-expected)<.01,"one direct hit applies weapon damage/armor exactly once, expected="+expected+" actual="+(f.health-f.hullHealth()));
+            // Infantry stores are unrelated to the gunship. Heavy armor retains 30% vs 50%.
+            double expected=air?(rocket?60:30):(rocket?30:9);h.assertTrue(Math.abs(f.health-f.hullHealth()-expected)<.01,"one direct hit applies weapon damage/armor exactly once, expected="+expected+" actual="+(f.health-f.hullHealth()));
             h.assertTrue(!f.passengerHurt,"hull absorbs direct and explosive contact without hurting seated occupant");
             h.assertTrue(rocket?f.projectileSeen&&f.attacker.combat().rocketShots()==1&&f.attacker.combat().gunShots()==0:f.attacker.combat().gunShots()==1&&f.attacker.combat().rocketShots()==0,"actual selected armament fired once");
             h.assertTrue(f.attacker.combat().rounds()==240&&f.attacker.combat().rockets()==8,"AI shots preserve finite player stores");
@@ -86,7 +85,7 @@ public final class HelicopterVehicleCombatGameTest {
             // Keep the real flight/crew alive through all four impacts while this
             // test launches its own projectiles. Gun isolation is applied by run().
             var cooldown=new CompoundTag();f.attacker.saveWithoutId(cooldown);cooldown.getCompound("AirCombat").putInt("RocketWait",60);f.attacker.load(cooldown);
-            f.observe();if(f.hullHealth()<f.health-completed[0]*20-.01){completed[0]++;h.assertTrue(Math.abs(f.health-f.hullHealth()-completed[0]*20)<.01&&!f.passengerHurt,"one real body impact per diagonal with seated occupant protected");h.assertTrue(shot[0]!=null&&shot[0].isRemoved(),"actual missile removed by native impact");shot[0]=null;}
+            f.observe();if(f.hullHealth()<f.health-completed[0]*60-.01){completed[0]++;h.assertTrue(Math.abs(f.health-f.hullHealth()-completed[0]*60)<.01&&!f.passengerHurt,"one real body impact per diagonal with seated occupant protected");h.assertTrue(shot[0]!=null&&shot[0].isRemoved(),"actual missile removed by native impact");shot[0]=null;}
             if(completed[0]==4){com.codex.blacklight.BlacklightNeoMod.LOGGER.info("HELI_AIR_SWEEP_VERIFIED diagonals={} hullLoss={} occupantHurt={}",completed[0],f.health-f.hullHealth(),f.passengerHurt);f.pass();return;}
             h.assertTrue(f.age()<300,"diagonal sweep failed before fixture timeout: completed="+completed[0]+" loss="+(f.health-f.hullHealth())+" missile="+(shot[0]==null?"none":shot[0].position()+" removed="+shot[0].isRemoved()+" age="+shot[0].flightAge())+" operator="+f.attacker.combat().operator()+" phase="+f.attacker.phase());
             if(shot[0]!=null&&shot[0].isRemoved())h.assertTrue(false,"missile removed without hull damage: completed="+completed[0]+" age="+shot[0].flightAge()+" at="+shot[0].position()+" operator="+f.attacker.combat().operator()+" phase="+f.attacker.phase());

@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "goety:apostle", "required": false },
+    { "id": "botania:doppleganger", "required": false }
+  ]
+}

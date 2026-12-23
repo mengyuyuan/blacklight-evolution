@@ -464,7 +464,8 @@ public final class BioBombSystem {
         if (!mayAffectHost(owner, victim)) return;
         TendrilWebEntity.createBioBomb(bomb.level, owner, center, victim.getId());
 
-        boolean bossHost = CombatTargeting.anchoredBody(victim)
+        boolean bossRules = BossSkillDamage.applies(victim);
+        boolean bossHost = bossRules || CombatTargeting.anchoredBody(victim)
                 || (victim instanceof BlacklightInfectedHost h && h.giantBoss())
                 || victim instanceof Player;
         if (victim.isAlive()) {
@@ -475,7 +476,7 @@ public final class BioBombSystem {
             if (!bossHost) {
                 hostDmg = Math.max(hostDmg, victim.getHealth() + victim.getAbsorptionAmount() + 20.0F);
             }
-            victim.invulnerableTime = 0;
+            if (!bossRules) victim.invulnerableTime = 0;
             var dmgSrc = owner != null ? bomb.level.damageSources().playerAttack(owner) : bomb.level.damageSources().magic();
             victim.hurt(dmgSrc, hostDmg);
         }

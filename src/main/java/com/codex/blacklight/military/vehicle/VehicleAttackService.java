@@ -61,7 +61,9 @@ public final class VehicleAttackService {
             if(mechanical!=null&&mechanical.distance()>=wallDistance-1e-6)mechanical=null;
         }
         if(mechanical!=null&&(surface==null||mechanical.distance()<=start.distanceTo(surface.getLocation()))){
-            end=mechanical.point();impact=VehicleDamageBridge.hurt(actor,mechanical.vehicle(),definition,definition.damage(),null,end,direction)?0:3;
+            end=mechanical.point();
+            boolean accepted=VehicleDamageBridge.hurt(actor,mechanical.vehicle(),definition,definition.damage(),null,end,direction);
+            impact=accepted&&actor.distanceToSqr(end)<=96*96?0:3;
         }else if(surface!=null){
             end=surface.getLocation();impact=2;var target=CombatTargeting.resolveTarget(surface.getEntity());
             if (actor instanceof ServerPlayer player && com.codex.blacklight.combat.ExternalHull.matches(surface.getEntity())) {
@@ -72,12 +74,13 @@ public final class VehicleAttackService {
                 if(!VehicleDamageBridge.protectedAircraft(actor,craft))craft.hurtAt(actor.damageSources().mobProjectile(origin,actor),definition.damage(),end);
             }else if(target!=null&&!FirearmsCombat.protectedTarget(actor,target)&&(!(actor instanceof Player p)||!(target instanceof Player q)||p.canHarmPlayer(q)&&level.getServer().isPvpAllowed()))
                 if(!(target instanceof ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,actor,start,end,definition.damage(),4))
-                    hurtContact(origin,actor,surface.getEntity(),target,start,end,definition.damage());
+                    hurtContact(origin,actor,surface.getEntity(),target,start,end,definition);
         }else if(wall.getType()==HitResult.Type.BLOCK){impact=1;normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());FirearmBlockDamage.bullet(actor,definition,wall);}
         GunplayEffects.shot(actor,origin,definition,start,end,impact,normal);
     }
     private static void hurtContact(MilitaryVehicle origin,LivingEntity actor,net.minecraft.world.entity.Entity first,
-                                    LivingEntity target,Vec3 from,Vec3 to,float damage){
+                                    LivingEntity target,Vec3 from,Vec3 to,WeaponDefinition gun){
+        float damage=gun.damage();
         var source=actor.damageSources().mobProjectile(origin,actor);
         var body=AnimatedHurtBody.of(target);
         if(body!=null){
@@ -85,6 +88,6 @@ public final class VehicleAttackService {
             var contact=HydraHurtContact.ray(body.hurtRegions(0),from,to.add(to.subtract(from).normalize().scale(.0001)),
                     com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
             if(contact!=null)body.hurtAt(source,damage,contact);
-        }else first.hurt(source,damage);
+        }else AutomaticFire.hit(first,source,gun,damage);
     }
 }

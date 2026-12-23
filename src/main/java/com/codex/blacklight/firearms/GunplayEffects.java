@@ -42,23 +42,25 @@ public final class GunplayEffects {
         if(!(actor.level() instanceof ServerLevel level))return;int weapon=weapon(d);
         var packet=new GunplayFeedbackPayload(vehicle==null?actor.getId():vehicle.getId(),weapon,0,impact,from.x,from.y,from.z,to.x,to.y,to.z,(float)normal.x,(float)normal.y,(float)normal.z,1,level.random.nextLong());
         if(packet.valid()){
-            if(weapon==15){
-                // A single delivery per observer, even when both endpoint neighborhoods overlap.
-                for(var observer:level.players())if(HelicopterCannonTrace.visibleFrom(observer.position(),from,to,112))PacketDistributor.sendToPlayer(observer,packet);
-            }else PacketDistributor.sendToPlayersNear(level,null,from.x,from.y,from.z,96,packet);
+            // Distinct endpoint audiences, one packet per observer. No chunk tickets or server particles.
+            for(var observer:level.players())if(observer==actor||HelicopterCannonTrace.visibleFrom(observer.position(),from,to,112))
+                PacketDistributor.sendToPlayer(observer,packet);
         }
         GunplaySounds.fire(level,actor,from,weapon);
     }
     public static void explosion(ServerLevel level,LivingEntity actor,WeaponDefinition d,Vec3 at,Vec3 normal){
-        var packet=new GunplayFeedbackPayload(actor==null?-1:actor.getId(),weapon(d),1,1,at.x,at.y,at.z,at.x,at.y,at.z,(float)normal.x,(float)normal.y,(float)normal.z,Math.clamp(d.radius(),.5F,5),level.random.nextLong());
-        if(packet.valid())PacketDistributor.sendToPlayersNear(level,null,at.x,at.y,at.z,112,packet);
+        var packet=new GunplayFeedbackPayload(actor==null?-1:actor.getId(),weapon(d),1,d.kind()==WeaponDefinition.Kind.THERMOBARIC&&ThermobaricWave.submerged(level,at)?0:1,at.x,at.y,at.z,at.x,at.y,at.z,(float)normal.x,(float)normal.y,(float)normal.z,Math.clamp(d.radius(),.5F,6),level.random.nextLong());
+        if(packet.valid())for(var observer:level.players()){
+            double limit=observer==actor?d.range()+32:112;
+            if(observer.position().distanceToSqr(at)<=limit*limit)PacketDistributor.sendToPlayer(observer,packet);
+        }
         String impact=switch(packet.weapon()){
             case 8 -> "auto_hit";
-            case 9,10 -> "he_burst";
+            case 10 -> "he_burst";
             case 11 -> "ap_hit";
             default -> "";
         };
-        if(impact.isEmpty())GunplaySounds.impact(level,at,d.radius());
+        if(impact.isEmpty())GunplaySounds.detonate(level,at,packet.weapon(),d.radius(),packet.impact()==0);
         else level.playSound(null,at.x,at.y,at.z,com.codex.blacklight.military.vehicle.VehicleSounds.event(impact),
                 net.minecraft.sounds.SoundSource.HOSTILE,packet.weapon()==8?1.12F:2.04F,
                 (packet.weapon()==9?1.14F:.97F)+level.random.nextFloat()*.06F);

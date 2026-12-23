@@ -7,7 +7,7 @@ import net.minecraft.world.phys.Vec3;
  * Internal velocity is blocks/second; step() returns blocks/tick for native collision.
  * Heading and sideways velocity are separate: turning must not erase inherited drift. */
 public final class HelicopterMissileFlight {
-    public static final double DT=.05,SPEED=60,ACCELERATION=50,FRICTION_GAIN=50,RANGE=175;
+    public static final double DT=.05,SPEED=60,ACCELERATION=50,FRICTION_GAIN=50,RANGE=256;
     public static final int IGNITION_TICKS=2,TRACKING_TICKS=10,LIFETIME_TICKS=200;
     private final boolean player;
     private Vec3 heading,velocity,coldVelocity;

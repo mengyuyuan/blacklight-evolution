@@ -13,7 +13,36 @@ import org.joml.Vector3f;
 /** Arm-local biological geometry attached after Minecraft's native hand transform. */
 public final class FirstPersonPose {
     public record Result(Matrix4f[] matrices,float nearestDepth,float maximumProjectedX,float maximumProjectedY) { }
-    private record Surface(String bone,Vector3f point,boolean distal) { }
+    private record Surface(String bone, Vector3f point, boolean distal, int id, boolean left, boolean hand) {
+        Surface(String bone, Vector3f point, boolean distal) {
+            this(bone, point, distal, BlacklightSkeleton.get().searchJointByName(bone).getId(),
+                    bone.endsWith("_L"), bone.startsWith("Hand_"));
+        }
+    }
+
+    /** Retain only primitive scratch coordinates. The result has no reference to this reusable workspace. */
+    private static final class EyeBounds {
+        private float[] coordinates = new float[4096];
+        private final Vector3f point = new Vector3f();
+        private int size;
+        private float shift;
+        void reset() { size=0; shift=0; }
+        void project(Matrix4f bone, Matrix4f eye, float x,float y,float z,boolean distal,float margin) {
+            bone.transformPosition(point.set(x,y,z));
+            eye.transformPosition(point);
+            shift=Math.max(shift,point.z+.15F+margin);
+            if (size+4>coordinates.length) coordinates=java.util.Arrays.copyOf(coordinates,coordinates.length*2);
+            coordinates[size++]=point.x;
+            coordinates[size++]=point.y;
+            coordinates[size++]=point.z;
+            coordinates[size++]=distal?1F:0F;
+        }
+    }
+
+    private static final ThreadLocal<EyeBounds> EYE = ThreadLocal.withInitial(EyeBounds::new);
+    private static final class Bind {
+        private static final Matrix4f[] NEUTRAL=BlacklightSkeleton.get().getPoseMatrices(new BlacklightPose());
+    }
     private static final Map<PowerForm,List<Surface>> BIO=new EnumMap<>(PowerForm.class);
     private static List<Surface> armor,shield;
     private FirstPersonPose() { }
@@ -36,7 +65,7 @@ public final class FirstPersonPose {
                                    float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,float hammerScale,boolean left,
                                    Collection<PowerForm> visibleBounds,float liquidMargin,float tetherWeight) {
         var rig=BlacklightSkeleton.get();String side=left?"L":"R";
-        var neutral=rig.getPoseMatrices(new BlacklightPose());
+        var neutral=Bind.NEUTRAL;
         var neutralRoot=new Matrix4f(neutral[rig.rootJoint.getId()]).invert();
         var neutralArm=new Matrix4f(neutralRoot).mul(neutral[rig.searchJointByName("Arm_"+side).getId()]);
         // The original model frame is X-left/Y-down/Z-forward. Its product
@@ -44,48 +73,69 @@ public final class FirstPersonPose {
         var basis=new Matrix4f().scaling(-1,-1,1).mul(new Matrix4f(neutralArm).setTranslation(0,0,0));
         var mapping=new Matrix4f(basis).mul(new Matrix4f(neutralArm).invert())
                 .mul(new Matrix4f(source[rig.rootJoint.getId()]).invert());
-        var result=new Matrix4f[source.length];for(int i=0;i<source.length;i++)result[i]=new Matrix4f(source[i]);
-        for(var bone:rig.bones())if(bone.getName().endsWith("_"+side))result[bone.getId()]=new Matrix4f(mapping).mul(source[bone.getId()]);
-        var vertices=new ArrayList<Vector3f>();var distal=new ArrayList<Boolean>();
-        var bounds=EnumSet.of(form);if(visibleBounds!=null)for(var candidate:visibleBounds)if(candidate!=null)bounds.add(candidate);
-        for(var boundedForm:bounds)if(WeaponMorphTiming.arm(boundedForm,left))
-            for(var surface:biological(boundedForm))if(surface.bone.endsWith("_"+side)) {
-                var p=new Vector3f(surface.point);
-                if(boundedForm==PowerForm.CLAWS){p.x*=width;p.z*=width;if(surface.bone.startsWith("Hand_")&&p.y>.30F)p.y=.30F+(p.y-.30F)*talons;}
-                var matrix=result[rig.searchJointByName(surface.bone).getId()];
-                if(boundedForm==PowerForm.HAMMERFISTS&&surface.bone.startsWith("Hand_")) {
-                    for(int corner=0;corner<8;corner++) {
-                        var envelope=new Vector3f((corner&1)==0?p.x:p.x*hammerScale,(corner&2)==0?p.y:p.y*hammerScale,(corner&4)==0?p.z:p.z*hammerScale);
-                        vertices.add(matrix.transformPosition(envelope));distal.add(surface.distal);
-                    }
-                }else{vertices.add(matrix.transformPosition(p));distal.add(surface.distal);}
-            }
-        if(plated)for(var surface:armor())if(surface.bone.endsWith("_"+side)){vertices.add(result[rig.searchJointByName(surface.bone).getId()].transformPosition(new Vector3f(surface.point)));distal.add(surface.distal);}
-        if(left&&shielded){var grip=new Matrix4f(result[rig.searchJointByName("Tool_L").getId()]).mul(shieldGrip);for(var surface:shield()){vertices.add(grip.transformPosition(new Vector3f(surface.point)));distal.add(true);}}
-        // Protect only the actual depth plane. Natural arm size and screen crops
-        // remain those of Minecraft's native hand transform.
+        var suffix=left?"_L":"_R";
+        var result=new Matrix4f[source.length];
+        for(int i=0;i<source.length;i++)result[i]=new Matrix4f(source[i]);
+        for(var bone:rig.bones())if(bone.getName().endsWith(suffix)){
+            int id=bone.getId();
+            mapping.mul(source[id], result[id]);
+        }
         float margin=Float.isFinite(liquidMargin)?Math.clamp(liquidMargin,0,.045F):0;
-        float shift=0;for(var p:vertices){nativeArmFrame.transformPosition(p);shift=Math.max(shift,p.z+.15F+margin);}
-        shift=Math.max(0,shift);
+        var eye=EYE.get();
+        eye.reset();
+        var bounds=EnumSet.of(form);
+        if(visibleBounds!=null)for(var candidate:visibleBounds)if(candidate!=null)bounds.add(candidate);
+        for(var boundedForm:bounds)if(WeaponMorphTiming.arm(boundedForm,left)) {
+            for(var surface:biological(boundedForm))if(surface.left==left) {
+                var p=surface.point;
+                float x=p.x,y=p.y,z=p.z;
+                if(boundedForm==PowerForm.CLAWS) {
+                    x*=width;z*=width;
+                    if(surface.hand && y>.30F)y=.30F+(y-.30F)*talons;
+                }
+                var matrix=result[surface.id];
+                eye.project(matrix,nativeArmFrame,x,y,z,surface.distal,margin);
+                if(boundedForm==PowerForm.HAMMERFISTS && surface.hand && hammerScale!=1F) {
+                    for(int c=1;c<8;c++)eye.project(matrix,nativeArmFrame,
+                            (c&1)==0?x:x*hammerScale, (c&2)==0?y:y*hammerScale, (c&4)==0?z:z*hammerScale,
+                            surface.distal,margin);
+                }
+            }
+        }
+        if(plated)for(var s:armor())if(s.left==left)
+            eye.project(result[s.id],nativeArmFrame,s.point.x,s.point.y,s.point.z,s.distal,margin);
+        if(left&&shielded) {
+            var grip=new Matrix4f(result[rig.searchJointByName("Tool_L").getId()]).mul(shieldGrip);
+            for(var s:shield()) eye.project(grip,nativeArmFrame,s.point.x,s.point.y,s.point.z,true,margin);
+        }
+        float shift=eye.shift;
+        float[] points=eye.coordinates;
         // A cinch can push both long claws directly in front of the eye.
         // Move each whole limb with its own tether, using the existing projected
         // vertex envelope. Leave ordinary attacks and the world rig untouched.
         float clear = 0;
         if (tetherWeight > 0 && projection.m00() > .001F) {
             int sign = left ? -1 : 1;
-            for (var p : vertices) {
-                float depth = shift - p.z;
-                float y = p.y * projection.m11() / depth;
+            for (int i=0;i<eye.size;i+=4) {
+                float depth = shift - points[i+2];
+                float y = points[i+1] * projection.m11() / depth;
                 float band = Math.max(0, Math.min(1, (y + .39F) / .24F));
                 float edge = .135F * depth / projection.m00();
-                clear = Math.max(clear, (edge - sign*p.x) * band*band*(3 - 2*band));
+                clear = Math.max(clear, (edge - sign*points[i]) * band*band*(3 - 2*band));
             }
             clear = sign * Math.min(clear, .40F) * tetherWeight;
         }
         var localShift=new Matrix4f(nativeArmFrame).invert().transformDirection(new Vector3f(clear,0,-shift));
-        for(var bone:rig.bones())if(bone.getName().endsWith("_"+side))result[bone.getId()]=new Matrix4f().translation(localShift).mul(result[bone.getId()]);
+        for(var bone:rig.bones())if(bone.getName().endsWith(suffix))result[bone.getId()].translateLocal(localShift);
         float near=Float.POSITIVE_INFINITY,maxX=0,maxY=0;
-        for(int i=0;i<vertices.size();i++){var p=vertices.get(i);p.x+=clear;p.z-=shift;near=Math.min(near,-p.z);if(distal.get(i)){maxX=Math.max(maxX,Math.abs(p.x*projection.m00()/-p.z));maxY=Math.max(maxY,Math.abs(p.y*projection.m11()/-p.z));}}
+        for(int i=0;i<eye.size;i+=4) {
+            float depth=shift-points[i+2];
+            near=Math.min(near,depth);
+            if(points[i+3]!=0) {
+                maxX=Math.max(maxX,Math.abs((points[i]+clear)*projection.m00()/depth));
+                maxY=Math.max(maxY,Math.abs(points[i+1]*projection.m11()/depth));
+            }
+        }
         return new Result(result,near,maxX,maxY);
     }
     private record ArmSurface(Vector3f local,float x,float y,double penalty) {

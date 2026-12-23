@@ -47,12 +47,26 @@ public final class HelicopterRapidGameTest {
         h.assertTrue(player.startRiding(craft,true),"ground attack pilot boards real elevated craft");
         var tank=armor?com.codex.blacklight.registry.ModEntities.BLACKWATCH_TANK.get().create(f.level):null;
         var infantry=armor?null:com.codex.blacklight.registry.ModEntities.COMMON_INFECTED.get().create(f.level);
-        net.minecraft.world.entity.Entity target=armor?tank:infantry;target.setPos(f.x-2,81,17);if(infantry!=null){infantry.setNoAi(true);infantry.setPersistenceRequired();}
+        net.minecraft.world.entity.Entity target=armor?tank:infantry;target.setPos(f.x-2,81,17);if(infantry!=null){
+            infantry.setNoAi(true);infantry.setPersistenceRequired();
+            // A standard 60-HP infected dies on the direct hit. Keep a durable identical body
+            // alive to measure the distinct delayed pulse and check the intervening quiet ticks.
+            infantry.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(100);
+            infantry.setHealth(100);
+        }
         f.level.addFreshEntity(target);f.entities.add(target);float health=armor?tank.health():infantry.getHealth();float pilotHealth=player.getHealth();
         int[] age={0};long[] sequence={0};boolean[] seen={false},done={false},delayed={false};float[] directHealth={Float.NaN};
         h.onEachTick(()->{if(done[0])return;try{
             int now=++age[0];h.assertTrue(now<170,"ground attack completes before native timeout");
-            if(now>=100&&now%2==0)h.assertTrue(new com.codex.blacklight.network.HelicopterControlPayload(craft.getUUID(),craft.pilot().lease(player.getUUID()),sequence[0]++,0,0,0,30,now==100?6:0).handle(player),"real downward aim/fire packet");
+            if(now>=100&&now%2==0){
+                // Send the bearing to the target, as the actual sight does. The old hardcoded yaw
+                // aimed two blocks beside the infantry and relied on the left pod's parallax error.
+                var sight=com.codex.blacklight.military.aircraft.HelicopterManualAim.resolve(player,craft,null,
+                        target.getBoundingBox().getCenter(),256);
+                h.assertTrue(new com.codex.blacklight.network.HelicopterControlPayload(craft.getUUID(),
+                        craft.pilot().lease(player.getUUID()),sequence[0]++,0,0,sight.yaw(),sight.pitch(),now==100?6:0)
+                        .handle(player),"real downward aim/fire packet");
+            }
             for(var rocket:f.level.getEntitiesOfClass(VehicleOrdnanceProjectile.class,craft.getBoundingBox().inflate(18),VehicleOrdnanceProjectile::rapidRocket)){
                 if(!f.entities.contains(rocket))f.entities.add(rocket);seen[0]=true;h.assertTrue(rocket.getDeltaMovement().y<0,"actual rocket descends toward ground");
             }

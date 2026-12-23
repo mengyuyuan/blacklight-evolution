@@ -23,9 +23,18 @@ public final class DefenseImpactPose {
         if(!UtilityPowerSystem.active(p,s.shield()?PowerForm.SHIELD:PowerForm.ARMOR))return original;
         // The bilateral pose already catches this impact. Applying the old left-arm spring
         // again would twist the elbow away from the side/rear guard.
+        if (s.shield() && !UtilityPowerSystem.shieldReady(p)) {
+            var broken = original.copy();
+            float age = p.level().getGameTime() - s.at() + partial;
+            OpenMotion.layer(broken, OpenMotion.Clip.STUMBLE, age / 11F, .44F, .64F, .22F);
+            var v = local(p,partial);
+            broken.orElseEmpty("Chest").rotation().rotateX(.17F*v[0]).rotateZ(-.21F*v[1]);
+            return broken;
+        }
         if(s.shield()&&(ParryPulse.owns(p,s.at())
                 ||s.braced()&&DualShieldPose.directional(p,partial)))return original;
         var pose=original.copy();var v=local(p,partial);
+        OpenMotion.hit(pose,p.level().getGameTime()-s.at()+partial,s.shield(),s.strength());
         if(!s.braced()){
             // The projectile loses: the stance, head and leg cycle stay untouched.
             pose.orElseEmpty("Chest").rotation().rotateX(v[0]*.025F).rotateZ(-v[1]*.025F);

@@ -194,14 +194,13 @@ public final class UtilityPowerSystem {
                     net.minecraft.world.effect.MobEffects.WEAKNESS,80,1,false,true));
             float counter=CombatScale.weaponContact(striker,com.codex.blacklight.item.SymbioteCharm.attackBase(p,
                     duel?HellerWeaponRules.PARRY_COUNTER_DAMAGE*.5F:HellerWeaponRules.PARRY_COUNTER_DAMAGE));
-            ShieldGuard.respond(p,striker,counter);
+            ShieldGuard.respond(p,striker,DuelGuard.counter(striker,counter));
             striker.setDeltaMovement(dir.scale(push).add(0,lift,0));
             striker.hurtMarked=true;
             var sparkAt = p.getEyePosition().add(toward.normalize().scale(.88)).subtract(0,.55,0);
             // The client draws the parry at the moving plates. Keep the world contact small.
             p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE, sparkAt.x, sparkAt.y, sparkAt.z, 5, .16, .09, .06, .035);
-            ModWeaponSounds.defense(p, PowerForm.SHIELD, heavy?"heavy":"deflect", sparkAt, heavy?1F:.74F);
-            p.level().playSound(null, sparkAt.x, sparkAt.y, sparkAt.z, SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, heavy?.51F:.29F, heavy?.81F:1.43F);
+            ModWeaponSounds.defense(p, PowerForm.SHIELD, "parry", sparkAt, heavy?1F:.74F);
             net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new com.codex.blacklight.network.PhysicalFeedbackPayload(
                     com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY, heavy?1.25F:.84F));
             com.codex.blacklight.world.FieldNotes.record(p, net.minecraft.network.chat.Component.translatable("message.blacklight.shield_perfect_parry"));
@@ -209,14 +208,26 @@ public final class UtilityPowerSystem {
         }
         float units=Math.max(1.0e-4F,CombatScale.units(p));
         double incoming=(double)e.getAmount()*units;
-        float hp=(float)Math.max(0.0,s.shield()-incoming);
+        double pressure = 1;
+        if (source.getEntity() instanceof ServerPlayer rival && rival != p && source.getDirectEntity() == rival
+                && !source.is(DamageTypeTags.IS_PROJECTILE) && !source.is(DamageTypeTags.IS_EXPLOSION)) {
+            var move = rival.getData(ModAttachments.WEAPON_VISUAL).spec();
+            boolean hammer = move != null && move.form == PowerForm.HAMMERFISTS;
+            pressure = DuelGuard.pressure(hammer, rival.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem,
+                    incoming, com.codex.blacklight.config.MultiplayerConfig.heavyShieldCost());
+        }
+        float hp = (float)Math.max(0.0, s.shield() - incoming * pressure);
         // Native ShieldPower subtracts absorbed health from the incoming amount; overflow passes through.
         publish(p, s.health(hp,hp<=0?now+UtilityState.REBUILD_TICKS:0,now));
         // Shield durability is in displayed health points. Return overflow to the
         // armor pipeline's original units; CombatScale converts once after armor.
-        double remaining = Math.max(0.0, incoming - s.shield())/units;
+        double remaining = DuelGuard.overflow(incoming, s.shield(), pressure)/units;
         if (remaining <= 0.0) e.setCanceled(true); else e.setAmount((float)Math.min(Float.MAX_VALUE, remaining));
-        meleeContact(p,source,(float)Math.min(1.25,incoming/20.0),true);
+        meleeContact(p,source,hp<=0?1.25F:(float)Math.min(1.25,incoming*pressure/20.0),true);
+        if (hp <= 0 && pressure > 1) {
+            p.knockback(.34, toward.x, toward.z);
+            p.hurtMarked = true;
+        }
         ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),(float)Math.min(1.0,incoming/20.0));
         var sparkAt=p.getEyePosition().add(toward.normalize().scale(.75)).subtract(0,.35,0);
         p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,sparkAt.x,sparkAt.y,sparkAt.z,hp<=0?5:2,.11,.13,.11,.09);
