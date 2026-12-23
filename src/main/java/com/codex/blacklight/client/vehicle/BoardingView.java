@@ -36,67 +36,65 @@ public final class BoardingView {
     }
 
     static VehicleCamera.View shot(VehicleBoarding b,float t,Vec3 origin,float heading,boolean kick){
-        float race=ease(t,0,b.approach());
+        float catchUp=ease(t,0,b.approach()+.76f);
         float push=b.departing()?ease(b.leapPhase(t),0,.73f):0;
-        float entering=ease(t,b.entryStart()-1,b.complete());
-        float cast=b.tank()?0:pulse(t,b.extract()-1,b.fast()?4:10);
-        float catchUp=ease(t,b.approach()*.23f,b.approach()+1);
-        float punch=kick&&!b.departing()?pulse(t,b.impact()+1,2.8f)*(b.early()>=0?1.3f:1):0;
+        float entering=ease(t,b.entryStart(),b.complete());
+        float cast=b.absorbs()?0:peak(t,b.wrench(),b.extract()-.45f,b.complete());
+        float punch=kick&&!b.departing()?pulse(t,b.impact()+1,2.8f)*(1+.27f*b.firstEffort(t)):0;
         float yank=0;
         if(kick&&b.absorbs()&&!b.departing()){
             // Small, short translation along the viewing ray. Keep the reticle
             // stable and honour the same camera-kick switch as gunplay.
             punch=(peak(t,b.impact()-.18f,b.impact()+.56f,b.stop()+.77f)
-                    -.34f*pulse(t,b.stop()+.75f,1.59f))*(b.early()>=0?1.18f:1);
+                    -.34f*pulse(t,b.stop()+.75f,1.59f))*(1+.15f*b.firstEffort(t));
             yank=(peak(t,b.release()-.18f,b.release()+.81f,b.release()+2.74f)
-                    -.26f*pulse(t,b.release()+3,1.22f))*(b.late()>=0?1.16f:1);
+                    -.26f*pulse(t,b.release()+3,1.22f))*(1+.19f*b.secondEffort(t));
             if(b.tank()){
-                punch+=.40f*TankHatch.tension(b,t)-.23f*TankHatch.recoil(b,t);
+                // Keep the camera behind the action. Follow the lid into the hard stop just once.
+                punch+=.27f*TankHatch.tension(b,t-.17f)-.12f*TankHatch.recoil(b,t-.08f)
+                        -.36f*pulse(t,b.stop()+.18f,1.01f)+.13f*peak(t,b.stop()+.91f,b.stop()+2.04f,b.entryStart()+2);
                 yank=.55f*pulse(t,b.release()+.31f,1.21f)+.52f*pulse(t,b.extract()+.46f,1.53f);
             }
         }
-        var port=b.port().add(0,b.roof()?.58:1.01,0);
-        var actor=BoardingPath.actor(b,t).add(0,1.03,0);
-        // Let the camera follow the shoulders over the rim, then hold on the
-        // closing hatch. Never send the exterior lens down to the driver's feet.
-        if(b.tank())actor=actor.lerp(b.port().add(0,.35,0),ease(TankHatch.descent(b,t),.18f,.53f));
-        var local=actor.lerp(port,.16+.29*catchUp+.55*entering)
-                .add(.32*b.side()*cast,.05*punch+.15*cast,.14*cast);
-        float focus=b.tank()?ease(t,b.approach()*.25f,b.approach()+1.93f)
-                *(1-ease(t,b.entryStart()+.16f,b.entryEnd()+.64f)):
-                b.air()&&!b.departing()?ease(t,b.approach()*.48f,b.impact()+.27f)
-                *(1-ease(t,b.release()+1,b.complete()-.35f)):0;
-        if(focus>0){
-            var near=actor.lerp(port,b.tank()?.59:.49).add(0,b.tank()?-.135+.081*b.heave(t):-.062,0);
-            local=local.lerp(near,focus);
-        }
-        if(b.departing())local=local.lerp(actor,push*.93);
-        var pivot=origin.add(local.yRot((float)Math.toRadians(heading)));
-        // Track from the gripping side to see both bodies and the moving hatch.
-        double z=switch(b.route()){
-            case TAIL,STERN -> -3.25;
-            case BOW,NOSE -> 3.7;
-            case UNDER_GUN -> Mth.clamp(b.start().z,-3.6,3.6);
-            default -> b.air()?-1.7:1.16;
+        int s=b.side();
+        // Pick one side of the action. During the effort compose around
+        // the contact point, not the rising and falling pelvis.
+        float room=b.tank()?ease(t,b.secondPull()+1,b.impact()+1)
+                *(1-ease(t,b.entryStart()-.04f,b.entryStart()+6.27f)):0;
+        float thread=ease(t,b.entryStart()-1,b.entryEnd());
+        var actor=BoardingPath.actor(b,t).add(0,1.01,0);
+        var centre=b.tank()?BoardingPath.hatch(b,s*(.28-.24*thread),.615+.175*room-.318*thread,.12):
+                b.air()?b.port().add(s*(.35-.39*thread),.541-.17*thread,.434):
+                b.cab()?b.port().add(s*(.46+.31*cast-.42*thread),.54+.04*cast,-.27+.42*cast):
+                b.port().add(s*(.32+.55*cast-.32*thread),.56+.22*cast-.21*thread,.12*cast);
+        // Limit the initial orbit on long approaches. Lift the camera
+        // with the vault and arrive before either hand takes the weight.
+        float lock=ease(t,b.approach()*.18f,b.approach()+.38f);
+        float blend=(.137f+.863f*lock)*(1-push*.97f);
+        var local=actor.lerp(centre,blend);
+        if(b.tank())local=local.add(0,.22*pulse(t,b.approach()-1.8f,4.34f),0);
+        float rotation=(float)Math.toRadians(heading);
+        var pivot=origin.add(local.yRot(rotation));
+        float start=s*switch(b.route()){
+            case TAIL,STERN -> 137f;
+            case BOW,NOSE -> 37f;
+            case UNDER_GUN -> 69f;
+            default -> b.air()?109f:b.cab()?114f:b.tank()?46f:58f;
         };
-        double az=Mth.lerp(race,z,b.air()?-2.08:b.cab()?-2.88:3.94);
-        double out=4.06-(b.roof()?2.73:b.air()?.96:1.55)*race+.51*cast+.84*entering+.14*punch;
-        double y=(b.roof()?1.66:b.air()?1.24:.95)+.86*entering+.52*(1-race)+.08*punch;
-        var arm=new Vec3((out+.75*push)*b.side(),y+.27*push,az-1.35*push).yRot((float)Math.toRadians(heading));
-        if(focus>0){
-            // Look across the pair. On a rotated turret orbit around the target, so even
-            // a rear-facing gun cannot drag the camera through the attacker's head.
-            var across=b.tank()?new Vec3(-b.side()*.73,1.27,2.36).yRot(BoardingPath.hatchYaw(b)):
-                    new Vec3(2.48*b.side(),.53,-1.34);
-            // Choose an orbit once in chassis space. Recomputing the shortest
-            // arc from the moving boom can reverse the orbit at +/-180 degrees.
-            float reference=(b.tank()?19:124)*b.side();
-            float start=Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(arm.x,arm.z))-heading-reference);
-            float end=Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(across.x,across.z))-reference);
-            float angle=(float)Math.toRadians(heading+reference+Mth.lerp(focus,start,end));
-            double distance=Mth.lerp(focus,arm.horizontalDistance(),across.horizontalDistance())+.14*punch-.116*yank;
-            arm=new Vec3(Math.sin(angle)*distance,Mth.lerp(focus,arm.y,across.y)+.073*punch-.038*yank,Math.cos(angle)*distance);
-        }
+        float end=b.tank()?(float)Math.toDegrees(BoardingPath.hatchYaw(b))-s*32f:
+                s*(b.air()?99f:b.cab()?103f:33f);
+        float sweep=Mth.wrapDegrees(end-start);
+        // Use the same signed arc all the way through a turret seam.
+        // Set up further around the hull on an opposite-side approach.
+        float angle=(float)Math.toRadians(start+sweep*Mth.lerp(catchUp,b.tank()?.32f:.08f,1))
+                +rotation;
+        double distance=b.tank()?2.84+.35*room+.61*entering:
+                b.air()?2.79+.62*entering:b.cab()?3.25+.65*cast:3.45+.96*cast;
+        double elevation=b.tank()?1.04+.66*thread:
+                b.air()?.58+.36*thread:b.cab()?.61+.10*cast:1.49+.57*thread;
+        distance=Mth.lerp(catchUp,4.67,distance)+.103*punch-.069*yank+.83*push;
+        elevation=Mth.lerp(catchUp,b.roof()?2.18:1.23,elevation)+.04*punch-.017*yank+.33*push;
+        var arm=new Vec3(Math.sin(angle)*distance,elevation,Math.cos(angle)*distance);
         var position=pivot.add(arm);
         float yaw=(float)Math.toDegrees(Math.atan2(arm.x,-arm.z));
         float pitch=(float)Math.toDegrees(Math.atan2(arm.y,arm.horizontalDistance()));

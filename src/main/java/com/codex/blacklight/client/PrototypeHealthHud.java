@@ -122,6 +122,8 @@ public final class PrototypeHealthHud {
             }
         });
     }
+    private static net.minecraft.network.chat.Component biomassLabel;
+    private static int biomassValue;
     private static void renderBiomass(GuiGraphics g, LocalPlayer p, int x, int y, int width) {
         if (p == null) return;
         int amount = ModAttachments.getData(p,ModAttachments.PLAYER_STATE).getBiomass();
@@ -129,7 +131,11 @@ public final class PrototypeHealthHud {
         int left = x + 6, right = x + width - 4;
         g.fill(left, y, right, y + 2, 0xCC242129);
         g.fill(left, y, left + Math.round((right - left) * (amount / (float)capacity)), y + 2, 0xFFE18571);
-        drawStatus(g, net.minecraft.network.chat.Component.translatable("hud.blacklight.biomass_meter", amount, capacity),
+        if (biomassLabel==null || biomassValue!=amount) {
+            biomassValue=amount;
+            biomassLabel=net.minecraft.network.chat.Component.translatable("hud.blacklight.biomass_meter",amount,capacity);
+        }
+        drawStatus(g, biomassLabel,
                 left, y + 3, right - left, 0xFFF3DDD7);
     }
     private static void renderCriticalMassBacking(GuiGraphics g,LocalPlayer p,int x,int y,int w,boolean source){

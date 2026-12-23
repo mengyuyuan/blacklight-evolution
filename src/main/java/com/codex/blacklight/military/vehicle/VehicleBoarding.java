@@ -98,11 +98,7 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
         };
     }
 
-    /**
-     * Durations are authoritative game ticks. Long traversals keep their own time.
-     * Compress the paired action at the latch and during entry, without shortening
-     * the independent hang timeout, jump arc or the driver's time on the seat.
-     */
+    /** Traversal depends on the surface. All contact events run on the normal 20 Hz clock. */
     public int approach() {
         return switch (route) {
             case CAB -> 8;
@@ -119,35 +115,37 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
         };
     }
     private static int tempo(int frames,int divisor) { return (frames+divisor/2)/divisor; }
-    /** Time from the converted approach to the hull hand-off. For tanks the last
-     * part is inside the vehicle. A driver is never lifted to the hatch. */
-    private int tankDuration() { return tempo(TANK_STRUGGLE,14)+tempo(2*TANK_ENTER,15); }
-    public int impact() { return tank()?entryStart()-4:approach()+(air()?5:fast()?4:10); }
-    public int stop() { return impact()+(tank()?2:air()||fast()?3:6); }
-    public int wrench() { return impact()+(tank()?4:air()||fast()?5:10); }
-    /** Removing the driver is an authoritative event distinct from entering. */
-    public int extract() {
-        if(tank())return complete()-3;
-        int struggle=air()?tempo(side<0?PILOT_PAIR_L:PILOT_PAIR_R,18)+12:fast()?16:32;
-        return approach()+struggle;
+    // The two resisted pulls leave time to plant and re-load the trailing foot.
+    // The third pull opens the panel, the rider clears the lip, then the latch falls shut.
+    public int firstPull() { return approach()+5; }
+    public int secondPull() { return firstPull()+7; }
+    public int impact() { return tank()?secondPull()+9:approach()+(fast()?4:6); }
+    public int stop() { return impact()+(tank()||air()||fast()?3:4); }
+    public int wrench() { return stop()+(tank()?3:fast()?2:air()?4:3); }
+    public int entryStart() { return tank()?wrench():extract(); }
+    public int release() {
+        if(tank())return entryStart()+11;
+        if(air())return wrench()+(side<0?4:6);
+        return wrench()+(fast()?4:6);
     }
-    public int complete() {
-        if(tank())return approach()+tankDuration();
-        return extract()+(air()?tempo(side<0?PILOT_ENTER_L:PILOT_ENTER_R,13):fast()?7:15);
-    }
-    /** On a tank release is the hatch closing behind the actor. */
-    public int release() { return tank()?complete()-5:extract()-(air()?6:fast()?4:8); }
-    public int entryStart() { return tank()?release()-tempo(2*TANK_ENTER,15):extract(); }
+    /** The driver stays aboard until the final contact. A tank lid shuts first. */
+    // Leave enough flight time to clear the armour without a second lift at release.
+    public int extract() { return release()+(tank()?2:fast()&&cab()?6:7); }
+    public int complete() { return extract()+(tank()?3:fast()?8:10); }
     public int entryEnd() { return tank()?release():complete()-1; }
-    public int firstPull() { return impact()-10; }
-    public int secondPull() { return impact()-5; }
 
-    // The torso starts to load before the hands break the latch. The short,
-    // asymmetric return is shared by roots, shoulders and camera on both sides.
-    public float strain(float t) { return peak(t,impact()-(tank()?3.16f:4.7f),impact()-.32f,impact()+1.35f); }
-    public float heave(float t) { return peak(t,impact()-.23f,stop()+.31f,wrench()-.64f); }
-    public float reach(float t) { return peak(t,stop()+.24f,wrench()+.15f,release()-.37f); }
-    public float tug(float t) { return peak(t,release()-1.85f,release()+1.32f,extract()-.38f); }
+    /** An accepted stroke feeds force into the existing motion without changing its phase.
+     * Ramp from zero even when the player hits the button at the crest of a pull. */
+    public float firstEffort(float t){return early<0?0:ease(t,early,early+1.35f);}
+    public float secondEffort(float t){return late<0?0:ease(t,late,late+1.45f);}
+    public float strain(float t) { return peak(t,impact()-(tank()?4f:5.5f),impact()-.58f,impact()+1.48f); }
+    public float heave(float t) {
+        float lift=ease(t,impact()-(tank()?.65f:.41f),stop()+.21f);
+        float recover=ease(t,stop()+(tank()?.72f:.43f),wrench()+.24f);
+        return lift*(1-recover);
+    }
+    public float reach(float t) { return peak(t,stop()+.40f,wrench()+.38f,release()-.31f); }
+    public float tug(float t) { return peak(t,release()-2.49f,release()+1.24f,extract()-.55f); }
     public float draw(float t) {
         if(!air()||departing())return 0;
         // Lock the shoulders for a beat, pull the bulk through, leave a short tail.
@@ -240,18 +238,16 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
             }
             if(hanging>=holdLimit())raw-=holdLimit();
         }else raw-=Math.max(0,paused);
-        return (float)clamp(raw+bonus(early,raw)+bonus(late,raw),0,departing()?leapAt+leapLength():complete());
+        return (float)clamp(raw,0,departing()?leapAt+leapLength():complete());
     }
     public int tick(long now) { return (int)time(now,0); }
-    public int strokeGain() { return fast()?2:absorbs()?3:5; }
-    private float bonus(int at,float raw) {
-        return at < 0 ? 0 : (float)clamp(raw-at,0,strokeGain());
-    }
+    /** Kept for add-ons that query the previous time bonus. Input no longer advances the clock. */
+    @Deprecated public int strokeGain() { return 0; }
     public Stroke window(float t) {
         if(departing()||hanging(t))return Stroke.NONE;
         if(tank()){
             if(early<0 && t>=approach()-4 && t<firstPull()+1)return Stroke.BREAK;
-            if(late<0 && t>=secondPull()-3 && t<impact()-1)return Stroke.PULL;
+            if(late<0 && t>=firstPull()+1 && t<impact()-1)return Stroke.PULL;
             return Stroke.NONE;
         }
         if (early < 0 && t >= approach()-(fast()?3:4) && t < impact()-1) return Stroke.BREAK;
@@ -274,11 +270,18 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
             float shut=1-ease(t,complete()-3.83f,complete()-.99f);
             return (swing+ring)*shut+.036f*pulse(t,complete()-.55f,.49f);
         }
-        float lift = ease(t,impact()-1,impact()+(fast()?3:6));
-        float bounce = pulse(t,impact()+5,3)*.065f;
-        return (lift + bounce)*(1-ease(t,complete()-(fast()?4:8),complete()));
+        // The door and the lighter armoured hatch have different inertia.
+        float swing=ease(t,impact()-.27f,stop()+.11f);
+        float ring=(cab()?.049f:.063f)*pulse(t,stop()+.28f,1.18f)-.029f*pulse(t,stop()+1.78f,1.38f);
+        float close=ease(t,complete()-(cab()?4.03f:2.85f),complete()-.55f);
+        return (swing+ring)*(1-close);
     }
-    public float pull(float t) { return ease(t,wrench()-2,release()); }
+    public float pull(float t) {
+        if(air())return ease(t,wrench()-1,release());
+        // Lead with the shoulder. Take up the slack before the driver's
+        // hips clear the opening; the outward throw continues without a pause.
+        return .22f*ease(t,wrench()-1.39f,release()-2.32f)+.78f*ease(t,release()-2.71f,release()+.68f);
+    }
     public float enter(float t) { return ease(t,entryStart(),entryEnd()); }
     public static float ease(float t,float a,float b) {
         float u=(float)clamp((t-a)/(b-a),0,1);

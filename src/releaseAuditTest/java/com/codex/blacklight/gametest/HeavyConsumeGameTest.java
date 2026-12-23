@@ -54,6 +54,16 @@ public final class HeavyConsumeGameTest {
         });
     }
 
+    @GameTest(template = "wall_test", batch = "brood_health", timeoutTicks = 40)
+    public static void pairedFinishUsesHealthAtCommit(GameTestHelper h) {
+        // Fourteen percent is inside the unupgraded grab window but above the
+        // critical finish threshold. The one-HP cases run in brood_forms.
+        inLoadedArena(h, () -> {
+            checkAtHealth(h, 180, 0, PowerForm.NONE, false, .14F, HeavyConsumeMove.KNEE);
+            checkAtHealth(h, 90, 0, PowerForm.MUSCLE_MASS, false, .14F, HeavyConsumeMove.KNEE);
+        });
+    }
+
     // GameTest may provide blocks in the next batch before that chunk is
     // visible to entity queries. Wait before spawning, never retry a grab.
     private static void inLoadedArena(GameTestHelper h, Runnable test) {
@@ -64,6 +74,20 @@ public final class HeavyConsumeGameTest {
     }
 
     private static void check(GameTestHelper h, float yaw, int rise, PowerForm form, boolean wall) {
+        var expected = switch (form) {
+            case BLADE -> yaw == 180 ? HeavyConsumeMove.ORIGINAL : yaw == 0 ? HeavyConsumeMove.VAULT : HeavyConsumeMove.PRESS;
+            case NONE, MUSCLE_MASS -> HeavyConsumeMove.PRESS;
+            case CLAWS -> HeavyConsumeMove.RAKE;
+            case HAMMERFISTS -> HeavyConsumeMove.CRUSH;
+            case WHIPFIST -> HeavyConsumeMove.LASH;
+            case TENDRILS -> HeavyConsumeMove.FLURRY;
+            default -> throw new AssertionError(form);
+        };
+        checkAtHealth(h, yaw, rise, form, wall, 0F, expected);
+    }
+
+    private static void checkAtHealth(GameTestHelper h, float yaw, int rise, PowerForm form, boolean wall,
+                                      float fraction, HeavyConsumeMove expected) {
         for (int x = 1; x < 7; x++) for (int z = 1; z < 9; z++) {
             h.setBlock(x, 1, z, Blocks.STONE);
             for (int y = 2; y < 7; y++) h.setBlock(x, y, z, Blocks.AIR);
@@ -72,9 +96,9 @@ public final class HeavyConsumeGameTest {
         Vec3 start = h.absoluteVec(new Vec3(3.5, 2, 3.5));
         var victim = ModEntities.BLACKLIGHT_BROODMOTHER.get().create(h.getLevel());
         victim.setPos(start.add(0, rise, 2.5));
-        victim.setHealth(1);
         ConsumeSequence.mountFacing(victim, yaw);
         h.getLevel().addFreshEntity(victim);
+        victim.setHealth(fraction == 0F ? 1F : victim.getMaxHealth() * fraction);
         var p = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "brood-grab"));
         p.setPos(start);
         p.setYRot(0);
@@ -103,17 +127,8 @@ public final class HeavyConsumeGameTest {
             var scene = ModAttachments.getData(victim, ModAttachments.CONSUME_VISUAL);
             h.assertTrue(scene.stage() == ConsumeVisual.HUNTER_CONSUME && scene.duration() == 71
                     && scene.form() == PowerForm.NONE.ordinal(), "Wrong clip for " + form);
-            var expected = switch (form) {
-                case BLADE -> yaw == 180 ? HeavyConsumeMove.ORIGINAL : yaw == 0 ? HeavyConsumeMove.VAULT : HeavyConsumeMove.PRESS;
-                case NONE -> yaw == 180 ? HeavyConsumeMove.KNEE : HeavyConsumeMove.PRESS;
-                case CLAWS -> HeavyConsumeMove.RAKE;
-                case HAMMERFISTS -> HeavyConsumeMove.CRUSH;
-                case MUSCLE_MASS -> HeavyConsumeMove.KNEE;
-                case WHIPFIST -> HeavyConsumeMove.LASH;
-                case TENDRILS -> HeavyConsumeMove.FLURRY;
-                default -> throw new AssertionError(form);
-            };
-            h.assertTrue(scene.heavyMove() == expected, "Wrong heavy pair " + form + " " + scene.heavyMove());
+            h.assertTrue(scene.heavyMove() == expected, "Wrong heavy pair " + form + " at " + victim.getHealth()
+                    + "/" + victim.getMaxHealth() + " HP, expected " + expected + ", got " + scene.heavyMove());
             float health = victim.getHealth();
             for (int i = 1; i < 50; i++) {
                 tick(p);

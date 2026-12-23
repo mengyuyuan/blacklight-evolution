@@ -15,6 +15,22 @@ public final class BlockDamagePolicy {
             default -> Float.POSITIVE_INFINITY;
         };
     }
+    /** Terrain stress and combat HP have independent budgets. Keep existing server break rates. */
+    static float stress(WeaponDefinition d){
+        return switch(d.id()){
+            case "military_rifle","coaxial_machine_gun" -> 4F;
+            case "military_carbine" -> 3.5F;
+            case "military_machine_gun" -> 5F;
+            case "grenade_launcher" -> 12F;
+            case "rocket_launcher","vehicle_rocket","helicopter_hellfire","helicopter_30mm" -> 20F;
+            case "missile_launcher" -> 22F;
+            case "thermobaric_launcher","tank_he" -> 24F;
+            case "tank_ap" -> 36F;
+            case "autocannon" -> 8F;
+            case "helicopter_70mm" -> 2.4F;
+            default -> d.damage();
+        };
+    }
     public static float bulletImpact(Material material,float weaponDamage,boolean machineGun){
         if(material==null||!Float.isFinite(weaponDamage)||weaponDamage<=0)return 0;
         return switch(material){

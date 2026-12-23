@@ -664,6 +664,9 @@ public final class PrototypeMovementSystem {
         boolean shouldSprint = TerrainTraversal.sprintSupported(player)
                 && movement.sprinting() && movement.forwardHeld();
         if (!shouldSprint) {
+            var released=movement.wallInput();
+            SprintBrake.release(player,movement,!released.moving() && !released.jump() && !released.detach()
+                    && movement.chargeTicks()==0 && !movement.hopping());
             movement.clearSprintDrive();
             movement.updateSprintCollision(false);
             boolean shortStep = movement.sprinting() && movement.forwardHeld()

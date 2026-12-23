@@ -10,16 +10,33 @@ public final class HelicopterShotPath {
     private HelicopterShotPath() {}
 
     private static BlockPos firstUnavailable(ServerLevel level, Vec3 from, Vec3 to) {
-        return BlockGetter.traverseBlocks(from, to, level, (world, pos) ->
-                world.isOutsideBuildHeight(pos) || world.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
-                        ? pos.immutable() : null, world -> null);
+        if(!Double.isFinite(from.lengthSqr())||!Double.isFinite(to.lengthSqr())
+                ||from.distanceToSqr(to)>512*512)return BlockPos.containing(from);
+        return BlockGetter.traverseBlocks(from, to, new LoadedColumns(level),
+                (columns, pos) -> columns.accept(pos) ? null : pos.immutable(), columns -> null);
     }
 
-    static boolean loaded(ServerLevel level, Vec3 from, Vec3 to) {
+    // Vanilla's voxel iterator revisits a chunk many times. Only query the chunk cache on a boundary.
+    private static final class LoadedColumns {
+        private final ServerLevel world;
+        private int lastX=Integer.MIN_VALUE,lastZ=Integer.MIN_VALUE;
+        LoadedColumns(ServerLevel world){this.world=world;}
+        boolean accept(BlockPos p){
+            if(world.isOutsideBuildHeight(p))return false;
+            int x=p.getX()>>4,z=p.getZ()>>4;
+            if(x==lastX&&z==lastZ)return true;
+            lastX=x;lastZ=z;
+            return world.getChunkSource().getChunkNow(x,z)!=null;
+        }
+    }
+
+    public static boolean loaded(ServerLevel level, Vec3 from, Vec3 to) {
         return firstUnavailable(level, from, to) == null;
     }
 
     public static Vec3 loadedEnd(ServerLevel level, Vec3 from, Vec3 to) {
+        if(!Double.isFinite(from.lengthSqr())||!Double.isFinite(to.lengthSqr())
+                ||from.distanceToSqr(to)>512*512)return from;
         BlockPos stop = firstUnavailable(level, from, to);
         if (stop == null) return to;
         return beforeVoxel(from, to, stop);

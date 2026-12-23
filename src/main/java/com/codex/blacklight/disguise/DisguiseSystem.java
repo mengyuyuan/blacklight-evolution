@@ -195,13 +195,22 @@ public final class DisguiseSystem {
             case 0 -> old.randomizeKeys(revision, identityIndex, System.nanoTime() ^ p.getUUID().getLeastSignificantBits());
             case 1 -> old.toggleFavorite(revision, identityIndex);
             case 2 -> old.removeEntry(revision, identityIndex);
+            case MorphLoadout.CYCLE -> busy(p) || MorphBodyManager.impactCommitted(p)
+                    ? old : old.cycleOrgan(revision,identityIndex);
             default -> old;
         };
         if (next == old) return;
         ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
         ModAttachments.syncData(p, ModAttachments.DISGUISE_LIBRARY);
-        if (action == 0 || action == 1) {
+        if (action == 0 || action == 1 || action == MorphLoadout.CYCLE) {
             syncActiveIdentityFromLibrary(p, next, identityIndex);
+            if(action==MorphLoadout.CYCLE && active(p)) {
+                var current=ModAttachments.peekData(p,ModAttachments.DISGUISE_IDENTITY,DisguiseIdentity.EMPTY);
+                if(current.valid() && current.matchesAppearance(next.identities().get(identityIndex))){
+                    MorphSkillExecutor.clearSlots(p);
+                    MorphSkillExecutor.restoreSlots(p,current);
+                }
+            }
         } else if (deleteCurrent) {
             PENDING_SELECT.remove(p.getUUID());
             ModAttachments.setData(p, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
@@ -332,6 +341,7 @@ public final class DisguiseSystem {
         boolean victimKnows=retaliate&&victim.isAlive()&&!victim.isRemoved()
                 &&victim instanceof Mob mob&&!mob.isNoAi()&&recognizer(mob)&&victim.distanceToSqr(p)<=24*24&&mob.hasLineOfSight(p);
         if(!victimKnows&&observers.isEmpty())return;
+        com.codex.blacklight.city.BlackwatchResponse.observe(p,victim,victimKnows,observers,!retaliate);
         boolean disguised=ModAttachments.getData(p,ModAttachments.PLAYER_STATE).isDisguised();
         boolean newlyExposed=DisguiseAwareness.exposure(p,disguised)==0;
         DisguiseAwareness.expose(p,disguised);

@@ -944,7 +944,7 @@ public final class MorphBodyManager {
                 }
                 syncBodyId(player, rec.body().getId());
                 MorphSkillExecutor.restoreSlots(player,identity);
-                applyMorphStats(player, rec.body(), identity);
+                applyMorphStats(player, rec.body(), identity, false);
                 player.refreshDimensions();
             } else {
                 ACTIVE_BODIES.remove(player.getUUID());
@@ -959,7 +959,7 @@ public final class MorphBodyManager {
         if (rec.impact().active()) rec.impact().tick(player, rec.body(), castAllowed(player, rec.body(), null));
         if (rec.impact().organ.active()) rec.impact().organ.tick(player, rec.body(), castAllowed(player, rec.body(), null));
         if ((player.tickCount % 20) == 0) {
-            applyMorphStats(player, rec.body(), identity);
+            applyMorphStats(player, rec.body(), identity, true);
         }
     }
 
@@ -1623,7 +1623,7 @@ public final class MorphBodyManager {
         snap[3] = Mth.clamp(snap[3] * ratio, 0.0F, newMax);
     }
 
-    private static void applyMorphStats(ServerPlayer player, Mob body, DisguiseIdentity identity) {
+    private static void applyMorphStats(ServerPlayer player, Mob body, DisguiseIdentity identity, boolean periodic) {
         MorphStatsSnapshot s = identity.profile().stats();
         if (s.isEmpty()) {
             if (APPLIED_STATS.remove(player.getUUID()) || hasAnyMorphModifier(player)) {
@@ -1645,11 +1645,13 @@ public final class MorphBodyManager {
                 ? capturedUnits
                 : CombatScale.expectedMobUnits(body, s.nativeInfected());
         float playerUnits = CombatScale.units(player);
-        float targetHp = computeTargetMorphHealth(s.maxHealth(), sourceUnits, playerUnits, limits.maxHealth());
-        float targetAtk = Mth.clamp(Math.min(limits.maxAttackDamage(), s.attackDamage()), 1.0F, 100_000.0F);
-        float targetArmor = Mth.clamp(s.armor(), 0.0F, 100.0F);
-        float targetTough = Mth.clamp(s.armorToughness(), 0.0F, 50.0F);
-        float targetKb = Mth.clamp(s.knockbackResistance(), 0.0F, 1.0F);
+        var traits=MorphPhysiology.resolve(identity);
+        if(periodic && !DisguiseSystem.busy(player))traits.support(player);
+        float targetHp = computeTargetMorphHealth(s.maxHealth()*traits.endurance(), sourceUnits, playerUnits, limits.maxHealth());
+        float targetAtk = Mth.clamp(Math.min(limits.maxAttackDamage(), s.attackDamage()*traits.attack()), 1.0F, 100_000.0F);
+        float targetArmor = Mth.clamp(s.armor()+traits.armor(), 0.0F, 100.0F);
+        float targetTough = Mth.clamp(s.armorToughness()+traits.toughness(), 0.0F, 50.0F);
+        float targetKb = Mth.clamp(s.knockbackResistance()+traits.stability(), 0.0F, 1.0F);
 
         applyTargetAttribute(player, Attributes.MAX_HEALTH, MORPH_HP_ID, targetHp);
         applyTargetAttribute(player, Attributes.ATTACK_DAMAGE, MORPH_ATK_ID, targetAtk);
@@ -1657,7 +1659,8 @@ public final class MorphBodyManager {
         applyTargetAttribute(player, Attributes.ARMOR_TOUGHNESS, MORPH_TOUGH_ID, targetTough);
         applyTargetAttribute(player, Attributes.KNOCKBACK_RESISTANCE, MORPH_KB_ID, targetKb);
 
-        double speedDelta = MorphMovementProfile.speedModifier(body, s);
+        double speedDelta = MorphMovementProfile.speedModifier(body, s)
+                + traits.speed(player.isInWater(), beforeHp<=beforeMax*.3F);
         CombatScale.modifier(player.getAttribute(Attributes.MOVEMENT_SPEED), MORPH_SPEED_ID,
                 speedDelta, AttributeModifier.Operation.MULTIPLY_TOTAL);
 
@@ -1667,7 +1670,7 @@ public final class MorphBodyManager {
 
         double reachBonus = reachBonusFor(identity.type(), s);
         CombatScale.modifier(player.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_REACH.get()),
-                MORPH_ENTITY_REACH_ID, reachBonus, AttributeModifier.Operation.ADDITION);
+                MORPH_ENTITY_REACH_ID, reachBonus + traits.reach(), AttributeModifier.Operation.ADDITION);
         CombatScale.modifier(player.getAttribute(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get()),
                 MORPH_BLOCK_REACH_ID, reachBonus, AttributeModifier.Operation.ADDITION);
 

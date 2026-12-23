@@ -569,6 +569,8 @@ public final class PlayerMotionController {
         boolean armored=entity instanceof net.minecraft.world.entity.player.Player p
                 &&com.codex.blacklight.power.UtilityPowerSystem.active(p,com.codex.blacklight.power.PowerForm.ARMOR);
         GroundGaitPose.apply(pose,key,armored);
+        if(clipDuration>.001F && entity instanceof AbstractClientPlayer)
+            com.codex.blacklight.client.animation.OpenMotion.locomotion(pose,key,time/clipDuration,armored);
         return runtime.gaitBlend.apply(pose,key,time,clipDuration,runtime.gait.tick(),partial);
     }
     private static String runningGuard(LivingEntity entity){

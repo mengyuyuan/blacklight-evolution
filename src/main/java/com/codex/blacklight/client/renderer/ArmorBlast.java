@@ -93,7 +93,7 @@ final class ArmorBlast {
             plume(p,out,at,normal,age,.79,1.82,seed,false,0x00b00090,12);
         }else{
             boolean automatic=weapon==8;
-            double strength=automatic?.59:weapon==9?1.15:1.48;
+            double strength=automatic?.78:weapon==9?1.42:1.92;
             plume(p,out,at,normal,age,strength,1.07,seed,near&&!automatic,0x00b00090,automatic?9:22);
         }
     }

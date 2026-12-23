@@ -50,7 +50,8 @@ public final class CrossModCombat {
     public static boolean enhanced(LivingEntity victim, DamageSource source) {
         return !source.is(QuillHarvest.DRAIN) && !source.is(ConsumeContactDamage.TYPE) && !(source instanceof NativeAttackSource) && !victim.level().isClientSide && !(victim instanceof Player)
                 && CrossModCombatConfig.value(CrossModCombatConfig.LEGACY_ADVANTAGE) && CrossModCombatConfig.value(CrossModCombatConfig.OFFENSE) && nativeAttack(source)
-                && CrossModDamageRules.externalNamespace(namespace(victim));
+                && CrossModDamageRules.externalNamespace(namespace(victim))
+                && !BossSkillDamage.useBossRules(victim, source);
     }
     public static boolean bypassTitanLimit(DamageSource source) {
         return com.codex.blacklight.compat.ParasiteSupremacy.apexAttacker(source)

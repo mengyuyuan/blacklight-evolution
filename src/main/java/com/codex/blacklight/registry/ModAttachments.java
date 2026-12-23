@@ -156,6 +156,8 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<Long>> GRAB_THROW_CHARGE=ATTACHMENTS.register("grab_throw_charge",()->AttachmentType.builder(()->-1L).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
     public static final Supplier<AttachmentType<Boolean>> PROTOTYPE_HUNGER=ATTACHMENTS.register("prototype_hunger",()->AttachmentType.builder(()->false).syncOwner(com.codex.blacklight.forge.codec.ByteBufCodecs.BOOL).build());
     public static final Supplier<AttachmentType<Integer>> DISMEMBER=ATTACHMENTS.register("dismember",()->AttachmentType.builder(()->0).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
+    /** Temporary combat injuries. Server-side penalties are transient too. */
+    public static final Supplier<AttachmentType<Integer>> BATTLE_WOUNDS=ATTACHMENTS.register("battle_wounds",()->AttachmentType.builder(()->0).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.combat.HitReaction>> HIT_REACTION=ATTACHMENTS.register("hit_reaction",
             ()->AttachmentType.builder(()->com.codex.blacklight.combat.HitReaction.EMPTY).sync(com.codex.blacklight.combat.HitReaction.CODEC).build());
     /** ParasiteSystem bits: 1 suppressed, 2 apex. Survives death and is synced. */

@@ -16,12 +16,33 @@ public final class OrdnanceTrail {
         if(projectile instanceof VehicleOrdnanceProjectile missile&&(missile.hellfire()||missile.rapidRocket())){
             hellfire(missile,flame);return;
         }
-        if(!projectile.level().isClientSide||projectile.isRemoved()||projectile.tickCount%2!=0)return;
-        boolean powered=kind==WeaponDefinition.Kind.ROCKET||kind==WeaponDefinition.Kind.MISSILE;
-        var v=projectile.getDeltaMovement();if(!Double.isFinite(v.lengthSqr())||v.lengthSqr()<.001)return;
-        var tail=projectile.position().subtract(v.normalize().scale(.35));
-        projectile.level().addParticle(powered?ParticleTypes.SMOKE:ParticleTypes.ASH,tail.x,tail.y,tail.z,-v.x*.025,.005,-v.z*.025);
-        if(powered&&flame)projectile.level().addParticle(ParticleTypes.SMALL_FLAME,tail.x,tail.y,tail.z,-v.x*.05,-v.y*.05,-v.z*.05);
+        var level=projectile.level();
+        if(!level.isClientSide||projectile.isRemoved())return;
+        var v=projectile.getDeltaMovement();
+        if(!Double.isFinite(v.lengthSqr())||v.lengthSqr()<.001)return;
+        var heading=v.normalize();
+        var tail=projectile.position().subtract(heading.scale(.37));
+        if(projectile.isInWater()){
+            level.addParticle(ParticleTypes.BUBBLE,tail.x,tail.y,tail.z,-v.x*.04,.03,-v.z*.04);
+            return;
+        }
+        boolean alternate=(projectile.tickCount&1)==0;
+        if(kind==WeaponDefinition.Kind.INFECTION){
+            level.addParticle(alternate?ParticleTypes.CRIMSON_SPORE:ParticleTypes.ASH,tail.x,tail.y,tail.z,0,.018,0);
+            return;
+        }
+        boolean hot=kind==WeaponDefinition.Kind.THERMOBARIC;
+        boolean powered=hot||kind==WeaponDefinition.Kind.ROCKET||kind==WeaponDefinition.Kind.MISSILE;
+        if(!powered){
+            if(alternate)level.addParticle(ParticleTypes.ASH,tail.x,tail.y,tail.z,0,.009,0);
+            return;
+        }
+        // Incandescent exhaust follows the projectile mesh. Persistent fire particles hang in the
+        // middle of the reticle even after impact, masking the subsequent refraction.
+        if(projectile.tickCount>2&&alternate){
+            var dust=hot?ParticleTypes.ASH:ParticleTypes.SMOKE;
+            level.addParticle(dust,tail.x,tail.y,tail.z,-heading.x*.021,.011,-heading.z*.021);
+        }
     }
     private static void hellfire(VehicleOrdnanceProjectile missile,boolean flame){
         if(!missile.level().isClientSide||missile.isRemoved())return;

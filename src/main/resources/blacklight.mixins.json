@@ -121,6 +121,8 @@
     "client.VehiclePlayerPoseMixin",
     "client.PrototypeVehiclePickMixin",
     "client.OptionalMcaNativeBodyMixin",
+    "client.OptionalPhysicsDeathMixin",
+    "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.PrototypeBodyYawMixin",
     "client.ConsumeTeleportSmoothingMixin",

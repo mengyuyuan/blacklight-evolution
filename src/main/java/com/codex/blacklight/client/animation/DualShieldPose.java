@@ -219,6 +219,10 @@ public final class DualShieldPose {
                 -.335F-load-.102F*rear-.036F*c.drop-.082F*loadBack-.071F*c.reach+.077F*c.brace+.028F*c.shake,
                 .058F+.045F*g.compression+.085F*route.lateral+c.roll);
         orient(sk,target,sk.head,-.028F-.60F*turn+c.gaze,-.092F-.045F*g.compression+.025F*c.reach,.028F-.49F*c.roll);
+        if(g.dual && c!=Counter.NONE){
+            var pulse=ParryPulse.sample(player,partial);
+            if(pulse.active())OpenMotion.parry(target,pulse.age()/ParryPulse.DURATION,pulse.heavy()?1.0F:.74F);
+        }
         var neck=point(sk,target,sk.head);
         for(int side=-1;side<=1;side+=2) {
             boolean free=side>0&&!g.dual;

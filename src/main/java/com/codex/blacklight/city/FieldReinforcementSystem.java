@@ -46,11 +46,15 @@ final class FieldReinforcementSystem {
             var at=BlockPos.containing(observer).offset(offset[0],0,offset[1]);
             if(MilitaryCampaignSystem.loaded(level,at)&&CityEcology.zone(level,at)==DistrictThreat.Zone.RED)districts.putIfAbsent(CityEcology.key(level,at),at);
         }
+        var report=BlackwatchResponse.dispatch(level);
+        var priority=report==null?null:CityEcology.key(level,report.at);
+        if(report!=null)districts.put(priority,report.at);
         var candidates=new ArrayList<>(districts.entrySet());
         if(!candidates.isEmpty()){
             int first=Math.floorMod(CURSORS.getOrDefault(level,0),candidates.size());
             Collections.rotate(candidates,-first);CURSORS.put(level,(first+1)%candidates.size());
         }
+        if(priority!=null)candidates.sort(Comparator.comparingInt(e->e.getKey().equals(priority)?0:1));
         for(var entry:candidates){
             if(data.operations.values().stream().anyMatch(op->CityEcology.key(level,op.target).equals(entry.getKey())))continue;
             var center=entry.getValue();var nearest=MilitaryBaseAccess.nearby(level,Vec3.atCenterOf(center)).stream()
@@ -64,6 +68,8 @@ final class FieldReinforcementSystem {
             if(nearest!=null&&!nearest.loaded())nearest=null;
             String source=nearest!=null?nearest.id():"cordon:"+UUID.nameUUIDFromBytes(entry.getKey().toString().getBytes(StandardCharsets.UTF_8));
             var state=data.base(source);if(state==null||state.sabotage>0)continue;
+            boolean military=nearest!=null&&nearest.faction()==com.codex.blacklight.military.MilitaryFaction.MILITARY;
+            int tier=!military&&report!=null&&entry.getKey().equals(priority)?report.report.tier(level.getGameTime()):0;
             var incoming=new ArrayList<MilitarySoldier>();
             UUID id=UUID.randomUUID();BlockPos origin=null;
             for(int attempt=0;attempt<12&&incoming.isEmpty();attempt++){
@@ -85,8 +91,8 @@ final class FieldReinforcementSystem {
                     var at=entryPoint.offset((slot%2)*2,0,(slot/2)*2);
                     if(!MilitaryCampaignSystem.loaded(level,at)||!level.getBlockState(at.below()).isFaceSturdy(level,at.below(),net.minecraft.core.Direction.UP)
                             ||!level.getFluidState(at).isEmpty())continue;
-                    MilitarySoldier soldier=(nearest!=null&&nearest.faction()==com.codex.blacklight.military.MilitaryFaction.MILITARY
-                            ?ModEntities.MILITARY_SOLDIER.get():slot==0?ModEntities.BLACKWATCH_HEAVY.get():ModEntities.BLACKWATCH_SOLDIER.get()).create(level);
+                    MilitarySoldier soldier=(military
+                            ?ModEntities.MILITARY_SOLDIER.get():ContactReport.heavy(tier,slot,size)?ModEntities.BLACKWATCH_HEAVY.get():ModEntities.BLACKWATCH_SOLDIER.get()).create(level);
                     if(soldier==null)continue;
                     soldier.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
                     if(!level.noCollision(soldier))continue;
@@ -95,13 +101,14 @@ final class FieldReinforcementSystem {
                     soldier.getPersistentData().putLong(MilitaryHomeSystem.FIELD_ANCHOR_TAG,entryPoint.asLong());
                     soldier.getPersistentData().putString(MilitaryHomeSystem.FIELD_DIMENSION_TAG,level.dimension().location().toString());
                     soldier.setAutomaticUnitJoin(false);
+                    if(tier==3 && slot==size-1) soldier.setCommandRole(com.codex.blacklight.military.MilitaryRole.OFFICER);
                     if(!soldier.initializeNativeLoadout("campaign:"+id+":"+slot))continue;
                     incoming.add(soldier);
                 }
                 if(incoming.size()<2){incoming.clear();continue;}origin=entryPoint;
             }
             if(incoming.size()<2)continue;
-            var objective=MilitaryCampaignSystem.objective(level,source,center);
+            var objective=tier>0?null:MilitaryCampaignSystem.objective(level,source,center);
             var op=new Operation(id,source,objective==null?Kind.PATROL:objective.kind,objective==null?center:objective.target,
                     objective==null?null:objective.entity,objective==null?-1:objective.hive);
             op.origin=origin;op.expedition=true;
@@ -109,6 +116,7 @@ final class FieldReinforcementSystem {
             data.operations.put(op.id,op);
             for(var soldier:incoming){op.members.add(soldier.getUUID());if(!level.addFreshEntity(soldier))op.members.remove(soldier.getUUID());}
             if(op.members.isEmpty()){data.operations.remove(op.id);continue;}
+            if(tier>0)report.report.answered(level.getGameTime());
             data.setDirty();return true;
         }
         return false;

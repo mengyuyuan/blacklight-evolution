@@ -17,6 +17,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Quaternionf;
 
 /** Native joints, vanilla skins and actual infantry share the same asymmetric contact beats. */
 public final class BoardingPose {
@@ -41,6 +42,9 @@ public final class BoardingPose {
                 BoardingPath.yaw(b,b.time(rider.level().getGameTime(),partial),b.actor(rider.getUUID()));
     }
     public static Pose sample(VehicleBoarding b,float t,boolean attacker) {
+        return sample(b,t,attacker,false);
+    }
+    private static Pose sample(VehicleBoarding b,float t,boolean attacker,boolean nativeGrip) {
         int s=b.side();
         if(b.departing()){
             if(!attacker)t=0;
@@ -56,28 +60,10 @@ public final class BoardingPose {
                     -.17f-.31f*coil,0,-.13f,.13f);
             }
         }
-        if(b.absorbs()&&!b.departing()){
-            if(!attacker)return operator(b,t);
-            if(t>=b.approach())return contact(b,t,attackStance(b,t));
-        }
-        float drop=b.roof()?5:0;
-        float impact=pulse(t,b.impact()+.7f,b.fast()?2.7f:4.5f);
-        float grab=ease(t,b.impact(),b.wrench());
-        float lift=b.pull(t);
-        float throwArm=ease(t,b.release()-2,b.extract());
-        if (!attacker) {
-            float recoil=pulse(t,b.impact()+1,3.7f);
-            float fear=ease(t,b.approach()*.45f,b.impact());
-            float flail=(float)Math.sin((t-b.release())*.82)*throwArm;
-            float lunge=pulse(t,b.wrench()+.7f,4);
-            float rise=1.52f*lift;
-            return new Pose(-.43f*recoil+.59f*grab-.92f*lift+.52f*throwArm,
-                    s*(.21f*fear-.57f*lunge+.76f*throwArm),s*(.18f*recoil+.29f*lift+.52f*throwArm),
-                    -.48f*recoil-.31f*grab+.48f*throwArm,
-                    -1.05f-.99f*fear+.89f*lift+.59f*flail,-1.05f-.58f*fear-.62f*lunge+.39f*lift-.43f*flail,
-                    .54f*lift+.36f*throwArm,-.39f*lift-.72f*throwArm,
-                    -1.57f+rise-.57f*throwArm+.47f*flail,-1.57f+rise+.28f*throwArm-.6f*flail,
-                    .47f*lift+.56f*throwArm,.74f*lift-.51f*flail,-.32f-.55f*lunge,drop*(1-grab),-.14f,.14f);
+        if(!attacker)return b.absorbs()?operator(b,t):passenger(b,t);
+        if(t>=b.approach()&&!b.departing()){
+            var stance=attackStance(b,t);
+            return nativeGrip?stance:contact(b,t,stance);
         }
 
         float u=Math.min(1,t/b.approach());
@@ -88,49 +74,30 @@ public final class BoardingPose {
         float crouch=pulse(u,.91f,.21f);
         float low=b.route()==Route.UNDER_GUN?heave:0;
         float rear=b.route()==Route.STERN||b.route()==Route.TAIL?1:0;
-        float wind=b.absorbs()?0:pulse(t,b.impact()-(b.fast()?2.3f:4.4f),b.fast()?2.6f:4.8f);
-        float rip=pulse(t,b.release(),b.fast()?2.5f:5.8f);
-        float sit=b.enter(t);
-        float turn=pulse(sit,.44f,.43f);
-        float hold=1-sit;
         float overhead=b.roof()?1:0;
-        float slam=b.early()>=0?1.16f:1;
-        float yank=b.late()>=0?1.19f:1;
-        // The lead shoulder winds back while the other hand stays braced on the rim.
-        float pitch=(.22f+.24f*overhead+.27f*heave+.32f*low+.23f*crouch-.36f*wind+
-                .47f*slam*impact+.25f*grab-.81f*rip*yank-.29f*throwArm)*hold+.36f*turn;
-        float twist=s*(.17f*palm-.51f*wind+.43f*impact-.17f*grab+.73f*throwArm+.3f*rip)*hold;
-        float roll=s*(.13f+.21f*reach+.16f*heave-.29f*wind+.17f*impact-.29f*rip+.22f*throwArm)*hold;
-        float look=(.23f*overhead-.48f*reach+.27f*heave+.22f*impact-.33f*rip)*hold;
         float planted=b.handPlant(t);
-        pitch=Mth.lerp(planted,pitch,.085f);
-        twist=Mth.lerp(planted,twist,s*.025f);
-        roll=Mth.lerp(planted,roll,s*.04f);
-        look=Mth.lerp(planted,look,-.25f);
+        float pitch=Mth.lerp(planted,.22f+.24f*overhead+.27f*heave+.32f*low+.23f*crouch,.085f);
+        float twist=Mth.lerp(planted,s*.17f*palm,s*.025f);
+        float roll=Mth.lerp(planted,s*(.13f+.21f*reach+.16f*heave),s*.04f);
+        float look=Mth.lerp(planted,.23f*overhead-.48f*reach+.27f*heave,-.25f);
         float rest=-1.42f+.73f*overhead;
         float strong=Mth.lerp(climb,rest,-1.8f-1.03f*reach+.48f*palm+.59f*heave);
-        strong=Mth.lerp(wind,strong,-3.0f);
-        strong=Mth.lerp(impact,strong,rest+.29f);
-        strong=Mth.lerp(grab,strong,rest-.18f-.62f*rip-.83f*throwArm);
-        float support=Mth.lerp(climb,rest-.06f,-1.78f-.83f*reach-.52f*palm)+.25f*wind-.37f*lift+.46f*throwArm;
-        float knee=-.81f-.33f*overhead-.48f*heave-.35f*wind-.16f*rear*reach+.28f*lift;
-        float trail=.29f+.52f*climb-.11f*wind-.44f*impact-.48f*lift+.32f*low;
+        float support=Mth.lerp(climb,rest-.06f,-1.78f-.83f*reach-.52f*palm);
+        float knee=-.81f-.33f*overhead-.48f*heave-.16f*rear*reach;
+        float trail=.29f+.52f*climb;
         boolean right=s<0;
-        float spread=.15f+.5f*wind+.16f*grab+.56f*throwArm;
         var climbPose=new Pose(pitch,twist,roll,look,
-                Mth.lerp(sit,right?strong:support,-1.05f),Mth.lerp(sit,right?support:strong,-1.05f),
-                hold*(right?spread:.21f),-hold*(right?.21f:spread),
-                Mth.lerp(sit,right?knee:trail,-1.57f)-.29f*turn,
-                Mth.lerp(sit,right?trail:knee,-1.57f)+.33f*turn,
-                hold*(right?1.04f:.38f)+.31f*heave,hold*(right?.38f:1.04f)+.18f*reach,
-                (-.17f-.58f*wind-.56f*rip)*hold,drop*sit,twist*.52f-.09f,twist*.52f+.09f);
+                right?strong:support,right?support:strong,right?.15f:.21f,right?-.21f:-.15f,
+                right?knee:trail,right?trail:knee,(right?1.04f:.38f)+.31f*heave,
+                (right?.38f:1.04f)+.18f*reach,-.17f,0,twist*.52f-.09f,twist*.52f+.09f);
         // Finish the vault already reaching for the lock. Solve the wrists
         // once after blending so neither hand teleports on the landing frame.
-        if(b.absorbs()&&!b.departing()&&t>b.approach()-2.6f){
+        if(!b.departing()&&t>b.approach()-2.6f){
             var next=attackStance(b,t);
             float d=ease(t,b.approach()-2.6f,b.approach());
             climbPose=blend(climbPose,next,d);
         }
+        if(nativeGrip&&(b.tank()?u>=.67f:t>b.approach()-1.97f))return climbPose;
         return contact(b,t,climbPose);
     }
 
@@ -152,10 +119,10 @@ public final class BoardingPose {
         float warning=ease(t,b.approach()*.53f,b.impact());
         float startle=peak(t,b.impact(),b.impact()+1.08f,b.wrench()-.06f);
         float hold=ease(t,b.impact()+1,b.wrench());
-        float resist=peak(t,b.wrench()-.04f,b.release()-.37f,b.release()+2.11f);
+        float resist=peak(t,b.wrench()-.56f,b.release()-.19f,b.release()+2.72f);
         float draw=b.draw(t);
         float elbow=-.37f-.58f*hold+.16f*resist;
-        return new Pose(-.49f*startle+.24f*hold-.42f*resist+.77f*draw+.23f*b.tug(t),
+        return new Pose(-.41f*startle-.23f*hold-.11f*resist+.172f*draw+.062f*b.tug(t),
                 s*(.21f*warning-.41f*resist+.31f*draw),s*(.14f*startle-.2f*hold+.14f*draw),
                 -.46f*startle-.31f*hold+.93f*draw+.21f*b.tug(t-.45f),
                 -1.05f-.68f*warning-.37f*resist+1.28f*draw,-1.05f-.44f*warning-.52f*hold+.8f*draw,
@@ -170,102 +137,274 @@ public final class BoardingPose {
         int s=b.side();
         boolean right=s<0;
         float press=TankHatch.brace(b,t),lift=TankHatch.tension(b,t);
-        float kick=TankHatch.recoil(b,t),snap=b.heave(t);
-        float carry=ease(t,b.impact()+.17f,b.stop()-.05f);
-        float descend=TankHatch.descent(b,t);
-        float legOver=peak(descend,0,.26f,.67f),sit=ease(descend,.47f,.98f);
-        float lean=peak(t,b.stop()+.45f,b.entryStart()+.75f,b.entryStart()+4.4f);
-        float pitch=1.055f+.24f*press-.277f*lift+.11f*kick-1.20f*snap-.34f*carry+.33f*lean;
-        float twist=s*(.077f-.114f*press+.132f*lift+.51f*snap-.21f*lean+.47f*legOver);
-        float roll=s*(.042f-.082f*press+.11f*lift+.235f*snap-.22f*legOver);
-        float look=.37f+.21f*TankHatch.brace(b,t-.32f)-.25f*TankHatch.tension(b,t-.26f)
-                -.72f*b.heave(t-.39f)+.17f*lean;
-        float lead=-.85f-1.89f*b.heave(t-.19f)-.43f*lean+.44f*legOver;
-        float other=-.73f-1.42f*b.heave(t-.34f)-.21f*lean+.23f*legOver;
-        float knee=-1.06f-.24f*press+.12f*lift+.18f*snap-.55f*legOver;
-        float heel=.68f+.18f*press-.17f*lift-.466f*snap-.22f*carry-.92f*legOver;
+        float kick=TankHatch.recoil(b,t),drive=TankHatch.drive(b,t);
+        float e=b.entryStart(),hit=b.impact(),stop=b.stop();
+        float land=1-ease(t,b.approach(),b.approach()+1.74f);
+        float open=ease(t,hit-.84f,stop+.43f);
+        float turn=ease(t,stop+.36f,e+4.18f);
+        float carry=peak(t,hit-.55f,stop+.26f,e+3.62f);
+        float over=peak(t,stop-.09f,e+.41f,e+4.53f);
+        float settle=ease(t,e+3.59f,e+7.54f);
+        float sit=ease(t,e+7.11f,b.release());
+        // The legs lead the break. Lift the chest once, stay over the
+        // feet and look into the opening during the change of support.
+        float pitch=1.154f+.26f*land+.185f*press-.161f*lift+.062f*kick
+                -.084f*drive-.988f*open+.413f*turn+.174f*over-.314f*settle;
+        float twist=s*(.066f-.155f*press+.071f*lift+.248f*carry-.17f*over-.066f*turn);
+        float roll=s*(.03f-.052f*press+.021f*lift+.088f*carry-.168f*over-.03f*turn);
+        float look=.316f+.109f*TankHatch.brace(b,t-.37f)-.16f*TankHatch.tension(b,t-.32f)
+                -.228f*ease(t,hit-.31f,stop+.84f)+.284f*ease(t,stop+.71f,e+2.38f)-.285f*settle;
+        // The near arm leaves the free edge first. The pushing arm
+        // finishes on the far side of the sight and comes back to the rim.
+        float fling=peak(t,hit-.04f,stop+.12f,e+2.65f);
+        float shove=peak(t,hit-.14f,hit+1.96f,stop+1.52f);
+        float lead=-.56f-1.02f*shove-.32f*over+.07f*turn-.57f*settle;
+        float other=-.73f-1.09f*fling-.07f*over+.36f*turn-.83f*settle;
+        // The two boots touch different plates. Fold the near knee first,
+        // then take the trailing foot off its support while pivoting.
+        var delta=BoardingPath.actor(b,Mth.clamp(t,b.approach(),stop)).subtract(b.port())
+                .yRot(-BoardingPath.hatchYaw(b));
+        double x=s*delta.x,height=.703125+delta.y;
+        var foot=plant(x-(s<0?.92:.443),height);
+        var brace=plant(x-(s<0?.54:.63),height+(s<0?0:.184));
+        float extend=ease(t,stop-1.51f,stop+.03f);
+        float step=ease(t,hit-.38f,stop+.38f);
+        float through=ease(t,stop+.68f,e+3.89f);
+        float trail=peak(t,stop+.28f,e+1.34f,e+5.07f);
+        float knee=Mth.lerp(step,brace.hip(),-.82f-.51f*over)*(1-through);
+        float leadBend=Mth.lerp(step,brace.knee(),1.07f+.21f*over)*(1-through);
+        float heel=Mth.lerp(extend,foot.hip(),0)-.63f*trail;
+        float bend=Mth.lerp(extend,foot.knee(),0)+1.24f*trail;
         float up=1-sit;
         return new Pose(pitch*up,twist*up,roll*up,look*up,
                 Mth.lerp(sit,right?lead:other,-1.05f),Mth.lerp(sit,right?other:lead,-1.05f),
-                up*(.21f+.45f*legOver),-up*(.21f+.31f*legOver),
+                up*(.17f+.12f*over),-up*(.17f+.12f*over),
                 Mth.lerp(sit,right?knee:heel,-1.57f),Mth.lerp(sit,right?heel:knee,-1.57f),
-                up*(right?1.06f:.41f),up*(right?.41f:1.06f),
-                up*(-.13f-.25f*press-.51f*snap),5*sit,up*(twist*.44f-.09f),up*(twist*.44f+.09f));
+                up*(right?leadBend:bend),up*(right?bend:leadBend),
+                up*(-.16f-.22f*press-.147f*carry-.12f*over),5*sit,
+                up*Mth.lerp(fling,twist*.44f-.09f,right?.25f:.23f),
+                up*Mth.lerp(fling,twist*.44f+.09f,right?-.23f:-.25f));
+    }
+
+    private record Plant(float hip,float knee) {}
+    /** Solve a two-segment leg to the leading edge of the block boot.
+     * The toe is 2 pixels ahead of the shin, each segment is 6 pixels long. */
+    private static Plant plant(double distance,double down){
+        final double shank=6*.9375/16,toe=2*.9375/16,sole=Math.hypot(shank,toe);
+        double advance=distance+toe;
+        double cosine=(down*down+advance*advance-shank*shank-sole*sole)/(2*shank*sole);
+        double flex=Math.acos(Mth.clamp(cosine,-1,1));
+        double hip=-Math.atan2(advance,down)-Math.atan2(sole*Math.sin(flex),shank+sole*Math.cos(flex));
+        return new Plant((float)hip,(float)(flex+Math.atan2(toe,shank)));
     }
 
     private static Pose attackStance(VehicleBoarding b,float t) {
         if(b.tank())return pry(b,t);
+        if(!b.air())return wrench(b,t);
         int s=b.side();
         boolean right=s<0;
-        float plant=ease(t,b.approach()-.92f,b.impact()-2.12f);
-        float strain=b.strain(t)*(b.early()>=0?1.07f:1);
-        float yank=b.heave(t);
-        float reach=b.reach(t);
-        float grip=ease(t,b.stop()+.36f,b.wrench());
-        float pull=b.tug(t)*(b.late()>=0?1.15f:1);
+        float strain=b.strain(t),swing=b.heave(t),reach=b.reach(t);
+        float grab=ease(t,b.stop()-.69f,b.wrench());
+        float tug=b.tug(t)*(1+.16f*b.secondEffort(t));
         float draw=b.draw(t);
-        float sit=b.enter(t),up=1-sit;
-        float over=peak(sit,0,.31f,.78f);
-        // The planted hip moves first, followed by the trunk, forearms and head.
-        // The opposite shoulder keeps the pull legible against the open panel.
-        float pitch=.23f+.18f*plant+.31f*strain-.77f*yank+.31f*reach-.46f*pull-.53f*draw;
-        float twist=s*(.16f*plant-.33f*strain+.55f*yank-.33f*reach+.49f*pull-.1f*draw);
-        float roll=s*(.13f-.17f*strain+.22f*yank+.13f*reach-.26f*pull);
-        float look=.12f*strain-.57f*b.heave(t-.41f)+.17f*reach-.24f*draw-.19f*b.tug(t-.36f);
-        float lead=-1.42f;
-        float off=lead-.06f;
-        lead+=.16f*strain-1.85f*b.heave(t-.24f)-.18f*grip-.52f*pull-.6f*draw;
-        off-=.94f*b.heave(t-.38f)+.08f*grip+.14f*draw;
-        float knee=-.81f-.21f*strain+.2f*yank+.14f*draw-.44f*plant-.12f*reach;
-        float heel=.29f-.53f*strain+.16f*yank-.27f*grip+plant*(.22f+.11f*yank-.36f*draw);
-        return new Pose(up*pitch+.55f*over,up*twist+s*.50f*over,up*roll-s*.2f*over,
-                up*look+.24f*over,Mth.lerp(sit,right?lead:off,-1.05f),Mth.lerp(sit,right?off:lead,-1.05f),
-                up*(right?.22f:.26f),-up*(right?.26f:.22f),
-                Mth.lerp(sit,right?knee:heel,-1.57f)-s*.48f*over,
-                Mth.lerp(sit,right?heel:knee,-1.57f)+s*.42f*over,
-                up*(right?1.04f:.38f)+.31f*over,up*(right?.38f:1.04f)+.19f*over,
-                up*(-.17f-.54f*yank-.33f*draw),0,up*(twist*.52f-.09f),up*(twist*.52f+.09f));
+        float u=t-b.extract(),duck=peak(u,-.14f,3.48f,8.27f);
+        float sit=ease(u,3.71f,b.complete()-b.extract()-1),up=1-sit;
+        // The front hand hooks the fixed rail. The opposite arm prises the
+        // panel up, reaches rearward, and pulls the pilot onto the sill.
+        float pitch=.272f+.262f*strain-.185f*swing+.251f*reach-.175f*tug+.04f*draw+.58f*duck;
+        float twist=s*(.063f+.145f*strain-.19f*swing+.176f*reach-.172f*tug+.135f*duck);
+        float roll=s*(.051f-.069f*strain+.094f*swing+.052f*reach-.098f*tug-.10f*duck);
+        float look=.074f+.11f*strain-.21f*b.heave(t-.23f)+.12f*reach-.136f*tug+.155f*duck;
+        float front=-1.63f+.14f*strain-.17f*swing+.336f*grab+.34f*draw+.18f*duck;
+        float rear=-1.29f+.22f*strain-1.41f*b.heave(t-.17f)-.43f*grab+.32f*draw+.26f*duck;
+        var root=BoardingPath.actor(b,Mth.clamp(t,b.approach(),b.extract()));
+        double down=root.y+.703125-.664;
+        var foot=plant(.056+s*(root.x-b.side()*1.858)*.65,down);
+        var brace=plant(.165+s*(root.x-b.side()*1.858)*.62,down);
+        float hook=ease(u,-.07f,3.94f),trail=ease(u,1.53f,5.76f);
+        float hip=Mth.lerp(trail,foot.hip(),-1.56f);
+        float lead=Mth.lerp(hook,brace.hip(),-1.75f);
+        float knee=Mth.lerp(trail,foot.knee(),1.26f);
+        float bend=Mth.lerp(hook,brace.knee(),.908f);
+        return new Pose(up*pitch,up*twist,up*roll,up*look,
+                Mth.lerp(sit,right?front:rear,-1.05f),Mth.lerp(sit,right?rear:front,-1.05f),
+                up*(right?.16f:.24f),-up*(right?.24f:.16f),
+                Mth.lerp(sit,right?hip:lead,-1.57f),Mth.lerp(sit,right?lead:hip,-1.57f),
+                up*(right?knee:bend),up*(right?bend:knee),
+                up*(-.29f-.28f*swing-.25f*draw),0,up*(twist*.45f-.13f),up*(twist*.45f+.13f));
     }
 
-    /** Aim from each already posed shoulder at the actual rim / opposing collar. */
+    private static Pose passenger(VehicleBoarding b,float t) {
+        int s=b.side();
+        float alarm=ease(t,b.approach()-.71f,b.impact());
+        float recoil=peak(t,b.impact()-.31f,b.impact()+.92f,b.stop()+.3f);
+        float grab=ease(t,b.impact()+.62f,b.wrench());
+        float rise=b.pull(t);
+        float fly=ease(t,b.release()-.13f,b.extract()-.57f);
+        float turn=peak(t,b.release()-1.41f,b.release()+2.16f,b.extract()+1);
+        float flail=(float)Math.sin((t-b.release())*.69f)*turn;
+        // Shoulders come out first, legs follow. Keep the knees folded
+        // past the edge of the door or the top of the armoured hull.
+        float drop=b.roof()?5*(1-grab):0;
+        float legs=-1.57f+(b.cab()?.62f:1.19f)*rise+.26f*fly;
+        // Keep the helmets apart. The armoured operator recoils into
+        // the opening while a cab passenger rolls toward the front jamb.
+        float pitch=b.cab()?.16f*grab-.11f*rise+.19f*turn:
+                -.521f*grab+.091f*rise-.11f*turn+.205f*fly;
+        float roll=b.cab()?.056f*rise-.337f*turn:-.077f*rise-.18f*turn;
+        return new Pose(-.31f*recoil+pitch,
+                s*(.12f*alarm-.21f*grab+.38f*turn),s*(.16f*recoil+roll),
+                -.31f*recoil-.23f*grab+.3f*fly,
+                -1.05f-.58f*alarm+.4f*rise+.46f*flail,-1.05f-.33f*alarm-.36f*grab+.51f*rise-.38f*flail,
+                .12f+.21f*rise+.49f*turn,-.12f-.19f*rise-.57f*turn,
+                legs-.38f*turn+.33f*flail,legs+.18f*turn-.34f*flail,
+                .61f*rise+.42f*turn,.56f*rise-.21f*flail,-.27f-.24f*grab,drop,-.14f,.14f);
+    }
+
+    private static Pose wrench(VehicleBoarding b,float t) {
+        int s=b.side();
+        boolean cab=b.cab(),right=s<0;
+        float hit=peak(t,b.approach(),b.impact()-.13f,b.stop()+.46f);
+        float swing=b.heave(t);
+        float take=peak(t,b.stop()-.62f,b.wrench()+1.04f,b.release()+.32f);
+        float yank=peak(t,b.release()-2.07f,b.release()+.81f,b.extract()-.34f)*(1+.131f*b.secondEffort(t));
+        float cast=peak(t,b.release()-.12f,b.release()+2.08f,b.extract()+.37f);
+        float u=t-b.extract(),over=peak(u,-2.36f,1.92f,cab?5.46f:4.91f);
+        float sit=ease(t,b.extract()+(cab?3.34f:4.46f),b.complete()-1),up=1-sit;
+        float pitch=cab?.23f+.16f*hit+.31f*take-.21f*yank+.43f*over:
+                         .89f+.34f*hit-.39f*swing+.02f*take-.64f*yank-.46f*cast-.41f*over;
+        float twist=s*(.08f-.17f*hit+.18f*swing-.17f*take+.32f*cast-.19f*over);
+        float roll=s*(.08f+.07f*hit-.104f*take+.127f*cast-.092f*over);
+        float look=(cab?-.07f:.26f)+.115f*hit-.19f*swing+.11f*take-.28f*cast+.13f*over;
+        if(!cab){
+            // Straighten over the small APC well as the hands take the weight.
+            // The leaning throw stance would put the head through the solid deck.
+            pitch=Mth.lerp(ease(u,1.14f,4.09f),pitch,-.023f);
+            float centre=ease(u,2.42f,4.61f);
+            twist*=1-.73f*centre;
+            roll*=1-.92f*centre;
+            look=Mth.lerp(centre,look,.13f);
+        }
+        float arm=(cab?-1.41f:-.71f)-.75f*swing-.56f*take-.68f*yank-.71f*cast+.21f*over;
+        float other=(cab?-1.38f:-.67f)-.46f*swing-.72f*take-.58f*yank-.26f*cast+.11f*over;
+        var root=BoardingPath.actor(b,Mth.clamp(t,b.approach(),b.extract()));
+        double down=root.y+.703125-(cab?.839:b.port().y-.015);
+        var front=plant(cab?.258:.079,down);
+        var rear=plant(cab?.132:-.11,down);
+        float step=ease(u,-2.59f,.54f),follow=ease(u,1.01f,4.42f);
+        float knee=Mth.lerp(step,front.hip(),-1.39f)*(1-follow);
+        float heel=Mth.lerp(follow,rear.hip(),0)-.38f*over;
+        float bend=Mth.lerp(step,front.knee(),1.21f)*(1-follow);
+        float trail=Mth.lerp(follow,rear.knee(),0)+.19f*over;
+        return new Pose(up*pitch,up*twist,up*roll,up*look,
+                Mth.lerp(sit,right?arm:other,-1.05f),Mth.lerp(sit,right?other:arm,-1.05f),
+                up*(.19f+.34f*cast),-up*(.19f+.34f*cast),
+                Mth.lerp(sit,right?knee:heel,-1.57f),Mth.lerp(sit,right?heel:knee,-1.57f),
+                up*(right?bend:trail),up*(right?trail:bend),up*(-.19f-.14f*take-.09f*yank),
+                cab?0:5*sit,up*(twist*.49f-.13f),up*(twist*.49f+.13f));
+    }
+
+    private record Hold(Vec3 point,float weight) {}
+
+    /** World-facing targets in chassis space. Solve the same contacts for
+     * both player rigs, including when one hand releases ahead of the other. */
+    private static Hold hold(VehicleBoarding b,float t,boolean right) {
+        if(b.departing())return null;
+        if(b.tank()){
+            float e=b.entryStart();
+            boolean near=right==(b.side()<0);
+            float weight=ease(t,e+(near?.72f:1.29f),e+3.83f)
+                    *(1-ease(t,e+(near?4.92f:4.63f),e+(near?5.91f:5.65f)));
+            return weight<=0?null:new Hold(rim(b,right),weight);
+        }
+        if(!b.air())return groundHold(b,t,right);
+        int s=b.side();
+        boolean front=right==(s<0);
+        float u=t-b.extract();
+        float weight=ease(t,b.approach()-1.97f,b.approach())*
+                (1-ease(u,front?3.22f:3.62f,front?5.16f:5.74f));
+        if(weight<=0)return null;
+        var rail=b.port().add(s*.077,.995,.781);
+        var latch=b.port().add(s*.102,.652,.259);
+        var collar=BoardingPath.driver(b,b.seat(),t).add(s*.078,1.214,front?.31:.102);
+        var sill=b.port().add(s*.02,.109,front?.432:-.071);
+        float take=ease(t,front?b.stop()+.17f:b.stop()-.46f,b.wrench());
+        var point=(front?rail:latch).lerp(collar,take);
+        if(!front){
+            // Let the free edge fly through the arc. Do not pin a hand
+            // to the far face of the panel after the catch lets go.
+            float lift=ease(t,b.impact()-.46f,b.stop()-.12f);
+            point=point.add(s*.27*lift*(1-take),.52*lift*(1-take),.11*lift*(1-take));
+            weight*=1-.79f*peak(t,b.impact()+.41f,b.stop()+.07f,b.wrench()-.26f);
+        }
+        return new Hold(point.lerp(sill,ease(u,front?-1.19f:-.82f,front?2.81f:2.38f)),weight);
+    }
+
+    private static Hold groundHold(VehicleBoarding b,float t,boolean right) {
+        int s=b.side();
+        float u=t-b.extract();
+        boolean lead=right==(s<0),cab=b.cab();
+        if(t>b.release()+2.38f){
+            float weight=ease(u,-1.72f,2.54f)*(1-ease(u,cab?2.07f:4.11f,cab?3.83f:5.33f));
+            if(weight<=0)return null;
+            var sill=cab?b.port().add(s*.07,lead?1.082:.48,lead?-.59:.045):rim(b,right);
+            if(!cab){
+                // Slide the hands in before they drop below the lip.
+                var tuck=b.port().add(right?-.141:.141,.09-.31*ease(u,3.72f,4.32f),.051);
+                sill=sill.lerp(tuck,ease(u,3.23f,4.08f));
+            }
+            return new Hold(sill,weight);
+        }
+        float weight=ease(t,b.approach()-1.97f,b.approach())*(1-ease(t,b.release()-.33f,b.release()+2.38f));
+        if(weight<=0)return null;
+        var catchPoint=cab?b.port().add(s*.082,lead?.758:1.119,lead?-.618:-.196):
+                b.port().add(s*(lead?.249:.073),.106,lead?.105:-.159);
+        // On the narrow cab only the forward hand reaches the driver.
+        // The other one braces on the rear pillar for the entire pull.
+        if(cab&&!lead)return new Hold(b.port().add(s*.104,.843,-.721),weight);
+        var person=BoardingPath.driver(b,b.seat(),t);
+        var collar=cab?person.add(s*.231,1.097,-.196):
+                person.add(s*(lead?.242:-.019),lead?1.304:1.245,lead?.074:-.279);
+        float take=ease(t,b.stop()-.59f,b.wrench());
+        float push=b.heave(t);
+        var point=catchPoint.add((cab?.324:.044)*s*push,(cab?.042:.532)*push,(cab?.149:-.184)*push);
+        return new Hold(point.lerp(collar,take),weight);
+    }
+
+    /** Straight-arm fallback for the vanilla player mesh. The force and
+     * release times are the same as on the native two-segment arms. */
     private static Pose contact(VehicleBoarding b,float t,Pose base) {
         float u=t/b.approach();
         float climb=b.air()?b.handPlant(t):pulse(u,.25f,.21f);
-        float brace=ease(u,.74f,1)*(1-ease(t,b.impact()+.2f,b.wrench()));
-        float punch=pulse(t,b.impact()+.7f,b.fast()?1.65f:2.45f);
-        float pull=ease(t,b.wrench()-(b.fast()?2.5f:5),b.wrench())*(1-ease(t,b.release()-.55f,b.release()+1.5f));
-        if(b.tank()){
-            // Both hands stay pinned to the same lip until it flies past reach.
-            brace=ease(u,.77f,1)*(1-ease(t,b.impact()+.72f,b.impact()+1.61f));
-            punch=brace;
-            pull=0;
-        }else if(b.air()&&!b.departing()){
-            brace=ease(u,.74f,1)*(1-ease(t,b.stop()-.02f,b.wrench()));
-            punch=peak(t,b.impact()-2.46f,b.impact()+.16f,b.stop());
-            pull=ease(t,b.stop()-.1f,b.wrench())*(1-ease(t,b.release()+1,b.extract()));
-        }
-        if(Math.max(Math.max(climb,brace),Math.max(punch,pull))<.001f)return base;
-        Vec3 at=BoardingPath.actor(b,t);
-        float yaw=(float)Math.toRadians(BoardingPath.yaw(b,t,true));
-        var torso=new Matrix4f().rotateZYX(base.roll,base.twist,base.pitch);
-        var panel=b.port().add(0,b.roof()?.08:.74,0);
-        if(b.tank())panel=BoardingPath.catchBar(b,t);
-        var throat=b.tank()?panel:BoardingPath.driver(b,b.seat(),t).add(b.side()*.07,1.26,b.air()?.13:0);
-        double span=.145;
+        if(b.air()&&!b.departing())climb*=1-ease(t,b.holdAt()+.46f,b.approach()-1.97f);
+        float bar=b.tank()?ease(u,.77f,1)*(1-ease(t,b.impact()+1.15f,b.impact()+2.51f)):0;
+        float sample=bar>0?Mth.clamp(t,b.approach(),b.impact()+.46f):t;
+        var r=hold(b,t,true);
+        var l=hold(b,t,false);
+        if(r==null&&l==null&&Math.max(bar,climb)<=.001f)return base;
+        float yaw=(float)Math.toRadians(BoardingPath.yaw(b,sample,true));
         var across=new Vec3(Math.cos(yaw),0,Math.sin(yaw));
-        Vector3f right=aim(base,true,!b.tank()&&b.side()<0,torso,at,yaw,b.grip(),panel,throat,across,span,climb,brace,punch,pull);
-        Vector3f left=aim(base,false,!b.tank()&&b.side()>0,torso,at,yaw,b.grip(),panel,throat,across,span,climb,brace,punch,pull);
+        if(climb>.001f||bar>.001f){
+            var point=bar>0?BoardingPath.catchBar(b,sample):b.grip();
+            var offset=across.scale(bar>0?.19:.25);
+            float weight=Math.max(climb,bar);
+            r=new Hold(point.subtract(offset),weight);
+            l=new Hold(point.add(offset),weight);
+        }
+        var anchor=t==sample?base:pry(b,sample);
+        var torso=new Matrix4f().rotateZYX(anchor.roll,anchor.twist,anchor.pitch);
+        var at=BoardingPath.actor(b,sample);
+        var right=direct(base,true,torso,at,yaw,across,r);
+        var left=direct(base,false,torso,at,yaw,across,l);
         return new Pose(base.pitch,base.twist,base.roll,base.look,right.x,left.x,right.z,left.z,
-                base.rightHip,base.leftHip,base.rightKnee,base.leftKnee,base.elbow*(1-.77f*pull),base.drop,right.y,left.y);
+                base.rightHip,base.leftHip,base.rightKnee,base.leftKnee,base.elbow,base.drop,right.y,left.y);
     }
-    private static Vector3f aim(Pose base,boolean right,boolean striking,Matrix4f torso,Vec3 at,float yaw,
-                                Vec3 grip,Vec3 panel,Vec3 throat,Vec3 across,double span,float climb,float brace,float punch,float pull){
+    private static Vector3f direct(Pose base,boolean right,Matrix4f torso,Vec3 at,float yaw,Vec3 across,Hold grip){
         int hand=right?-1:1;
         float rx=right?base.right:base.left,ry=right?base.rightYaw:base.leftYaw,rz=right?base.rightSpread:base.leftSpread;
-        float weight=Math.max(climb,Math.max(striking?punch:brace,pull));
-        if(weight<=.001f)return new Vector3f(rx,ry,rz);
-        var goal=(climb>.01f?grip:panel).add(across.scale(hand*(striking&&climb<=.01f?.05:.25)));
-        if(pull>0)goal=goal.lerp(throat.add(across.scale(span*hand)),Mth.clamp(pull*2,0,1));
+        if(grip==null)return new Vector3f(rx,ry,rz);
+        var goal=grip.point;
+        float weight=grip.weight;
         // Convert from chassis coordinates into the scaled vanilla player model basis.
         Vec3 d=goal.subtract(at);
         double unit=16/.9375;
@@ -333,13 +472,45 @@ public final class BoardingPose {
         }
     }
     public static BlacklightPose skeleton(VehicleBoarding b,float t){
-        var p=sample(b,t,true);
+        // Aim the native elbows once. The vanilla fallback already blends
+        // away from a straight-arm target and would release the hands twice.
+        var p=sample(b,t,true,!b.departing());
         var skeleton=BlacklightSkeleton.get();
         var pose=new BlacklightPose();
         var bind=skeleton.getPoseMatrices(pose);
         var target=new Matrix4f[bind.length];
         var hip=bind[skeleton.torso.getId()].getTranslation(new Vector3f());
         var torso=around(hip,-p.pitch,-p.twist,p.roll);
+        Pull rightPull=null,leftPull=null;
+        if(b.tank()){
+            // Keep the hands on the actual sight and lip until the panel
+            // leaves arm's reach. Carry that direction through release.
+            float hold=ease(t,b.approach()-1.96f,b.approach())
+                    *(1-ease(t,b.impact()+.53f,b.stop()+.11f));
+            if(hold>0){
+                float contact=Mth.clamp(t,b.approach(),b.impact()+.58f);
+                var held=torso;
+                if(contact!=t){
+                    var release=pry(b,contact);
+                    held=around(hip,-release.pitch,-release.twist,release.roll);
+                }
+                rightPull=solveArm(b,contact,true,held,bind[skeleton.armR.getId()],BoardingPath.palmSeat(b,contact,true),hold);
+                leftPull=solveArm(b,contact,false,held,bind[skeleton.armL.getId()],BoardingPath.palmSeat(b,contact,false),hold);
+            }
+        }
+        if(!b.departing()&&(!b.tank()||t>b.stop())){
+            var r=hold(b,t,true);
+            var l=hold(b,t,false);
+            float contact=Math.max(t,b.approach());
+            if(!b.absorbs())contact=Math.min(contact,b.extract()+(b.cab()?2.07f:4.32f));
+            var held=torso;
+            if(t!=contact){
+                var landing=attackStance(b,contact);
+                held=around(hip,-landing.pitch,-landing.twist,landing.roll);
+            }
+            if(r!=null)rightPull=solveArm(b,contact,true,held,bind[skeleton.armR.getId()],r.point,r.weight);
+            if(l!=null)leftPull=solveArm(b,contact,false,held,bind[skeleton.armL.getId()],l.point,l.weight);
+        }
         for(var bone:skeleton.bones()){
             int id=bone.getId();
             var parent=bone.parent();
@@ -361,12 +532,72 @@ public final class BoardingPose {
                 }
                 default -> null;
             };
+            // Keep the original shoulder and elbow pivots. Blend orientation only,
+            // including during release, so the skin never detaches at a joint.
+            Pull pull=right?rightPull:leftPull;
+            if(pull!=null && (bone==skeleton.armR||bone==skeleton.armL||bone==skeleton.handR||bone==skeleton.handL)){
+                Vector3f to=bone==skeleton.armR||bone==skeleton.armL?pull.arm:pull.forearm;
+                var pivot=change.transformPosition(new Vector3f(joint));
+                var rot=change.getNormalizedRotation(new Quaternionf());
+                // Swing the authored arm axis onto the target. Keep its twist
+                // so reaching up cannot switch between two half-turns.
+                var down=rot.transform(new Vector3f(0,-1,0));
+                var swing=new Quaternionf().rotationTo(down,to);
+                rot.premul(new Quaternionf().slerp(swing,pull.weight));
+                change=new Matrix4f().translation(pivot).rotate(rot).translate(-joint.x,-joint.y,-joint.z);
+            }
             target[id]=change==null?base:new Matrix4f(change).mul(bind[id]);
             if(change!=null)pose.getJointTransformData().put(name,BoneTransform.fromMatrix(new Matrix4f(base).invert().mul(target[id])));
         }
         if(p.drop>0)pose.getJointTransformData().put("Root",BoneTransform.fromMatrix(new Matrix4f().translation(0,-p.drop/16f,0)));
         return pose;
     }
+    private record Pull(Vector3f arm,Vector3f forearm,float weight) {}
+
+    static Vec3 rim(VehicleBoarding b,boolean right) {
+        if(b.kind()==Kind.APC){
+            // The APC rider faces the hull after the throw. Pick the edge under
+            // each shoulder in hull space, then intersect the rotated square rim.
+            // A fixed pair of turret-space corners crosses the arms at 180 degrees.
+            int side=right?-1:1;
+            float bearing=BoardingPath.hatchYaw(b);
+            var ray=new Vec3(side*.89,0,.18+side*b.side()*.43).yRot(-bearing);
+            double scale=.339/Math.max(Math.abs(ray.x),Math.abs(ray.z));
+            // Keep the palms on this side of the raised rear hinge.
+            return BoardingPath.hatch(b,ray.x*scale,.087,Math.max(-.245,ray.z*scale));
+        }
+        return BoardingPath.hatch(b,right?-.408:.408,.079,.335);
+    }
+
+    /** Two rigid segments in skin bind space. The elbow bends back and out under
+     * compression and opens as the hips rise. Never stretch to chase a free lid. */
+    private static Pull solveArm(VehicleBoarding b,float t,boolean right,Matrix4f torso,Matrix4f arm,
+                                 Vec3 target,float weight){
+        float yaw=(float)Math.toRadians(BoardingPath.yaw(b,t,true));
+        var local=target.subtract(BoardingPath.actor(b,t)).yRot(yaw).scale(1/.9375);
+        var shoulder=torso.transformPosition(arm.getTranslation(new Vector3f()));
+        var along=new Vector3f((float)-local.x,(float)local.y,(float)-local.z).sub(shoulder);
+        final float upper=.30f,lower=.275f;
+        float distance=Math.max(along.length(),upper-lower+.001f);
+        // Soften the singularity at full reach. A rigid cutoff can snap the
+        // elbow straight between render frames just as the latch lets go.
+        float lock=upper+lower-.029f;
+        if(distance>lock)distance=upper+lower-.029f/(1+(distance-lock)/.029f);
+        if(along.lengthSquared()<.000001f)along.set(0,-1,0);
+        along.normalize();
+        float raised=b.air()||b.cab()?1-ease(t,b.extract()-1,b.extract()+2):0;
+        float out=.72f-.31f*raised;
+        var pole=new Vector3f(right?out:-out,.04f-.80f*raised,1);
+        pole.fma(-pole.dot(along),along);
+        if(pole.lengthSquared()<.000001f)pole.set(0,1,0).cross(along);
+        pole.normalize();
+        float reach=(upper*upper-lower*lower+distance*distance)/(2*distance);
+        float bend=(float)Math.sqrt(Math.max(0,upper*upper-reach*reach));
+        var elbow=new Vector3f(along).mul(reach).fma(bend,pole);
+        var palm=along.mul(distance).sub(elbow);
+        return new Pull(elbow,palm,weight);
+    }
+
     private static Matrix4f anchored(Matrix4f torso,Vector3f joint,float x,float y,float z){
         var at=torso.transformPosition(new Vector3f(joint));
         return new Matrix4f().translation(at).rotateZYX(z,y,x).translate(-joint.x,-joint.y,-joint.z);

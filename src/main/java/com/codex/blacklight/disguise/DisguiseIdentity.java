@@ -158,9 +158,9 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         }
         EntityType<?> primary = entityType();
         EntityType<?> host = hostEntityType();
-        String organ = MorphOrgans.label(appearance);
-        if (!organ.isEmpty() && profile.stats().nativeInfected() && primary != null) {
-            return (host == null ? primary : host).getDescription().copy().append(" · " + organ);
+        Component organ = profile.stats().nativeInfected() ? MorphOrgans.label(appearance) : null;
+        if (organ != null && primary != null) {
+            return (host == null ? primary : host).getDescription().copy().append(" · ").append(organ);
         }
         if (host != null && primary != null && host != primary) {
             return Component.translatable("entity.blacklight.infected_host_name", host.getDescription());
@@ -180,6 +180,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
             MorphGrafts.restore(appearance,tag,"BlacklightTissueInheritance");
         }
         tag.remove(MorphGrafts.KEY);
+        tag.remove(MorphLoadout.KEY);
         return tag;
     }
 
@@ -187,6 +188,10 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         if (!profile.stats().nativeInfected()) return;
         if (appearance.contains("BlacklightNativeSeed",4)) tissue.putLong("MorphSeed",appearance.getLong("BlacklightNativeSeed"));
         MorphGrafts.restore(appearance,tissue,"Genes");
+    }
+
+    public java.util.List<CapturedSkill> activeSkills() {
+        return MorphLoadout.active(this);
     }
 
     public DisguiseIdentity withProfile(MorphProfile nextProfile) {
@@ -330,7 +335,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
             }
             var fallback = new CompoundTag();
             fallback.put("BlacklightHost", reduced);
-            for (String key : new String[]{"BlacklightTissueAge", "BlacklightTissueScale", "BlacklightEvolvedState", MorphGrafts.KEY}) {
+            for (String key : new String[]{"BlacklightTissueAge", "BlacklightTissueScale", "BlacklightEvolvedState", MorphGrafts.KEY, MorphLoadout.KEY}) {
                 if (tag.contains(key)) fallback.put(key, tag.get(key).copy());
             }
             if (fits(fallback)) return fallback;
@@ -346,7 +351,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         if (!tag.contains("BlacklightNativeCore", 8)) return new CompoundTag();
         // Oversized third-party visuals must not strip the functional morph identity.
         var minimal = new CompoundTag();
-        for (String key : new String[]{"BlacklightNativeCore", "BlacklightNativeSeed", "BlacklightNativeAge", MorphGrafts.KEY}) {
+        for (String key : new String[]{"BlacklightNativeCore", "BlacklightNativeSeed", "BlacklightNativeAge", MorphGrafts.KEY, MorphLoadout.KEY}) {
             if (tag.contains(key)) minimal.put(key, tag.get(key).copy());
         }
         return fits(minimal) ? minimal : new CompoundTag();
@@ -476,7 +481,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
                     compactHost.put(hostKey, rawHost.get(hostKey).copy());
                 }
             }
-            if(!infected.isEvolved() && !rawHost.getBoolean("Colossal")) {
+            if(!rawHost.getBoolean("Colossal")) {
                 MorphGrafts.capture(appearance,infected.tissueInheritance());
             }
             compactHost.putLong("MorphSeed", infected.tissueSeed());

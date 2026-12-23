@@ -52,6 +52,10 @@ public final class DismemberVisuals {
         scope.saved.putIfAbsent(part,part.visible);part.visible=false;
     }
     private static int mask(LivingEntity e){
+        if (e.isAlive()) {
+            int wound = com.codex.blacklight.combat.BattleWounds.state(e);
+            if ((wound & 30) != 0) return wound & 30;
+        }
         int state=ModAttachments.peekData(e, ModAttachments.DISMEMBER, 0);
         return (state&WeaponDismemberment.MESH_CUT)!=0?0:state&WeaponDismemberment.ALL;
     }
@@ -60,7 +64,7 @@ public final class DismemberVisuals {
     private static ModelPart part(HumanoidModel<?> m,int bit){return switch(bit){
         case 1->m.head;case 2->m.rightArm;case 4->m.leftArm;case 8->m.rightLeg;case 16->m.leftLeg;default->m.body;};}
     public static void hideParts(HumanoidModel<?> model,LivingEntity entity){
-        if(AdaptiveRagdoll.supports(entity))return;
+        if (!entity.isAlive() && AdaptiveRagdoll.supports(entity)) return;
         int bits=mask(entity);
         for(int bit=1;bit<=32;bit<<=1)if((bits&bit)!=0)hide(part(model,bit));
         if((bits&1)!=0)hide(model.hat);
@@ -72,9 +76,13 @@ public final class DismemberVisuals {
     @SuppressWarnings({"rawtypes","unchecked"})
     public static void pose(EntityModel<?> model,LivingEntity entity,float partial){
         WoundBlood.capturePose(model,entity,partial);
-        if(AdaptiveRagdoll.supports(entity))return;
+        if (!entity.isAlive() && AdaptiveRagdoll.supports(entity)) return;
         if(PigRagdoll.pose(model,entity,partial))return;
-        if(!(model instanceof HumanoidModel<?> humanoid)||mask(entity)==0||entity.isInvisible())return;
+        if (!(model instanceof HumanoidModel<?> humanoid) || entity.isInvisible()) return;
+        if (mask(entity) == 0) {
+            if (entity.isAlive() && !SEEN.isEmpty()) SEEN.remove(entity);
+            return;
+        }
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         if(scene!=mc.level){FRAGMENTS.clear();SEEN.clear();scene=mc.level;}
         int pending=mask(entity)&~SEEN.getOrDefault(entity,0);

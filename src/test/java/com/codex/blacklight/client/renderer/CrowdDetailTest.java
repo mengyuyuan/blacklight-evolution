@@ -259,6 +259,28 @@ class CrowdDetailTest {
         assertEquals(1028,index);
     }
 
+    @Test void wrapperChunkingDoesNotLeakIntoTheNextDirectSubmission() throws Exception {
+        var pages = new Pages();
+        var batch = pages.batch();
+        var api = com.mojang.blaze3d.vertex.VertexConsumer.class;
+        var target = java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[]{api},
+                (obj, method, args) -> { throw new AssertionError(method.getName()); });
+        var bind = ShaderQuads.class.getDeclaredMethod("bindTarget", api);
+        bind.setAccessible(true);
+        bind.invoke(batch, target);
+        for (int i = 0; i < 260; i++) batch.vertex(i,0,0,-1,0,0,0,0,0,0,1);
+        batch.close();
+        assertEquals(java.util.List.of(128,128,4), pages.received.stream().map(a -> a.length / 9).toList());
+        int at = 0;
+        for (var words : pages.received) for (int j = 0; j < words.length; j += 9)
+            assertEquals(Float.floatToRawIntBits(at++), words[j]);
+        pages.received.clear();
+        for (int i = 0; i < 260; i++) batch.vertex(i,0,0,-1,0,0,0,0,0,0,1);
+        batch.close();
+        assertEquals(1, pages.received.size());
+        assertEquals(260 * 9, pages.received.get(0).length);
+    }
+
     @Test void partialPageCannotContaminateNextSubmission() throws Exception {
         var pages=new Pages();
         var batch=pages.batch();

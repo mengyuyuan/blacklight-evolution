@@ -74,7 +74,10 @@ public final class HeavyBlow {
         double speed=(full?1.75:tier==ImpactTier.FINISHER?1.35:.95)*mass*resistance;
         double lift=(full?.42:tier==ImpactTier.FINISHER?.36:.28)*Math.sqrt(mass)*resistance;
         if(move.uncharged()==WeaponMove.COMBO_FLOAT||move.uncharged()==WeaponMove.MUSCLE_UPPERCUT||ImpactProfile.of(move).lift()<0)return false; // launchers/slams keep their own arc
-        v.setDeltaMovement(flat.x*speed,Math.max(v.getDeltaMovement().y,lift),flat.z*speed);v.setOnGround(false);v.hurtMarked=true;
+        var impulse = CollisionResponse.launch(flat, speed, lift, p.getDeltaMovement(), v.getDeltaMovement().y,
+                move.form == com.codex.blacklight.power.PowerForm.HAMMERFISTS,
+                move.form == com.codex.blacklight.power.PowerForm.TENDRILS);
+        v.setDeltaMovement(impulse);v.setOnGround(false);v.hurtMarked=true;
         LANDED.remove(v);FLYING.put(v,new Flight(p,flat,dealt,v.level().getGameTime(),full));
         // Re-store the launch inside any running contact freeze, so it survives the hold.
         if(HitStop.held(v)||full)HitStop.victim(v,full?8:tier.hitstop);
@@ -99,6 +102,7 @@ public final class HeavyBlow {
     }
     // Resolve wall/floor contact before ImpactControl selects a synchronized pose.
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGH) public static void after(ForgeEntityTickEvent.Post e){
+        BattleWounds.tick(e.getEntity());
         if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
         var f=FLYING.get(v);if(f==null)return;
         long age=level.getGameTime()-f.started;
@@ -158,34 +162,37 @@ public final class HeavyBlow {
         var at = surface.point().add(normal.scale(.025));
         var state = level.getBlockState(surface.block());
         var material = state.getSoundType(level, surface.block(), v);
+        var response = CollisionResponse.surface(state, material);
+        float severity = response.severity(surface.speed());
+        int chips = response.debris(surface.speed());
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), at.x, at.y, at.z,
-                18, .12, .17, .12, .1);
-        for (int i = 0; i < 4; i++) {
+                3 + (int)(17 * severity), .12, .17, .12, .035 + .075 * severity);
+        for (int i = 0; i < chips; i++) {
             var out = normal.scale(.11 + .035 * i).add((level.random.nextDouble() - .5) * .12,
                     .12 + .035 * i, (level.random.nextDouble() - .5) * .12);
             com.codex.blacklight.movement.LandingDebrisSystem.fragment(level, at, state, out, .13F + .03F * i, 14);
         }
         level.playSound(null, at.x, at.y, at.z, material.getHitSound(), SoundSource.PLAYERS,
-                .9F * material.getVolume(), .76F * material.getPitch());
-        level.playSound(null, at.x, at.y, at.z, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, .64F, .68F);
-        float damage = (float)(f.damage * Math.min(.9, .35 + .35 * surface.speed()));
+                (.32F + .61F * severity) * material.getVolume(), (.97F - .24F * severity) * material.getPitch());
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, .68F * severity, .98F - .33F * severity);
+        float damage = (float)(f.damage * response.damage(surface.speed()));
         int immunity=v.invulnerableTime;
-        v.invulnerableTime=0;
+        if (!BossSkillDamage.applies(v)) v.invulnerableTime=0;
         boolean hurt=com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,attacker!=null?attacker.damageSources().playerAttack(attacker):level.damageSources().flyIntoWall(),com.codex.blacklight.power.CombatScale.weaponContact(v,damage));
         if(!hurt&&v.invulnerableTime==0)v.invulnerableTime=immunity;
         if(FLYING.get(v)!=f||v.isRemoved())return;
         if (hurt && attacker!=null)
             PlayerHitEffects.surface(attacker,v,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
-                    (float)Math.min(1.55,.54+surface.speed()*.55),FleshStrike.HAMMER,false,at,normal.scale(-1),0);
-        v.setDeltaMovement(surface.rebound(f.before));
+                    (.26F + 1.18F * severity),FleshStrike.HAMMER,false,at,normal.scale(-1),0);
+        v.setDeltaMovement(response.rebound(f.before, normal));
         v.hurtMarked = true;
-        HitStop.victim(v,3);
+        if (response != CollisionResponse.SPRING) HitStop.victim(v,1 + Math.round(2 * severity));
         if(v.isAlive()&&v instanceof Mob mob&&ImpactControl.knockedDown(mob)){
             // Cancel inward momentum on the connected rig. The separate tangent remains in vanilla motion.
-            var impulse=normal.scale(Math.min(.82,surface.speed()*.68)).add(0,-.08,0);
+            var impulse=normal.scale(Math.min(.82, Math.max(.16, v.getDeltaMovement().dot(normal) + severity * .46))).add(0,-.08,0);
             RagdollImpact.send(v,GroundReaction.WALL,14,false,impulse);
         }
-        if(attacker!=null)com.codex.blacklight.forge.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.1F));
+        if(attacker!=null)com.codex.blacklight.forge.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,.20F + .96F * severity));
     }
     private static void bowl(ServerLevel level,LivingEntity v,Flight f,ServerPlayer attacker,double speed){
         if (f.previousBox == null) return;
@@ -207,7 +214,7 @@ public final class HeavyBlow {
             if (level.clip(new ClipContext(centerAtHit, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, v)).getType() == HitResult.Type.BLOCK) continue;
             f.bowled.add(other.getUUID());
             int immunity = other.invulnerableTime;
-            other.invulnerableTime=0;
+            if (!BossSkillDamage.applies(other)) other.invulnerableTime=0;
             if (!com.codex.blacklight.compat.ParasiteSupremacy.hurt(other, attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F))) {
                 if(other.invulnerableTime==0)other.invulnerableTime = immunity;
                 continue;

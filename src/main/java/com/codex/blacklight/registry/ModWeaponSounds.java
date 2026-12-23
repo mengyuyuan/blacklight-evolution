@@ -16,7 +16,7 @@ public final class ModWeaponSounds {
     private static final DeferredRegister<SoundEvent> SOUNDS=DeferredRegister.create(Registries.SOUND_EVENT,"blacklight");
     private static final Map<String,Supplier<SoundEvent>> EVENTS=new HashMap<>();
     static {
-        for(String form:List.of("none","claws","blade","hammerfists","whipfist","muscle_mass"))
+        for(String form:List.of("none","claws","blade","hammerfists","whipfist","muscle_mass","tendrils"))
             registerWeaponCues(form,List.of("swing","hit","heavy","ground","morph"));
         registerWeaponCues("backspines",List.of("draw","swing","hit","heavy","ground","morph"));
     }
@@ -45,8 +45,8 @@ public final class ModWeaponSounds {
             EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(new ResourceLocation("blacklight",id))));
         }
         for(String form:List.of("armor","shield"))
-            for(String cue:List.of("deploy","retract","hit","heavy","deflect","break")){
-                if(form.equals("armor")&&cue.equals("break"))continue;
+            for(String cue:List.of("deploy","retract","hit","heavy","deflect","break","parry")){
+                if(form.equals("armor")&&(cue.equals("break")||cue.equals("parry")))continue;
                 String id="defense."+form+"."+cue;
                 EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(new ResourceLocation("blacklight",id))));
             }
@@ -63,7 +63,8 @@ public final class ModWeaponSounds {
             DEFENSE_CONTACTS.put(player,now);
         }
         float force=Float.isFinite(strength)?Math.max(0,Math.min(1,strength)):0;
-        float volume=contact?.32F+force*.35F:.65F;
+        // A confirmed parry must still be audible immediately after an ordinary block.
+        float volume=cue.equals("parry") ? .70F+force*.13F : contact?.32F+force*.35F:.65F;
         player.level().playSound(null,at.x,at.y,at.z,sound.get(),SoundSource.PLAYERS,volume,
                 (contact?1.12F-force*.22F:1F)*(.97F+player.getRandom().nextFloat()*.06F));
     }
@@ -86,26 +87,7 @@ public final class ModWeaponSounds {
         player.level().playSound(null,at.x,at.y,at.z,sound,SoundSource.PLAYERS,volume,pitch);
     }
     public static void play(ServerPlayer player,PowerForm form,String cue,Vec3 at,float volume,float pitch){
-        if(form==PowerForm.TENDRILS){
-            var tendril=EVENTS.get("skill.tendril");
-            if(tendril!=null){
-                float tendrilPitch=switch(cue){
-                    case "swing" -> 1.24F;
-                    case "hit" -> 1.02F;
-                    case "heavy" -> 0.78F;
-                    default -> 1.10F;
-                };
-                float tendrilGain=cue.equals("swing")?volume*0.72F:cue.equals("hit")?volume*0.85F:volume;
-                player.level().playSound(null,at.x,at.y,at.z,tendril.get(),SoundSource.PLAYERS,
-                        Math.min(1F,tendrilGain),tendrilPitch*(.97F+player.getRandom().nextFloat()*.06F));
-            }
-            if(cue.equals("hit")||cue.equals("heavy")){
-                var tear=EVENTS.get("consume.tear");
-                if(tear!=null)player.level().playSound(null,at.x,at.y,at.z,tear.get(),SoundSource.PLAYERS,
-                        Math.min(1F,volume*0.52F),0.96F*(.97F+player.getRandom().nextFloat()*.06F));
-            }
-            form=PowerForm.WHIPFIST;
-        }
+        // Tendrils have dedicated contact cues. Avoid simultaneous lash, tear and special casts.
         var sound=EVENTS.get("weapon."+form.id()+"."+cue);
         if(sound==null)sound=EVENTS.get("weapon.none."+cue);
         if(sound==null)return;

@@ -27,10 +27,25 @@ public final class FirearmsCombat {
         return owner instanceof net.minecraft.server.level.ServerPlayer shooter
                 ? com.codex.blacklight.combat.ExternalOrdnance.first(shooter, from, to, allowed, body) : body;
     }
+    /**
+     * The vanilla Level overload chooses a target using a ray but returns its position
+     * (usually its feet). Reconstruct the point on that same ray for convergence, blockers,
+     * hit sparks and blast placement. Respect a precise point supplied by a multipart or mod.
+     */
+    public static EntityHitResult surfacePoint(EntityHitResult hit,Vec3 from,Vec3 to){
+        var entity=hit.getEntity();
+        if(!hit.getLocation().equals(entity.position())
+                ||com.codex.blacklight.combat.AnimatedHurtBody.of(com.codex.blacklight.combat.CombatTargeting.resolveTarget(entity))!=null)return hit;
+        var box=entity.getBoundingBox().inflate(.3F);
+        Vec3 point=box.contains(from)||OrdnanceTuning.entersAtStart(box,from,to)?from:box.clip(from,to).orElse(null);
+        return point==null?hit:new EntityHitResult(entity,point);
+    }
+
     public static EntityHitResult firstSurface(ServerLevel level,Entity emitter,Vec3 from,Vec3 to,java.util.function.Predicate<Entity> allowed){
         var query=new AABB(from,to).inflate(.3);
         var nearest=ProjectileUtil.getEntityHitResult(level,emitter,from,to,query,
                 e->!(e instanceof com.codex.blacklight.entity.BlackwatchHelicopter)&&allowed.test(e));
+        if(nearest!=null)nearest=surfacePoint(nearest,from,to);
         double distance=nearest==null?Double.POSITIVE_INFINITY:from.distanceToSqr(nearest.getLocation());
         for(var craft:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,query,
                 c->c!=emitter&&allowed.test(c))){
@@ -55,8 +70,9 @@ public final class FirearmsCombat {
         if(definition.kind()!=WeaponDefinition.Kind.BULLET){
             var projectile=new OrdnanceProjectile(level,owner,definition.kind());
             projectile.setPos(start);projectile.shoot(direction.x,direction.y,direction.z,
-                    definition.kind()==WeaponDefinition.Kind.ROCKET||definition.kind()==WeaponDefinition.Kind.MISSILE?2.2F:1.15F,0);
-            level.addFreshEntity(projectile);
+                    OrdnanceTuning.speed(definition.kind()),0);
+            projectile.configureFlight(start);
+            if(!level.addFreshEntity(projectile))return;
         }else{
             Vec3 end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,start,start.add(direction.normalize().scale(definition.range())));
             var wall=level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
@@ -87,7 +103,7 @@ public final class FirearmsCombat {
                         if(body!=null){
                             var contact=com.codex.blacklight.combat.HydraHurtContact.ray(body.hurtRegions(0),start,rayEnd,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
                             if(contact!=null)body.hurtAt(source,damage,contact);
-                        }else hit.getEntity().hurt(source,damage);
+                        }else AutomaticFire.hit(hit.getEntity(),source,definition,damage);
                     }
                 }
             }

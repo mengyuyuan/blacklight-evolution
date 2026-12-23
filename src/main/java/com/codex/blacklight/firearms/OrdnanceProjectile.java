@@ -13,7 +13,7 @@ import com.codex.blacklight.military.vehicle.VehicleDamageBridge;
 import java.util.HashSet;
 import java.util.UUID;
 
-/** One bounded impact, optional protected terrain damage, no fire or secondary infection projectiles. */
+/** One committed impact; the thermal round adds an outer pressure front without igniting terrain. */
 public final class OrdnanceProjectile extends ThrowableItemProjectile {
     private static final EntityDataAccessor<Integer> KIND=SynchedEntityData.defineId(OrdnanceProjectile.class,EntityDataSerializers.INT);
     private boolean detonated;
@@ -22,7 +22,7 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
     public OrdnanceProjectile(Level level,LivingEntity owner,WeaponDefinition.Kind kind){
         super(com.codex.blacklight.registry.ModEntities.MILITARY_ORDNANCE.get(),owner,level);
         entityData.set(KIND,kind.ordinal());setItem(new ItemStack(FirearmsRegistry.ammo(definition().ammoId())));
-        setNoGravity(kind==WeaponDefinition.Kind.ROCKET||kind==WeaponDefinition.Kind.MISSILE);
+        setNoGravity(!OrdnanceTuning.curved(kind));
     }
     @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(KIND,WeaponDefinition.Kind.GRENADE.ordinal());}
     public WeaponDefinition definition(){int index=entityData.get(KIND);return WeaponCatalog.projectile(index>=0&&index<WeaponDefinition.Kind.values().length?WeaponDefinition.Kind.values()[index]:WeaponDefinition.Kind.GRENADE);}
@@ -42,6 +42,8 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         var d=definition();LivingEntity owner=getOwner() instanceof LivingEntity living&&living.isAlive()&&!living.isRemoved()&&living.level()==level?living:null;
         if(d.kind()==WeaponDefinition.Kind.INFECTION&&owner instanceof net.minecraft.world.entity.player.Player)com.codex.blacklight.infection.WorldOutbreakSystem.release(level,blockPosition());
         if(!currentImpact(epoch))return;
+        boolean thermal=d.kind()==WeaponDefinition.Kind.THERMOBARIC;
+        boolean submerged=thermal&&ThermobaricWave.submerged(level,center);
         var direct=result instanceof EntityHitResult hit?CombatTargeting.resolveTarget(hit.getEntity()):null;
         var directBody=AnimatedHurtBody.of(direct);
         var directContact=directBody==null?null:HydraHurtContact.ray(directBody.hurtRegions(0),incomingFrom,
@@ -60,11 +62,17 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
                 if(owner instanceof net.minecraft.world.entity.player.Player)com.codex.blacklight.infection.BlacklightInfectionSystem.infect(target,this);
                 else com.codex.blacklight.infection.BlacklightInfectionSystem.infectNaturally(target,this);
             }
-            else surface.hurt(damageSources().explosion(this,owner),d.damage()*(float)Math.max(.2,1-center.distanceTo(surface.point())/radius));
+            else {
+                float fraction=OrdnanceTuning.falloff(d,center.distanceTo(surface.point()));
+                if(surface.hurt(damageSources().explosion(this,owner),d.damage()*fraction)
+                        &&currentImpact(epoch)&&ownsImpact(level,owner)&&target.isAlive()&&target.level()==level){
+                    Vec3 outward=target.getBoundingBox().getCenter().subtract(center);
+                    VehicleOrdnanceProjectile.impactImpulse(target,outward,OrdnanceTuning.impulse(d)*fraction);
+                    if(thermal&&!submerged)ThermobaricWave.burn(target,4);
+                }
+            }
         }
         if(!currentImpact(epoch)||owner!=null&&!ownsImpact(level,owner))return;
-        // Existing mechanical radius, armor, occupant policy and terrain branch
-        // stay separate; this patch changes only living body's blast reception.
         if(owner!=null)VehicleDamageBridge.blast(level,owner,d,center,this,null);
         if (owner instanceof net.minecraft.server.level.ServerPlayer player && currentImpact(epoch) && ownsImpact(level, owner))
             com.codex.blacklight.combat.ExternalOrdnance.blast(player, d, center, this);
@@ -72,7 +80,10 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         if(owner!=null)FirearmBlockDamage.blast(level,owner,d,center);
         if(!currentImpact(epoch)||owner!=null&&!ownsImpact(level,owner))return;
         GunplayEffects.explosion(level,owner,d,center,result instanceof BlockHitResult block?Vec3.atLowerCornerOf(block.getDirection().getNormal()):new Vec3(0,1,0));
-        if(currentImpact(epoch))discard();
+        if(currentImpact(epoch)){
+            if(thermal&&owner!=null&&ownsImpact(level,owner))ThermobaricWave.launch(level,owner,this,center,receipts,submerged);
+            discard();
+        }
     }
     private boolean currentImpact(long epoch){return detonated&&impactEpoch==epoch&&!isRemoved();}
     private boolean ownsImpact(ServerLevel level,LivingEntity owner){return getOwner()==owner&&VehicleDamageBridge.valid(owner,level);}
@@ -80,18 +91,80 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         return radius>0&&center.distanceToSqr(surface)<=radius*radius&&VehicleDamageBridge.loaded(level,center,surface)
                 &&level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()==HitResult.Type.MISS;
     }
-    private static boolean allowedLiving(ServerLevel level,LivingEntity owner,LivingEntity target){
+    static boolean allowedLiving(ServerLevel level,LivingEntity owner,LivingEntity target){
         if (owner instanceof net.minecraft.server.level.ServerPlayer
                 && com.codex.blacklight.combat.ExternalOrdnance.passenger(target)) return false;
         if(!target.isAlive()||target.isRemoved()||target.level()!=level||FirearmsCombat.protectedTarget(owner,target))return false;
         return !(owner instanceof net.minecraft.world.entity.player.Player a&&target instanceof net.minecraft.world.entity.player.Player b)
                 ||level.getServer().isPvpAllowed()&&a.canHarmPlayer(b);
     }
-    @Override public void tick(){
-        if(!level().isClientSide&&detonated){discard();return;}
-        super.tick();if(level().isClientSide)com.codex.blacklight.firearms.OrdnanceTrail.tick(this,definition().kind());else if(tickCount>100)discard();
-    }
-    @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putInt("OrdnanceKind",entityData.get(KIND));tag.putInt("OrdnanceAge",tickCount);tag.putBoolean("OrdnanceDetonated",detonated);}
-    @Override public void readAdditionalSaveData(CompoundTag tag){impactEpoch++;super.readAdditionalSaveData(tag);entityData.set(KIND,tag.getInt("OrdnanceKind"));tickCount=Math.max(0,tag.getInt("OrdnanceAge"));detonated=tag.getBoolean("OrdnanceDetonated");}
-}
+    private Vec3 shotStart;
+    private UUID guidedTarget;
 
+    void configureFlight(Vec3 origin){
+        shotStart=origin;
+        if(definition().kind()!=WeaponDefinition.Kind.MISSILE||!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player))return;
+        var selected=CombatTargeting.lockedSelection(player);
+        if(selected!=null&&selected.target()!=null&&selected.visibleWithinRange(player,definition().range())){
+            Vec3 heading=selected.point(player).subtract(origin).normalize();
+            if(getDeltaMovement().normalize().dot(heading)>.75)guidedTarget=selected.target().getUUID();
+        }
+    }
+    private void guide(ServerLevel level){
+        if(guidedTarget==null||tickCount%2!=0)return;
+        if(!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player)
+                ||!VehicleDamageBridge.valid(player,level)||definition().kind()!=WeaponDefinition.Kind.MISSILE){guidedTarget=null;return;}
+        var lock=CombatTargeting.lockedSelection(player);
+        if(lock==null||lock.target()==null||!guidedTarget.equals(lock.target().getUUID())
+                ||!lock.visibleWithinRange(player,definition().range())){guidedTarget=null;return;}
+        Vec3 aim=lock.point(player),from=position();
+        if(!com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,from,aim).equals(aim)
+                ||level.clip(new ClipContext(from,aim,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()!=HitResult.Type.MISS){
+            guidedTarget=null;return;
+        }
+        Vec3 v=getDeltaMovement();
+        double ahead=Math.min(12,from.distanceTo(aim)/Math.max(1,v.length()));
+        Vec3 wanted=aim.add(OrdnanceTuning.leadVelocity(lock.target()).scale(ahead)).subtract(from);
+        if(wanted.lengthSqr()<1e-6||wanted.normalize().dot(v.normalize())<.65){guidedTarget=null;return;}
+        setDeltaMovement(v.normalize().lerp(wanted.normalize(),.38).normalize().scale(v.length()));
+    }
+    private boolean ready(ServerLevel level){
+        if(detonated||tickCount>=100||!Double.isFinite(position().lengthSqr()))return false;
+        if(shotStart==null)shotStart=position();
+        guide(level);
+        var step=getDeltaMovement();
+        double fraction=OrdnanceTuning.remaining(position().subtract(shotStart),step,definition().range());
+        if(fraction<=1e-6)return false;
+        if(fraction<1)setDeltaMovement(step.scale(fraction));
+        var end=position().add(getDeltaMovement());
+        return com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,position(),end).equals(end);
+    }
+    // Small native projectile bounds otherwise fade long before the tracer reaches its target.
+    @Override public boolean shouldRenderAtSqrDistance(double distance){
+        double visible=definition().range()+24;
+        return distance<visible*visible;
+    }
+    @Override public void tick(){
+        if(level() instanceof ServerLevel level&&!ready(level)){discard();return;}
+        super.tick();
+        // The final shortened segment must still get the normal impact/cancellation event.
+        if(!level().isClientSide&&!isRemoved()&&OrdnanceTuning.reachedLimit(shotStart,position(),definition().range()))discard();
+        if(level().isClientSide&&!isRemoved())OrdnanceTrail.tick(this,definition().kind());
+    }
+    @Override public void addAdditionalSaveData(CompoundTag tag){
+        super.addAdditionalSaveData(tag);
+        tag.putInt("OrdnanceKind",entityData.get(KIND));tag.putInt("OrdnanceAge",tickCount);tag.putBoolean("OrdnanceDetonated",detonated);
+        if(shotStart!=null){
+            tag.putDouble("LaunchX",shotStart.x);tag.putDouble("LaunchY",shotStart.y);tag.putDouble("LaunchZ",shotStart.z);
+        }
+        if(guidedTarget!=null)tag.putUUID("GuidedTarget",guidedTarget);
+    }
+    @Override public void readAdditionalSaveData(CompoundTag tag){
+        impactEpoch++;
+        super.readAdditionalSaveData(tag);
+        entityData.set(KIND,tag.getInt("OrdnanceKind"));tickCount=Math.max(0,tag.getInt("OrdnanceAge"));detonated=tag.getBoolean("OrdnanceDetonated");
+        shotStart=tag.contains("LaunchX",6)&&tag.contains("LaunchY",6)&&tag.contains("LaunchZ",6)
+                ?new Vec3(tag.getDouble("LaunchX"),tag.getDouble("LaunchY"),tag.getDouble("LaunchZ")):null;
+        guidedTarget=tag.hasUUID("GuidedTarget")?tag.getUUID("GuidedTarget"):null;
+    }
+}

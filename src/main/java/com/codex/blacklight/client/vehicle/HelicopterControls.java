@@ -26,7 +26,9 @@ public final class HelicopterControls {
         int actions=(gunner&&com.codex.blacklight.client.VehicleControls.primaryDown()?1:0)|(gunner&&com.codex.blacklight.client.VehicleControls.secondaryDown()?2:0)
                 |(gunner&&switchWeapon?VehicleControlAuthority.NEXT_AMMUNITION:0)
                 |(driver&&mc.options.keyJump.isDown()?VehicleControlAuthority.ASCEND:0)|(driver&&mc.options.keySprint.isDown()?VehicleControlAuthority.DESCEND:0);
-        var camera=mc.gameRenderer.getMainCamera();var look=camera.getLookVector();Vec3 from=camera.getPosition(),to=from.add(look.x()*120,look.y()*120,look.z()*120);
+        var camera=mc.gameRenderer.getMainCamera();var look=camera.getLookVector();Vec3 from=camera.getPosition();
+        double reach=com.codex.blacklight.military.aircraft.HelicopterCombat.weaponRange()+from.distanceTo(craft.position())+4;
+        Vec3 to=from.add(look.x()*reach,look.y()*reach,look.z()*reach);
         var wall=mc.level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player));if(wall.getType()!=HitResult.Type.MISS)to=wall.getLocation();
         var hit=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(mc.player,from,to,new AABB(from,to).inflate(1),e->e.getRootVehicle()!=craft&&e!=craft&&e.isPickable()&&!e.isSpectator(),from.distanceToSqr(to));
         if(hit!=null)to=hit.getLocation();
