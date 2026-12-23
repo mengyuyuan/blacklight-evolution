@@ -63,7 +63,7 @@ public final class VehicleProjectileHullGameTest {
             var scene=scene(h,f);var behind=EntityType.COW.create(f.level);behind.setNoAi(true);behind.setPos(f.x+3.5,81,10);f.level.addFreshEntity(behind);f.entities.add(behind);
             var projectile=shot(f,scene,3.2);try{projectile.tick();if(!projectile.isRemoved())projectile.tick();var impact=LAST.get(projectile.getUUID());
                 h.assertTrue(impact instanceof EntityHitResult hit&&hit.getEntity()==scene.target&&Math.abs(impact.getLocation().x-(f.x+3.5))<.001&&impact.getLocation().z>4.5&&impact.getLocation().z<7,"actual OBB first hit reports the real point on the projectile trajectory, not parent position or an envelope corner");
-                h.assertTrue(Math.abs(scene.target.maxHealth()-scene.target.health()-36)<.001&&behind.getHealth()==behind.getMaxHealth()&&COUNT.getOrDefault(projectile.getUUID(),0)==1,"actual AP damages its first hull once and cannot also hit the living actor behind it");
+                h.assertTrue(Math.abs(scene.target.maxHealth()-scene.target.health()-82)<.001&&behind.getHealth()==behind.getMaxHealth()&&COUNT.getOrDefault(projectile.getUUID(),0)==1,"actual AP damages its first hull once and cannot also hit the living actor behind it");
             }finally{clear(projectile);}
         });
     }
@@ -74,8 +74,8 @@ public final class VehicleProjectileHullGameTest {
             var projectile=shot(f,scene,3.2);CANCEL.add(projectile.getUUID());
             try{f.level.tickNonPassenger(projectile);f.level.tickNonPassenger(projectile);var impact=LAST.get(projectile.getUUID());
                 h.assertTrue(impact instanceof EntityHitResult&&Math.abs(impact.getLocation().x-(f.x+3.5))<.001&&impact.getLocation().z>4.5,"cancelable native impact hook sees the actual first OBB contact");
-                h.assertTrue(!projectile.isRemoved()&&scene.target.health()==scene.target.maxHealth()&&Math.abs(projectile.getZ()-(3.2+3.2*.99))<.001&&Math.abs(projectile.getDeltaMovement().z-3.2*.99*.99)<.001&&projectile.tickCount==2&&COUNT.getOrDefault(projectile.getUUID(),0)==1,
-                        "cancellation native-flight diagnostics: removed="+projectile.isRemoved()+" hull="+scene.target.health()+"/"+scene.target.maxHealth()+" pos="+projectile.position()+" expectedZ="+(3.2+3.2*.99)+" velocity="+projectile.getDeltaMovement()+" expectedVz="+(3.2*.99*.99)+" tickCount="+projectile.tickCount+" expectedTickCount=2 impacts="+COUNT.getOrDefault(projectile.getUUID(),0)+" noGravity="+projectile.isNoGravity()+" ray="+impact.getType()+" hitPoint="+impact.getLocation());
+                h.assertTrue(!projectile.isRemoved()&&scene.target.health()==scene.target.maxHealth()&&Math.abs(projectile.getZ()-(2*3.2))<.001&&Math.abs(projectile.getDeltaMovement().z-3.2)<.001&&projectile.tickCount==2&&COUNT.getOrDefault(projectile.getUUID(),0)==1,
+                        "cancellation constant-speed flight diagnostics: removed="+projectile.isRemoved()+" hull="+scene.target.health()+"/"+scene.target.maxHealth()+" pos="+projectile.position()+" expectedZ="+(2*3.2)+" velocity="+projectile.getDeltaMovement()+" expectedVz="+(3.2)+" tickCount="+projectile.tickCount+" expectedTickCount=2 impacts="+COUNT.getOrDefault(projectile.getUUID(),0)+" noGravity="+projectile.isNoGravity()+" ray="+impact.getType()+" hitPoint="+impact.getLocation());
             }finally{clear(projectile);}
         });
     }
@@ -90,7 +90,7 @@ public final class VehicleProjectileHullGameTest {
                     h.assertTrue(impact instanceof EntityHitResult hit&&hit.getEntity()==zombie,"actual stationary zombie receives the original projectile impact at both body heights");damage[i]=before-zombie.getHealth();
                 }finally{clear(projectile);}
             }
-            h.assertTrue(Math.abs(damage[0]-36)<.001&&Math.abs(damage[1]-36)<.001,"actual AP upper and lower direct contacts each receive the same original36 once, independent of foot-point splash radius");
+            h.assertTrue(Math.abs(damage[0]-82)<.001&&Math.abs(damage[1]-82)<.001,"actual AP upper and lower direct contacts each receive the same 82 HP once, independent of foot-point splash radius");
         });
     }
     private VehicleProjectileHullGameTest(){}

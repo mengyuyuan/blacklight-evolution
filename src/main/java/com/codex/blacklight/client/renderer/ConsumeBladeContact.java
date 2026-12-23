@@ -47,6 +47,9 @@ public final class ConsumeBladeContact implements AutoCloseable {
         var triangle=capture.triangles.computeIfAbsent(face,k->new Triangle());triangle.source[corner]=source;
         var point=capture.matrix.transformPosition(drawn.toVector3f());triangle.world[corner]=capture.camera.add(point.x,point.y,point.z);
     }
+    /** Snapshot once per draw. Creating a thread-local entry for each vertex can dominate a shadow pass. */
+    public static ConsumeBladeContact current() { return CURRENT.get(); }
+    public boolean wants(int face) { return binding == null || binding.faces.contains(face); }
     public static boolean accepts(int face){var capture=CURRENT.get();return capture!=null&&(capture.binding==null||capture.binding.faces.contains(face));}
     private Map<String,List<Probe>> mapping(){
         var result=new LinkedHashMap<String,List<Probe>>();

@@ -16,9 +16,8 @@ import net.minecraft.world.phys.*;
 public final class HelicopterCombat {
     private static final double WEAPON_RANGE=Math.max(VehicleWeaponDefinition.require("helicopter_30mm").weapon().range(),
             Math.max(VehicleWeaponDefinition.require("helicopter_hellfire").weapon().range(),VehicleWeaponDefinition.require("helicopter_70mm").weapon().range()));
-    /** MC observation/mission leash covers every installed weapon plus the real chin-muzzle offset.
-     * The P1 source acquisition radius is not established by its separate firing/movement gates. */
-    private static final double OBSERVATION_RANGE=WEAPON_RANGE+HelicopterArmament.GUN.length()+1.2;
+    // Longer player sights must not expand autonomous world scans or the mission leash.
+    private static final double OBSERVATION_RANGE=175+HelicopterArmament.GUN.length()+1.2;
     public static double weaponRange(){return WEAPON_RANGE;}
     private final BlackwatchHelicopter craft;
     private boolean enabled;
@@ -160,6 +159,18 @@ public final class HelicopterCombat {
         if(switching&&!switchHeld)rapidSelected=!rapidSelected;switchHeld=switching;
         var pivot=craft.weaponPoint(HelicopterArmament.GUN);
         var freeAim=pivot.add(Vec3.directionFromRotation((float)input.aimPitch(),(float)input.aimYaw()).scale(weaponRange()));
+        // The packet already gives a gun-relative bearing. Recover depth for the offset pods only
+        // on an actual launch. Do not add a second 256-block entity query to every pilot tick.
+        if(input.secondaryFire()&&!input.brake()&&(rapidSelected?rapid.readySide()!=0:rockets>0&&rocketWait==0)){
+            var level=player.serverLevel();
+            freeAim=HelicopterShotPath.loadedEnd(level,pivot,freeAim);
+            var wall=level.clip(new ClipContext(pivot,freeAim,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft));
+            if(wall.getType()!=HitResult.Type.MISS)freeAim=wall.getLocation();
+            var body=FirearmsCombat.firstBulletBody(level,player,craft,pivot,freeAim,e->!craft.hasPassenger(e));
+            if(body!=null)freeAim=body.getLocation();
+            var hull=VehicleDamageBridge.nearest(level,craft,null,pivot,freeAim);
+            if(hull!=null)freeAim=hull.point();
+        }
         var selection=input.brake()?null:CombatTargeting.lockedSelection(player);
         var aim=HelicopterManualAim.resolve(player,craft,selection,freeAim,weaponRange());
         if(!input.brake())craft.aimWeapon(aim.point(),true);
@@ -218,6 +229,11 @@ public final class HelicopterCombat {
             if(lock!=null&&point.distanceTo(muzzle)<=definition.range()&&HelicopterShotPath.loaded(level,muzzle,point)
                     &&level.clip(new ClipContext(muzzle,point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()==HitResult.Type.MISS){
                 end=point;tracked=lock.target();
+            }
+            if(lock==null&&tracked==null&&point.distanceToSqr(muzzle)<definition.range()*definition.range()
+                    &&point.subtract(muzzle).normalize().dot(direction)>.92&&HelicopterShotPath.loaded(level,muzzle,point)
+                    &&level.clip(new ClipContext(muzzle,point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()==HitResult.Type.MISS){
+                end=point;
             }
             Vec3 toEnd=end.subtract(muzzle);
             var launch=lock!=null&&tracked==lock.target()&&toEnd.lengthSqr()>=1e-6?toEnd.normalize():
@@ -339,7 +355,8 @@ public final class HelicopterCombat {
             // rebuild the ray from the player's eye or the aircraft center.
             var contact=gunBodyContact(body,from,to.add(to.subtract(from).normalize().scale(.0001)));
             damaged=contact!=null&&body.hurtAt(source,damage,contact);
-        }else damaged=first.hurt(source,damage);
+        }else damaged=com.codex.blacklight.firearms.AutomaticFire.hit(first,source,
+                VehicleWeaponDefinition.require("helicopter_30mm").weapon(),damage);
         if(damaged)VehicleOrdnanceProjectile.impactImpulse(victim,to.subtract(from),.65);
     }
     private static HydraHurtContact.Contact gunBodyContact(AnimatedHurtBody body,Vec3 from,Vec3 to){

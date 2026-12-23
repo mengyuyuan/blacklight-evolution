@@ -69,15 +69,15 @@ public final class MorphIntrinsicSkills {
         if (!(body instanceof MilitarySoldier soldier) || !soldier.equipped()
                 || soldier.heavy() != HEAVY.equals(id)) return false;
 
-        // Match the standard game contact origin and actor profile. No autonomous goal,
+        // Use the same sight, muzzle and damage as the issued player gun. No autonomous goal,
         // synthetic aim anchor, inventory transfer or secondary splash effect.
         var profile = soldier.heavy() ? WeaponCatalog.MACHINE_GUN : WeaponCatalog.RIFLE;
         Vec3 origin = player.getEyePosition().add(0, -.18, 0);
-        Contact contact = aimedContact(player, origin, profile.range());
+        Contact contact = aimedContact(player, origin, profile.range(), com.codex.blacklight.firearms.FirearmAim.direction(player, profile));
         if (contact == null) return false;
         LivingEntity target = contact.target();
         float health = target.getHealth(), absorption = target.getAbsorptionAmount();
-        FirearmsCombat.fire(player, profile, contact.direction(), soldier.profile().damage() / profile.damage());
+        FirearmsCombat.fire(player, profile, contact.direction(), 1F);
         return confirmedHit(health, absorption, target.getHealth(), target.getAbsorptionAmount());
     }
 
@@ -87,8 +87,14 @@ public final class MorphIntrinsicSkills {
         LivingEntity selected = CombatTargeting.locked(player);
         Vec3 direction = selected == null ? player.getLookAngle().normalize()
                 : CombatTargeting.aimPoint(player, from, selected).subtract(from).normalize();
+        return aimedContact(player, from, range, direction);
+    }
+
+    private static Contact aimedContact(ServerPlayer player, Vec3 from, double range, Vec3 direction) {
+        LivingEntity selected = CombatTargeting.locked(player);
         if (direction.lengthSqr() < .99) return null;
-        var hit = FirearmsCombat.firstBulletBody(player.serverLevel(), player, from, from.add(direction.scale(range)));
+        Vec3 end = com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(player.serverLevel(), from, from.add(direction.scale(range)));
+        var hit = FirearmsCombat.firstBulletBody(player.serverLevel(), player, from, end);
         if (hit == null) return null;
         LivingEntity target = CombatTargeting.resolveTarget(hit.getEntity());
         // An intervening friendly blocks the skill. Never search through it for another candidate.

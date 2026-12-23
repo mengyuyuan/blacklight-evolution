@@ -1,30 +1,36 @@
 package com.codex.blacklight.firearms;
 
-import com.codex.blacklight.combat.*;
+import com.codex.blacklight.combat.CombatTargeting;
+import com.codex.blacklight.military.aircraft.HelicopterShotPath;
+import com.codex.blacklight.military.vehicle.VehicleDamageBridge;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Aim at a server-accepted, exposed lock; the real bullet/projectile still collides normally. */
+/** The reticle selects a point. A separate physical ray or projectile leaves the muzzle. */
 public final class FirearmAim {
     private FirearmAim(){}
-    public static Vec3 direction(ServerPlayer p,WeaponDefinition weapon){
-        var selection=CombatTargeting.lockedSelection(p);
-        var target=selection==null?null:selection.target();
-        if(target==null||!selection.visibleWithinRange(p,weapon.range()))return p.getLookAngle();
-        var start=p.getEyePosition().add(0,-.18,0);var point=selection.point(p);
-        if(!CombatTargeting.clearRay(p,start,point))return p.getLookAngle();
-        if(weapon.kind()!=WeaponDefinition.Kind.BULLET){
-            boolean gravity=weapon.kind()!=WeaponDefinition.Kind.ROCKET&&weapon.kind()!=WeaponDefinition.Kind.MISSILE;
-            var motion=target.getDeltaMovement();if(target.onGround())motion=new Vec3(motion.x,0,motion.z);
-            var shot=FirearmBallistics.solve(start,point,motion,gravity?1.15:2.2,gravity);
-            if(shot==null)return p.getLookAngle();
-            var from=start;
-            for(double tick=1;tick<shot.ticks()+1;tick++){
-                var to=FirearmBallistics.at(start,shot.velocity(),Math.min(tick,shot.ticks()),gravity);
-                if(!CombatTargeting.clearRay(p,from,to))return p.getLookAngle();from=to;
+    public static Vec3 direction(ServerPlayer player,WeaponDefinition weapon){
+        Vec3 eye=player.getEyePosition(),start=eye.add(0,-.18,0);
+        var selection=CombatTargeting.lockedSelection(player);
+        if(selection!=null && selection.target()!=null && selection.visibleWithinRange(player,weapon.range())){
+            Vec3 point=selection.point(player);
+            if(start.distanceToSqr(point)>1e-8 && CombatTargeting.clearRay(player,start,point)){
+                return OrdnanceTuning.launch(start,point,OrdnanceTuning.leadVelocity(selection.target()),weapon.kind());
             }
-            return shot.velocity().normalize();
         }
-        var delta=point.subtract(start);return delta.lengthSqr()<1e-8?p.getLookAngle():delta.normalize();
+        var level=player.serverLevel();
+        Vec3 look=player.getLookAngle().normalize();
+        Vec3 end=HelicopterShotPath.loadedEnd(level,eye,eye.add(look.scale(weapon.range())));
+        var wall=level.clip(new ClipContext(eye,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
+        if(wall.getType()!=HitResult.Type.MISS)end=wall.getLocation();
+        // Never select a body behind the first wall. Intervening allies still stop the live round.
+        var body=FirearmsCombat.firstBulletBody(level,player,eye,end);
+        if(body!=null)end=body.getLocation();
+        var hull=VehicleDamageBridge.nearest(level,player,VehicleDamageBridge.vehicle(player.getVehicle()),eye,end);
+        if(hull!=null)end=hull.point();
+        if(eye.distanceToSqr(end)<.0025)return look;
+        return OrdnanceTuning.launch(start,end,Vec3.ZERO,weapon.kind());
     }
 }

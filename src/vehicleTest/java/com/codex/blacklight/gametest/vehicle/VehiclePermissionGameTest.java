@@ -24,7 +24,7 @@ public final class VehiclePermissionGameTest {
             boolean queryable=f.level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class,tank.getBoundingBox()).contains(tank);
             h.assertTrue(p.getY()==81 && queryable,"prototype shooter on loaded road and hull queryable: position="+p.position()+" queryable="+queryable);
             float before=tank.health();FirearmsCombat.fire(p,WeaponCatalog.RIFLE,new Vec3(0,0,1),1);
-            h.assertTrue(Math.abs((before-tank.health())-.4F)<.001,"actual prototype firearm hit can damage a mechanical chassis through the scoped protection event");
+            h.assertTrue(Math.abs((before-tank.health())-.9F)<.001,"actual prototype firearm hit can damage a mechanical chassis through the scoped protection event");
             var event=new net.neoforged.neoforge.event.entity.player.AttackEntityEvent(p,tank);
             com.codex.blacklight.mode.PrototypeSurvivalLock.onVanillaAttack(event);
             h.assertTrue(event.isCanceled(),"leaving scoped fire does not unlock a forged or manual ordinary attack");

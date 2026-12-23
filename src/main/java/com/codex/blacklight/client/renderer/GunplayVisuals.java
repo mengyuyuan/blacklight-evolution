@@ -17,7 +17,7 @@ import java.util.*;
 /** Bounded local geometry from server receipts; no damage, collision or client-to-server messages. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class GunplayVisuals {
-    private record Effect(GunplayFeedbackPayload data,double at,float yaw){}
+    private record Effect(GunplayFeedbackPayload data,double at,float yaw,ThermalCloud heat){}
     private static final ArrayDeque<Effect> ACTIVE=new ArrayDeque<>();
     private record Muzzle(int weapon,Vec3 position,long tick){}
     private static final Map<com.codex.blacklight.entity.MilitarySoldier,Muzzle> MILITARY_MUZZLES=new WeakHashMap<>();
@@ -32,6 +32,21 @@ public final class GunplayVisuals {
         MILITARY_MUZZLES.put(actor,new Muzzle(GunplayEffects.weapon(weapon),position,actor.level().getGameTime()));
     }
     private static ClientLevel world;
+    private static long preparedAt=Long.MIN_VALUE;
+    private static void primeLauncher(Minecraft mc){
+        long tick=mc.level.getGameTime();
+        if(mc.player==null||preparedAt==tick)return;
+        preparedAt=tick;
+        var main=mc.player.getMainHandItem().getItem();
+        var off=mc.player.getOffhandItem().getItem();
+        var gun=main instanceof com.codex.blacklight.firearms.FirearmItem first?first:
+                off instanceof com.codex.blacklight.firearms.FirearmItem second?second:null;
+        if(gun==null||gun.definition().kind()==com.codex.blacklight.firearms.WeaponDefinition.Kind.BULLET)return;
+        if(com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get()<=0)return;
+        if(tick%10==0)ArmorCloud.preload();
+        if(gun.definition().kind()==com.codex.blacklight.firearms.WeaponDefinition.Kind.THERMOBARIC
+                &&com.codex.blacklight.client.PresentationSettings.effects()>0)SpiderPainEffect.warmHeat();
+    }
     private static long window=-1,received;
     private static int count, strikes;
     private static double kickAt=-1000,kickStrength;
@@ -39,11 +54,16 @@ public final class GunplayVisuals {
     public static void accept(GunplayFeedbackPayload p){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!p.valid())return;
         if(world!=mc.level){ACTIVE.clear();world=mc.level;window=-1;kickAt=-1000;}
-        var point=new Vec3(p.x(),p.y(),p.z());if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(mc.player.position(),point,new Vec3(p.endX(),p.endY(),p.endZ()),112):mc.player.position().distanceToSqr(point)>112*112)return;
+        var point=new Vec3(p.x(),p.y(),p.z());
+        boolean own=p.actor()==mc.player.getId()||mc.player.getVehicle()!=null&&p.actor()==mc.player.getVehicle().getId();
+        var end=new Vec3(p.endX(),p.endY(),p.endZ());
+        if(!own&&!HelicopterCannonTrace.visibleFrom(mc.player.position(),point,end,116))return;
         long now=mc.level.getGameTime();if(window!=now){window=now;count=0;strikes=0;}
         if(p.event()==0 && p.weapon()==15 && mc.level.getEntity(p.actor()) instanceof com.codex.blacklight.entity.BlackwatchHelicopter helicopter)
             helicopter.mechanics().cannonShot();
-        if(p.event()==0 && count++>=32)return;
+        if(p.event()==0&&!own&&count++>=32)return;
+        if(p.event()==0&&p.weapon()==6&&point.distanceToSqr(mc.player.position())<68*68
+                &&com.codex.blacklight.client.PresentationSettings.effects()>0)SpiderPainEffect.warmHeat();
         boolean contact = p.event()==GunplayFeedbackPayload.HULL_STRIKE;
         var hull = contact ? mc.level.getEntity(p.actor()) : null;
         if (contact) {
@@ -52,33 +72,61 @@ public final class GunplayVisuals {
                 com.codex.blacklight.client.animation.HammerPlatePose.hit(mc.level,p,now);
             if (strikes++ >= 12) return;
         }
-        while(ACTIVE.size()>=com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get())ACTIVE.removeFirst();ACTIVE.addLast(new Effect(p,now,hull == null ? Float.NaN : hull.getYRot()));received++;
-        boolean own=p.actor()==mc.player.getId()||mc.player.getVehicle()!=null&&p.actor()==mc.player.getVehicle().getId();
-        if(own&&p.event()==0&&!(mc.player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)){kickAt=now;kickStrength=GunplayEffects.cannon(p.weapon())?.65:.14;}
+        int limit=com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get();
+        if(limit<=0)return;
+        if(ACTIVE.size()>=limit){
+            var first=ACTIVE.peekFirst();
+            if(first!=null&&first.heat()!=null){
+                var it=ACTIVE.iterator();
+                while(it.hasNext())if(it.next().heat()==null){it.remove();break;}
+            }
+            while(ACTIVE.size()>=limit)ACTIVE.removeFirst();
+        }
+        var heat=p.event()==1&&p.weapon()==6?new ThermalCloud(p):null;
+        // Server time corrections after joining can skip, rewind or prematurely expire an effect.
+        // Keep presentation on the local tick timeline. Hull simulation still uses world time above.
+        ACTIVE.addLast(new Effect(p,mc.player.tickCount,hull==null?Float.NaN:hull.getYRot(),heat));received++;
+        if(own&&p.event()==0&&!(mc.player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)){
+            kickAt=mc.player.tickCount;kickStrength=BallisticVisuals.kick(p.weapon());
+        }
     }
     @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel()==world){ACTIVE.clear();MILITARY_MUZZLES.clear();VEHICLE_MUZZLES.clear();world=null;kickAt=-1000;}}
     @SubscribeEvent public static void camera(ViewportEvent.ComputeCameraAngles e){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world||mc.player==null||mc.screen!=null||mc.isPaused()||!com.codex.blacklight.config.GunplayClientConfig.CAMERA_KICK.get()
                 ||!mc.options.getCameraType().isFirstPerson())return;
-        double age=mc.level.getGameTime()+e.getPartialTick()-kickAt;
-        if(age>=0&&age<6){float kick=(float)(Math.exp(-age*.7)*kickStrength);e.setPitch(e.getPitch()-kick);}
+        double age=(double)mc.player.tickCount+e.getPartialTick()-kickAt;
+        if(age>=0&&age<6){
+            float kick=(float)(Math.exp(-age*.76)*kickStrength);
+            e.setPitch(e.getPitch()-kick);
+        }
+        double heat=0;
+        for(var fx:ACTIVE)if(fx.heat()!=null)heat=Math.max(heat,fx.heat().cameraPulse(
+                mc.gameRenderer.getMainCamera().getPosition(),(double)mc.player.tickCount+e.getPartialTick()-fx.at()));
+        if(heat>0)e.setPitch(e.getPitch()-(float)heat);
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
-        var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world){ACTIVE.clear();world=mc.level;return;}
-        double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);ACTIVE.removeIf(f->now<f.at||now-f.at>(f.data.event()==GunplayFeedbackPayload.HULL_STRIKE?HullStrikeVisuals.LIFE:f.data.event()==1?(f.data.weapon()==13?60:f.data.weapon()==14?20:24):f.data.weapon()==15?30:24));
+        var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world){ACTIVE.clear();world=mc.level;preparedAt=Long.MIN_VALUE;return;}
+        if(mc.player==null)return;
+        primeLauncher(mc);
+        double now=(double)mc.player.tickCount+e.getPartialTick().getGameTimeDeltaPartialTick(false);ACTIVE.removeIf(f->now<f.at||now-f.at>(f.data.event()==GunplayFeedbackPayload.HULL_STRIKE?HullStrikeVisuals.LIFE:f.data.event()==1?(f.heat()!=null?40:f.data.weapon()==13?60:f.data.weapon()==7?36:f.data.weapon()==5?31:f.data.weapon()==14?20:24):f.data.weapon()==15?30:24));
         if(ACTIVE.isEmpty())return;
         var pose=e.getPoseStack();var camera=e.getCamera().getPosition();var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(type);
         pose.pushPose();
         try(var effects=ShaderQuads.beginSpray(out)){
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=new Vec3(p.x(),p.y(),p.z()),end=new Vec3(p.endX(),p.endY(),p.endZ());
-                if(p.weapon()==15?!HelicopterCannonTrace.visibleFrom(camera,start,end,112):start.distanceToSqr(camera)>96*96)continue;
+                if(p.event()!=1&&!HelicopterCannonTrace.visibleFrom(camera,start,end,120))continue;
+                if(p.event()==1&&start.distanceToSqr(camera)>300*300)continue;
                 if (p.event() == GunplayFeedbackPayload.HULL_STRIKE) {
-                    HullStrikeVisuals.draw(pose, out, mc.level, p, start, end, age, fx.yaw, (float)(now - mc.level.getGameTime()));
+                    HullStrikeVisuals.draw(pose, out, mc.level, p, start, end, age, fx.yaw, (float)(now - mc.player.tickCount));
                     continue;
                 }
-                if(p.event()==1){explosion(pose,out,end,p,age);continue;}
+                if(p.event()==1){
+                    if(fx.heat()!=null)fx.heat().pressure(pose,out,camera,age,com.codex.blacklight.client.PresentationSettings.effects()>0);
+                    else explosion(pose,out,end,p,age);
+                    continue;
+                }
                 if(p.event()==2){if(age<10)impact(pose,out,end,p,age);continue;}
                 if(mc.level.getEntity(p.actor()) instanceof com.codex.blacklight.entity.MilitarySoldier soldier){
                     var muzzle=MILITARY_MUZZLES.get(soldier);
@@ -94,25 +142,15 @@ public final class GunplayVisuals {
                     var released=new Vec3(p.x(),p.y(),p.z());
                     ArmorBlast.muzzle(pose,out,start,released,end.subtract(released).normalize(),p.weapon(),
                             age,p.seed(),camera.distanceToSqr(released)<56*56);
-                }else if(age<1.8&&!local){double size=(GunplayEffects.cannon(p.weapon())?.85:GunplayEffects.bullet(p.weapon())?.23:.4)*(1-age/1.8);
-                    GunplayGeometry.rod(pose,out,start,start.add(axis.scale(size*2.2)),size*.45,0,0xffffc15b,LightTexture.FULL_BRIGHT);
-                    GunplayGeometry.rod(pose,out,start,start.add(axis.scale(size*1.2)),size*.24,0,0xfffff5c3,LightTexture.FULL_BRIGHT);
-                }
-                if(p.weapon()==15){
-                    double length=start.distanceTo(end),arrival=HelicopterCannonTrace.arrival(length);
-                    if(com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){
-                        double head=HelicopterCannonTrace.head(age,length),tail=HelicopterCannonTrace.tail(age,length);
-                        if(head>tail)GunplayGeometry.rod(pose,out,start.add(axis.scale(tail)),start.add(axis.scale(head)),.026,.012,0xffffd183,LightTexture.FULL_BRIGHT);
-                    }
-                    double impactAge=age-arrival;
+                }else if(age<1.9&&!local&&camera.distanceToSqr(start)<96*96)
+                    BallisticVisuals.flash(pose,out,start,axis,p.weapon(),age/1.9,p.seed(),false);
+                if(GunplayEffects.bullet(p.weapon())){
+                    if(com.codex.blacklight.config.GunplayClientConfig.TRACERS.get())
+                        BallisticVisuals.tracer(pose,out,start,end,axis,p.weapon(),age,camera);
+                    if(p.weapon()!=15&&camera.distanceToSqr(start)<28*28&&com.codex.blacklight.config.GunplayClientConfig.CASINGS.get())
+                        casing(pose,out,start,axis,p.seed(),age);
+                    double impactAge=age-BallisticVisuals.flightTime(p.weapon(),start.distanceTo(end));
                     if(p.impact()>0&&impactAge>=0&&impactAge<10)impact(pose,out,end,p,impactAge);
-                }else{
-                    if(GunplayEffects.bullet(p.weapon())){
-                        if(age<3&&com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){double length=start.distanceTo(end),head=Math.min(length,age*36+2),tail=Math.max(.5,head-7);
-                            if(head>tail)GunplayGeometry.rod(pose,out,start.add(axis.scale(tail)),start.add(axis.scale(head)),.009,.006,GunplayGeometry.alpha(0xffdf9e,1-age/3),LightTexture.FULL_BRIGHT);}
-                        if(com.codex.blacklight.config.GunplayClientConfig.CASINGS.get())casing(pose,out,start,axis,p.seed(),age);
-                    }
-                    if(p.impact()>0&&age<10)impact(pose,out,end,p,age);
                 }
             }
         }finally{pose.popPose();buffers.endBatch(type);}
@@ -122,17 +160,33 @@ public final class GunplayVisuals {
         ArmorCloud gas=null;
         for(var fx:ACTIVE){
             var p=fx.data;
-            if(p.weapon()<8||p.weapon()>11||p.event()!=0&&p.event()!=1)continue;
             double age=now-fx.at;
-            if(age<0||age>=(p.event()==1?23:14))continue;
+            if(age<0||p.event()>1||p.event()==0&&age>=14)continue;
+            if(p.event()==0&&GunplayEffects.bullet(p.weapon())){
+                if(p.impact()==0)continue;
+                Vec3 hit=new Vec3(p.endX(),p.endY(),p.endZ());
+                double impact=age-BallisticVisuals.flightTime(p.weapon(),hit.distanceTo(new Vec3(p.x(),p.y(),p.z())));
+                double distance=hit.distanceTo(camera);
+                if(impact>=0&&impact<6&&distance<=270){
+                    if(gas==null)gas=new ArmorCloud(pose,buffers);
+                    double t=impact/6,scale=(p.weapon()==15?1.7:p.weapon()==2||p.weapon()==12?1.17:.9)*(1+Math.min(1.6,distance*.014));
+                    var at=hit.subtract(camera).add(0,.06+t*.24,0);
+                    if(p.impact()!=2&&impact<2)gas.sprite(at,scale*1.14,.83,0,29,0xffe3ae,.87*(1-impact/2),false);
+                    gas.sprite(at,scale*(.3+.64*t),.65+t*.42,(p.seed()&7)+t*.8,30,
+                            p.impact()==2?0xa0282a:p.impact()==3?0xffb350:0xf7ecdb,(1-t)*.89,false);
+                }
+                continue;
+            }
+            if(p.event()==0&&(p.weapon()<8||p.weapon()>11))continue;
             var start=new Vec3(p.x(),p.y(),p.z());
             var end=new Vec3(p.endX(),p.endY(),p.endZ());
             if(p.event()==1){
-                if(end.distanceToSqr(camera)>96*96)continue;
+                if(end.distanceToSqr(camera)>300*300)continue;
                 var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();
                 if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
                 if(gas==null)gas=new ArmorCloud(pose,buffers);
-                gas.shell(end.subtract(camera),normal,p.weapon(),age,p.seed());
+                if(fx.heat()!=null)fx.heat().gas(gas,camera,age);
+                else BallisticVisuals.detonation(gas,end.subtract(camera),normal,p,age);
             }else if(start.distanceToSqr(camera)<56*56){
                 if(gas==null)gas=new ArmorCloud(pose,buffers);
                 gas.muzzle(start.subtract(camera),end.subtract(start).normalize(),p.weapon(),age,p.seed());
@@ -142,20 +196,38 @@ public final class GunplayVisuals {
     }
     private static void casing(PoseStack pose,VertexConsumer out,Vec3 start,Vec3 axis,long seed,double age){
         var right=axis.cross(new Vec3(0,1,0)).normalize();double t=age/20;
-        var p=start.subtract(axis.scale(.32)).add(right.scale(.15+t*(1.1+(seed&3)*.12))).add(0,.08+t*.9-t*t*2.8,0);
-        if(t>.9)return;var direction=new Vec3(Math.sin(seed+age*.7),Math.cos(age*.6),Math.cos(seed+age*.7)).scale(.045);
-        GunplayGeometry.rod(pose,out,p.subtract(direction),p.add(direction),.014,.014,GunplayGeometry.alpha(0xd2b06a,Math.min(1,(1.1-t)*4)),0x00b000b0);
+        double scale=.68+(seed&3)*.04;
+        var p=start.subtract(axis.scale(.25)).add(right.scale(.13+t*(1.38+(seed&3)*.12))).add(0,.033+t*1.05-t*t*3.65,0);
+        if(t>.78)return;
+        double roll=(seed&255)+age*1.26;
+        var spin=axis.scale(Math.cos(roll)).add(right.scale(Math.sin(roll)*.74)).add(0,Math.sin(roll)*.65,0);
+        var tail=p.subtract(spin.scale(.036*scale));
+        var nose=p.add(spin.scale(.031*scale));
+        double fade=Math.min(1,(.78-t)*6);
+        GunplayGeometry.rod(pose,out,tail,nose,.011*scale,.009*scale,GunplayGeometry.alpha(0xd7a049,fade),0x00c000a0);
+        GunplayGeometry.rod(pose,out,tail,tail.add(spin.scale(.008*scale)),.013*scale,.013*scale,
+                GunplayGeometry.alpha(0xffdf91,fade),0x00e000b0);
     }
     private static void impact(PoseStack pose,VertexConsumer out,Vec3 end,GunplayFeedbackPayload p,double age){
         var n=new Vec3(p.nx(),p.ny(),p.nz()).normalize();if(n.lengthSqr()<.01)n=new Vec3(0,1,0);
         var u=n.cross(new Vec3(0,1,0));if(u.lengthSqr()<.01)u=new Vec3(1,0,0);u=u.normalize();var v=n.cross(u);double t=age/20;
         int rgb=p.impact()==2?0x872b34:p.impact()==3?0xffd490:0xa19b8c;
         double force=p.impact()==3?Math.clamp(p.size(),.5,3):1;
-        for(int i=0;i<(p.impact()==3?6+(int)(force*4):4);i++){
+        if(p.event()==0){
+            double bore=p.weapon()==15?2.0:p.weapon()==2||p.weapon()==12?1.3:p.weapon()==1?.98:1.19;
+            double distance=end.distanceTo(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition());
+            force*=bore*(1+Math.min(1.4,distance/90.0));
+            if(age<1.75){
+                double core=(1-age/1.75)*force*.17;
+                GunplayGeometry.box(pose,out,end.add(n.scale(.035)),core,core,core,
+                        GunplayGeometry.alpha(p.impact()==2?0xbd4941:0xffe6ab,.82),LightTexture.FULL_BRIGHT);
+            }
+        }
+        for(int i=0;i<(p.impact()==3?6+(int)(force*4):p.weapon()==15?12:6);i++){
             double a=i*2.399+(p.seed()&15),speed=(.55+i*.12)*force;var d=u.scale(Math.cos(a)*speed).add(v.scale(Math.sin(a)*speed)).add(n.scale(.8*force));
             var head=end.add(n.scale(.025)).add(d.scale(t)).add(0,-t*t*1.8,0);
-            if(p.impact()==3)GunplayGeometry.rod(pose,out,head.subtract(d.scale(.025)),head,.009,0,GunplayGeometry.alpha(rgb,1-age/10),LightTexture.FULL_BRIGHT);
-            else GunplayGeometry.box(pose,out,head,.025,.025,.025,GunplayGeometry.alpha(rgb,1-age/10),0x00b000b0);
+            if(p.impact()==3)GunplayGeometry.rod(pose,out,head.subtract(d.scale(.084)),head,.019*force,0,GunplayGeometry.alpha(rgb,1-age/10),LightTexture.FULL_BRIGHT);
+            else GunplayGeometry.box(pose,out,head,.059*force,.043*force,.047*force,GunplayGeometry.alpha(rgb,1-age/10),0x00b000b0);
         }
         if(p.impact()==3&&age<2){double flash=(1-age/2)*.09*force;
             GunplayGeometry.rod(pose,out,end.add(n.scale(.025)),end.add(n.scale(.10*force)),flash,0,GunplayGeometry.alpha(0xffeed0,1-age/2),LightTexture.FULL_BRIGHT);}
@@ -171,30 +243,20 @@ public final class GunplayVisuals {
         }
     }
     private static void explosion(PoseStack pose,VertexConsumer out,Vec3 at,GunplayFeedbackPayload p,double age){
-        boolean hellfire=p.weapon()==13,rapid=p.weapon()==14;double radius=Math.max(.5,p.size()),t=age/20,fade=Math.max(0,1-age/(hellfire?60:rapid?20:24));boolean infected=p.weapon()==7;
-        var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
-        if(p.weapon()>=8&&p.weapon()<=11){
-            ArmorBlast.shellHit(pose,out,at,normal,p.weapon(),age,p.seed(),
-                    Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(at)<60*60);
-            return;
-        }
-        var side=normal.cross(new Vec3(0,1,0));if(side.lengthSqr()<.01)side=new Vec3(1,0,0);side=side.normalize();var up=normal.cross(side);
-        if(age<5){double r=radius*.32*(1-age/5);GunplayGeometry.box(pose,out,at.add(normal.scale(.12)),r,r,r,GunplayGeometry.alpha(infected?0x8d2856:0xfff0c6,1-age/5),LightTexture.FULL_BRIGHT);}
-        if(age<8)for(int i=0;i<7;i++){
-            double angle=i*2.399+(p.seed()&7)*.13,reveal=Math.min(1,(age+.3)/2),decay=1-age/8;
-            var direction=normal.scale(.8).add(side.scale(Math.cos(angle)*.65)).add(up.scale(Math.sin(angle)*.65)).normalize();
-            var from=at.add(normal.scale(.08));var to=from.add(direction.scale(radius*(.35+(i%3)*.09)*reveal));
-            GunplayGeometry.rod(pose,out,from,to,radius*.10*decay,.005,GunplayGeometry.alpha(infected?0xa63857:i%2==0?0xffb84c:0xe9752d,decay*.8),LightTexture.FULL_BRIGHT);
-        }
-        for(int i=0;i<9;i++){
-            double a=i*Math.PI*2/9+(p.seed()&7)*.13;var radial=new Vec3(Math.cos(a),0,Math.sin(a));
-            double spread=radius*(.2+t*(hellfire?.55:.95));var smoke=at.add(radial.scale(spread)).add(0,.15+t*(.7+(i%3)*.2),0);
-            double size=(.12+t*(hellfire?.23:.38))*radius;
-            GunplayGeometry.box(pose,out,smoke,size,size*.8,size,GunplayGeometry.alpha(infected?0x542832:i%2==0?0x68615b:0x918471,fade*.42),0x00900090);
-            if(age<11){var debris=at.add(radial.scale(t*(2.2+radius*.4))).add(0,.2+t*(1.7+i%3)-t*t*4,0);
-                GunplayGeometry.box(pose,out,debris,.075,.06,.075,GunplayGeometry.alpha(0x766b60,Math.max(0,1-age/14)),0x00b000b0);}
-            if(rapid?age>=9&&age<12:age<7){double head=rapid?2+4*Math.min(1,age-9):hellfire?hellfireFront(age):radius*Math.min(1,age/6);double ringFade=rapid?(12-age)/3:1-age/7;
-                GunplayGeometry.rod(pose,out,at.add(radial.scale(head*.7)).add(0,.03,0),at.add(radial.scale(head)).add(0,.03,0),.016,.004,GunplayGeometry.alpha(0xd2c1a0,ringFade),LightTexture.FULL_BRIGHT);}
+        var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();
+        if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
+        boolean close=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(at)<60*60;
+        BallisticVisuals.fragments(pose,out,at,normal,p.weapon(),age,p.seed(),close);
+        if(p.weapon()!=13&&p.weapon()!=14)return;
+        boolean rapid=p.weapon()==14;
+        if(rapid?age>=9&&age<12:age<7){
+            double head=rapid?2+4*Math.min(1,age-9):hellfireFront(age);
+            double fade=rapid?(12-age)/3:1-age/7;
+            for(int i=0;i<16;i++){
+                var radial=new Vec3(Math.cos(i*Math.PI/8),0,Math.sin(i*Math.PI/8));
+                GunplayGeometry.rod(pose,out,at.add(radial.scale(head*.73)).add(0,.07,0),
+                        at.add(radial.scale(head)).add(0,.07,0),.044,.009,GunplayGeometry.alpha(0xffd8af,fade),LightTexture.FULL_BRIGHT);
+            }
         }
     }
     /** Source Hit radius knots; cosmetics interpolate between the authored boundaries. */

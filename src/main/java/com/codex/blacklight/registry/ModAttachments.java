@@ -141,6 +141,8 @@ public final class ModAttachments {
     /** Mirror of the blacklightPrototypeHunger game rule for the HUD and sprint gate. Not saved. */
     public static final Supplier<AttachmentType<Boolean>> PROTOTYPE_HUNGER=ATTACHMENTS.register("prototype_hunger",()->AttachmentType.builder(()->false).sync((holder,to)->holder==to,net.minecraft.network.codec.ByteBufCodecs.BOOL).build());
     public static final Supplier<AttachmentType<Integer>> DISMEMBER=ATTACHMENTS.register("dismember",()->AttachmentType.builder(()->0).sync(net.minecraft.network.codec.ByteBufCodecs.VAR_INT).build());
+    /** Temporary combat injuries. Server-side penalties are transient too. */
+    public static final Supplier<AttachmentType<Integer>> BATTLE_WOUNDS=ATTACHMENTS.register("battle_wounds",()->AttachmentType.builder(()->0).sync(net.minecraft.network.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.combat.HitReaction>> HIT_REACTION=ATTACHMENTS.register("hit_reaction",
             ()->AttachmentType.builder(()->com.codex.blacklight.combat.HitReaction.EMPTY).sync(com.codex.blacklight.combat.HitReaction.CODEC).build());
     /** ParasiteSystem bits: 1 suppressed, 2 apex. Survives death and is synced for the HUD. */

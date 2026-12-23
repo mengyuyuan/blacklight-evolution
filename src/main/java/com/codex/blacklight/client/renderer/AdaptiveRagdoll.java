@@ -63,7 +63,7 @@ public final class AdaptiveRagdoll {
     private record History(double time,Map<Object,Node> nodes) {}
     record Node(Object key,Object parent,Vec3 pivot,Quaternionf rotation,int region) {}
     private AdaptiveRagdoll() {}
-    public static void invalidateModels(){anyFrameActive=false;scene=null;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
+    public static void invalidateModels(){anyFrameActive=false;PhysicsDeathBridge.clear();scene=null;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
     /** Preserve a small terrain accommodation when the native renderer takes over,
      * then settle smoothly to that renderer's own pose. Never move gameplay state. */
     public static Vec3 recoveryOffset(LivingEntity entity,float partial){
@@ -71,9 +71,20 @@ public final class AdaptiveRagdoll {
         return release.offset.scale(RagdollRecovery.releaseWeight(entity.level().getGameTime()+partial-release.at));
     }
 
+    static boolean waitingForCut(LivingEntity victim) {
+        var pending = PENDING.get(victim);
+        if (pending==null) return false;
+        for (var hit : pending.hits) if (hit.fatal() && (!hit.planes().isEmpty() || hit.severMask()!=0)) return true;
+        return false;
+    }
+    static boolean ownsDeath(LivingEntity victim) {
+        var body=BODIES.get(victim);
+        return replacesDeathPoof(victim) || body!=null && (body.deadAt>=0 || victim.isDeadOrDying())
+                && (body.appliedCuts>0 || body.materialIncisions>0 || body.components>1);
+    }
     public static boolean replacesDeathPoof(LivingEntity victim){
         var body=BODIES.get(victim);
-        return QuillOrgan.consumedRemains(victim) || body!=null && (body.quill!=null || body.pressed || body.rupturedRegion!=0);
+        return QuillOrgan.consumedRemains(victim) || body!=null && (body.quill!=null || body.pressed || body.rupturedRegion!=0 || body.appliedCuts>0);
     }
     public static boolean supports(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return supports(owner);
@@ -325,7 +336,7 @@ public final class AdaptiveRagdoll {
     }
     private static void reset(){
         var level=Minecraft.getInstance().level;
-        if(scene!=level){scene=level;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
+        if(scene!=level){if(scene!=null)PhysicsDeathBridge.clear();scene=level;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
     }
     private static void releaseNativeBoss(LivingEntity e){
         BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);COOLDOWN.remove(e);
@@ -2750,6 +2761,7 @@ public final class AdaptiveRagdoll {
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         reset();var mc=Minecraft.getInstance();if(scene==null||mc.isPaused())return;long now=scene.getGameTime();
+        PhysicsDeathBridge.tick(scene,now);
         for(var e:new ArrayList<>(NATIVE_FATAL.keySet()))resumeNativeFatal(e);
         PENDING.entrySet().removeIf(e->e.getKey().isRemoved()||e.getKey().isInvisible()
                 ||com.codex.blacklight.registry.ModAttachments.peekData(e.getKey(),com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
@@ -2778,6 +2790,7 @@ public final class AdaptiveRagdoll {
     }
     @SubscribeEvent public static void corpses(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        PhysicsDeathBridge.afterEntities();
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&!b.entity.isInvisible()&&b.entity.level()==mc.level)
             b.render(event.getPoseStack().last().pose(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),event.getPartialTick().getGameTimeDeltaPartialTick(false));

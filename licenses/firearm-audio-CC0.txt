@@ -16,6 +16,7 @@ https://opengameart.org/content/cannon-fire
 Selected originals: cannon_fire.ogg, cannon_fire_0.ogg.
 
 License: https://creativecommons.org/publicdomain/zero/1.0/
-Original mono OGG files are retained. WAV recordings were converted only to
-mono OGG Vorbis for Minecraft playback. Asset hashes, lengths and the mapping
-to repository files are recorded in docs/assets/firearm-audio-sources.json.
+The mono OGG Vorbis recordings include six peak-limited game mixes.
+Their source and output hashes, lengths and processing details are listed in
+docs/assets/firearm-audio-sources.json. The separate synthesized cues made by
+tools/build_arsenal_audio.py use no samples from these recordings.

@@ -260,7 +260,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                         skinMatrices,skinNormals,rightBiological,leftBiological);
                 return;
             }
-            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                 for(var piece:pieces) {
                     BakedVertex[] verts=piece.vertices;
                     if(!piece.visibility.visible) {
@@ -411,7 +411,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         try{
             BlacklightBoneRendering.skeletonFrame(stack);
             var out=buffers.getBuffer(RenderType.entityCutout(JacketLayer.FABRIC));
-            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+            try(var group=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                 for(var piece:jacketParts){
                     var p=piece.panel();
                     if(p.anatomy()==ConsumeAnatomy.LEFT_LEG || p.anatomy()==ConsumeAnatomy.RIGHT_LEG){
@@ -441,7 +441,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     }
     private void renderBaked(BakedVertex[] verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color,
                              float spread,float flap) {
-        try(var page=verts.length%4==0?com.codex.blacklight.client.renderer.ShaderQuads.begin(out):null){
+        try(var page=verts.length%4==0?com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out):null){
             renderBaked(verts,stack,out,light,overlay,color,spread,flap,page);
         }
     }
@@ -474,7 +474,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             stack.last().transformNormal(normal,normal);
             // Position and normal are already in the entity render frame.
             if(page!=null)page.vertex(position.x,position.y,position.z,color,v.u,v.v,overlay,light,normal.x,normal.y,normal.z);
-            else out.addVertex(position.x,position.y,position.z).setColor(color).setUv(v.u,v.v).setOverlay(overlay).setLight(light).setNormal(normal.x,normal.y,normal.z);
+            else out.addVertex(position.x,position.y,position.z,color,v.u,v.v,overlay,light,normal.x,normal.y,normal.z);
         }
     }
 }

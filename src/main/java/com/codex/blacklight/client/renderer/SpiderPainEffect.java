@@ -32,7 +32,10 @@ public final class SpiderPainEffect {
         if(!event.getLevel().isClientSide()||!Minecraft.getInstance().isSameThread())return;
         WATCHED.remove(event.getEntity().getId());
     }
-    private record Pulse(Vec3 start, Vec3 end, float radius, float strength, float age, GoddessBubbleRenderer.Shell shell, float sonicCos) {
+    private record Pulse(Vec3 start, Vec3 end, float radius, float strength, float age, GoddessBubbleRenderer.Shell shell, float sonicCos,boolean thermal) {
+        Pulse(Vec3 start,Vec3 end,float radius,float strength,float age,GoddessBubbleRenderer.Shell shell,float sonicCos){
+            this(start,end,radius,strength,age,shell,sonicCos,false);
+        }
         Pulse(Vec3 start,Vec3 end,float radius,float strength,float age,GoddessBubbleRenderer.Shell shell){
             this(start,end,radius,strength,age,shell,-1F);
         }
@@ -42,6 +45,7 @@ public final class SpiderPainEffect {
     private static int width = -1, height = -1;
     private static boolean failed;
     private static long lastVisible;
+    private static long heatDepthFrame = -1;
     private SpiderPainEffect() {}
 
     static void collect(EncounterMob boss, float partial) {
@@ -65,6 +69,25 @@ public final class SpiderPainEffect {
         pending.put(id,new Pulse(shape.center(),shape.center(),bound,strength,age,shape));
     }
 
+    // A volley incurs at most one extra world pass. Keep the most visible hot front.
+    private static final int HEAT_KEY=Integer.MIN_VALUE;
+    static void warmHeat(){
+        if(!failed&&com.codex.blacklight.config.GunplayClientConfig.HEAT_DISTORTION.get()>0)lastVisible=System.nanoTime();
+    }
+    static void heat(Vec3 center,double radius,double age,double distanceSquared) {
+        if(failed||age<0||age>=36||distanceSquared>108*108)return;
+        float strength=(float)(com.codex.blacklight.config.GunplayClientConfig.HEAT_DISTORTION.get()
+                *Math.min(1,Math.max(0,(108-Math.sqrt(distanceSquared))/36)));
+        if(strength<.01f)return;
+        var previous=pending.get(HEAT_KEY);
+        if(previous!=null){
+            var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            if(previous.strength()/(1+previous.start().distanceToSqr(camera))>=strength/(1+distanceSquared))return;
+        }
+        warmHeat();
+        pending.put(HEAT_KEY,new Pulse(center,center,(float)radius,strength,(float)age,null,-1F,true));
+    }
+
     private static void vector(String name,Vector3f v){
         uniform(name+"X",v.x);uniform(name+"Y",v.y);uniform(name+"Z",v.z);
     }
@@ -78,10 +101,52 @@ public final class SpiderPainEffect {
     }
 
     private static void release() {
+        heatDepthFrame = -1;
         if (chain == null) return;
         chain.close(); chain = null;
         width = height = -1;
         Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
+    }
+
+    private static void prepareChain(Minecraft mc) throws java.io.IOException {
+        var main=mc.getMainRenderTarget();
+        if (chain == null) {
+            chain = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
+                    ResourceLocation.fromNamespaceAndPath("blacklight", "shaders/post/greene_refraction.json"));
+            width = height = -1;
+        }
+        if (width != main.width || height != main.height) {
+            width = main.width; height = main.height;
+            chain.resize(width, height);
+        }
+    }
+
+    /** Shader packs can composite the hand with the world, then clear depth before the HUD.
+     * Borrow the existing swap target's depth attachment until our first pass overwrites it.
+     * No CPU readback or extra full-resolution render target is needed. */
+    public static void preserveHeatDepth(){
+        heatDepthFrame=-1;
+        if(failed||!pending.containsKey(HEAT_KEY)||!com.codex.blacklight.client.ShaderPackCompat.active())return;
+        var mc=Minecraft.getInstance();
+        var main=mc.getMainRenderTarget();
+        int draw=GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int read=GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING);
+        try{
+            prepareChain(mc);
+            var swap=chain.getTempTarget("swap");
+            if(swap==null||swap.width!=main.width||swap.height!=main.height)return;
+            if(main.isStencilEnabled()&&!swap.isStencilEnabled())swap.enableStencil();
+            if(swap.isStencilEnabled()!=main.isStencilEnabled())return;
+            swap.copyDepthFrom(main);
+            heatDepthFrame=com.codex.blacklight.client.ShaderPackCompat.renderFrame();
+        }catch(Exception ex){
+            failed=true;
+            release();
+            BlacklightNeoMod.LOGGER.error("Thermal refraction could not prepare the scene depth",ex);
+        }finally{
+            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER,read);
+            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER,draw);
+        }
     }
 
     public static boolean hasPendingWork(){
@@ -118,7 +183,10 @@ public final class SpiderPainEffect {
             if (chain != null || failed) return;
             // Compile and prime the driver while the shell is idle, before players have to dodge the first cast.
         }
-        var pulses = List.copyOf(pending.values());
+        var pulses = new java.util.ArrayList<Pulse>(pending.size());
+        var heat=pending.remove(HEAT_KEY);
+        if(heat!=null)pulses.add(heat);
+        pulses.addAll(pending.values());
         pending.clear();
         if (failed) return;
         // AFTER_LEVEL follows the shader pack's world composite and precedes vanilla's hand depth clear.
@@ -145,15 +213,7 @@ public final class SpiderPainEffect {
         boolean saved = false;
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            if (chain == null) {
-                chain = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
-                        ResourceLocation.fromNamespaceAndPath("blacklight", "shaders/post/greene_refraction.json"));
-                width = height = -1;
-            }
-            if (width != main.width || height != main.height) {
-                width = main.width; height = main.height;
-                chain.resize(width, height);
-            }
+            prepareChain(mc);
             saved = com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
             uniform("ProjX", proj.m00()); uniform("ProjY", proj.m11());
             uniform("OffsetX", proj.m20()); uniform("OffsetY", proj.m21());
@@ -167,10 +227,18 @@ public final class SpiderPainEffect {
                 com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             }
             for (var pulse : pulses) {
+                if(pulse.thermal()&&heatDepthFrame==com.codex.blacklight.client.ShaderPackCompat.renderFrame()){
+                    main.copyDepthFrom(chain.getTempTarget("swap"));
+                    heatDepthFrame=-1;
+                }
                 var start = toView(pulse.start(), camera, view);
                 var end = toView(pulse.end(), camera, view);
                 var shell=pulse.shell();
-                uniform("Inward",pulse.sonicCos()>=0?2F:shell==null?0F:1F);
+                uniform("Inward",pulse.thermal()?3F:pulse.sonicCos()>=0?2F:shell==null?0F:1F);
+                if(pulse.thermal()){
+                    vector("Up",view.transformDirection(new Vector3f(0,1,0)));
+                    vector("Right",view.transformDirection(new Vector3f(1,0,0)));
+                }
                 if(pulse.sonicCos()>=0)uniform("Contact",pulse.sonicCos());
                 if(shell!=null){
                     vector("Axis",shell.axes().toVector3f());

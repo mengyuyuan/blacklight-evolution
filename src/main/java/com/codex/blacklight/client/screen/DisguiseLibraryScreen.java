@@ -1,5 +1,6 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.disguise.MorphLoadout;
 import com.codex.blacklight.apex.ApexMorphLimits;
 import com.codex.blacklight.client.ApexClientState;
 import com.codex.blacklight.client.BlacklightUi;
@@ -95,6 +96,7 @@ public final class DisguiseLibraryScreen extends Screen {
     private DisguiseLibrary library = DisguiseLibrary.EMPTY;
     private List<IndexedEntry> visibleEntries = List.of();
     private DisguiseIdentity modalTarget = DisguiseIdentity.EMPTY;
+    private int organCycleSlot = -1;
     private String searchQuery = "";
     private FilterMode filterMode = FilterMode.ALL;
     private SortMode sortMode = SortMode.RECENT;
@@ -207,7 +209,7 @@ public final class DisguiseLibraryScreen extends Screen {
                     || MorphBodyManager.isColossalFlier(effType, id.profile().stats())
                     || id.profile().stats().flyingSpeed() > 0.05F;
             case AQUATIC -> MorphMovementProfile.isAquaticType(effType)
-                    || id.profile().skills().stream().anyMatch(s ->
+                    || id.activeSkills().stream().anyMatch(s ->
                             MorphSkillExtractor.classifyFamily(s) == MorphSkillExtractor.SkillFamily.SWIM
                                     || "preset:dolphin_dash".equals(s.skillId())
                                     || "preset:guardian_beam".equals(s.skillId())
@@ -343,7 +345,8 @@ public final class DisguiseLibraryScreen extends Screen {
                 addRenderableWidget(Button.builder(Component.literal("✕"), b -> closeModal())
                         .bounds(modalLeft + modalW - 24, modalTop + 6, 18, 18).build(TutorialButton::new));
 
-                List<CapturedSkill> skills = cur.profile().skills();
+                List<CapturedSkill> skills = cur.activeSkills();
+                organCycleSlot = MorphLoadout.cycleSlot(cur);
                 int skillTop = modalTop + 102;
                 int skillBottom = modalTop + modalH - 56;
                 int rowStep = 20;
@@ -362,6 +365,15 @@ public final class DisguiseLibraryScreen extends Screen {
                         capturingSkillIndex = (capturingSkillIndex == skillIdx) ? -1 : skillIdx;
                         rebuild();
                     }).bounds(modalLeft + modalW - btnW - 10, y + 1, btnW, 18).build(TutorialButton::new));
+                    if(skillIdx==organCycleSlot) {
+                        addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.organ_cycle"), b -> {
+                            capturingSkillIndex=-1;
+                            PacketDistributor.sendToServer(new MorphPayloads.MorphLibraryActionPayload(
+                                    library.revision(),selected,MorphLoadout.CYCLE));
+                        }).tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
+                                "screen.blacklight.organ_cycle_hint",MorphLoadout.nextName(cur))))
+                                .bounds(modalLeft + modalW - btnW - 56,y+1,43,18).build(TutorialButton::new));
+                    }
                 }
 
                 int row1W = Math.max(56, (modalW - 28) / 3);
@@ -761,7 +773,7 @@ public final class DisguiseLibraryScreen extends Screen {
                     g.drawString(font, BlacklightUi.fit(font, badge, tw), tx, ty, badgeCol, false);
                     ty += font.lineHeight + 3;
 
-                    int skillCnt = identity.profile().skills().size();
+                    int skillCnt = identity.activeSkills().size();
                     String sub = !st.isEmpty()
                             ? Component.translatable("screen.blacklight.library_stats.short", Math.round(st.maxHealth()), skillCnt).getString()
                             : Component.translatable("screen.blacklight.library_stats.skills_only", skillCnt).getString();
@@ -861,7 +873,7 @@ public final class DisguiseLibraryScreen extends Screen {
 
         g.fill(modalLeft + 10, modalTop + 94, modalLeft + modalW - 10, modalTop + 95, BlacklightUi.LINE);
 
-        List<CapturedSkill> skills = profile.skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         int maxSlots = ApexMorphLimits.forStage(ApexClientState.effectiveMorphStage(minecraft.player), ApexClientState.active()).maxSkillSlots();
         int skillTop = modalTop + 102;
         int skillBottom = modalTop + modalH - 56;
@@ -882,8 +894,8 @@ public final class DisguiseLibraryScreen extends Screen {
 
                 CapturedSkill sk = skills.get(i);
                 int effectiveCd = effectiveCooldownTicks(sk);
-                String line = (sk.skillId().startsWith("organ:")?"[器官]":kindTag(sk.kind())) + " " + sk.displayName() + " · " + String.format(Locale.ROOT, "%.1fs", effectiveCd / 20.0F);
-                int maxTextW = Math.max(40, modalW - btnW - 30);
+                String line = (sk.skillId().startsWith("organ:")?Component.translatable("morph.blacklight.organ").getString():kindTag(sk.kind())) + " " + MorphOrgans.skillName(sk) + " · " + String.format(Locale.ROOT, "%.1fs", effectiveCd / 20.0F);
+                int maxTextW = Math.max(40, modalW - btnW - 30 - (i==organCycleSlot?46:0));
                 g.drawString(font, BlacklightUi.fit(font, line, maxTextW), modalLeft + 16, y + 5, 0xFFEDE2E4, false);
             }
             if (skills.size() > maxRows && shownCount > 0) {
@@ -926,17 +938,17 @@ public final class DisguiseLibraryScreen extends Screen {
         }
 
         for(String trait:MorphOrgans.details(identity)) lines.add(new TipLine(trait,0xFF9FDFCA));
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         if (!skills.isEmpty()) {
             lines.add(new TipLine(Component.translatable("screen.blacklight.library_tip.skills_header", skills.size()).getString(), 0xFFFFD166));
             for (CapturedSkill sk : skills) {
                 int cd = effectiveCooldownTicks(sk);
                 String skText = "  [" + MorphKeyRouter.keyLabel(sk.boundKeyCode()) + "] "
-                        + (sk.skillId().startsWith("organ:")?"[器官]":"[原生]") + " " + sk.displayName()
+                        + Component.translatable(sk.skillId().startsWith("organ:")?"morph.blacklight.organ":"morph.blacklight.native").getString() + " " + MorphOrgans.skillName(sk)
                         + String.format(Locale.ROOT, " (%.1fs)", cd / 20.0F);
                 lines.add(new TipLine(skText, 0xFFEDE2E4));
                 if (sk.skillId().startsWith("organ:") && !sk.meta().isBlank()) {
-                    lines.add(new TipLine("     " + sk.meta(), 0xFFFFAC98));
+                    lines.add(new TipLine("     " + MorphOrgans.skillHint(sk), 0xFFFFAC98));
                 }
             }
         } else {

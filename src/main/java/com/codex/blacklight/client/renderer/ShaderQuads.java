@@ -29,6 +29,7 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     final ImpactSpray.PackedRing sprayRing = new ImpactSpray.PackedRing();
     final GunplayGeometry.PackedShape rounds = new GunplayGeometry.PackedShape(this);
     private boolean unsupported;
+    private int blockSize = COUNT;
 
     private ShaderQuads(MethodHandle lookup,MethodHandle push){this.lookup=lookup;this.push=push;}
     private static final class OptionalApi {
@@ -102,9 +103,16 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         return begin(out,true);
     }
 
+    /** Only for entity materials using NEW_ENTITY. Does not depend on the combat crowd budget. */
+    public static ShaderQuads beginModel(VertexConsumer out) {
+        return begin(out,false,true);
+    }
     private static ShaderQuads begin(VertexConsumer out,boolean spray){
-        if(DISABLED||active!=null||!(out instanceof BufferBuilder)
-                ||(spray ? !ShaderPackCompat.active() : !BattleFrames.shaderView()&&!ShaderPackCompat.shadowPass()))return null;
+        return begin(out,spray,false);
+    }
+    private static ShaderQuads begin(VertexConsumer out,boolean spray,boolean model){
+        if(DISABLED || active!=null || out==null || !model && !(out instanceof BufferBuilder)
+                ||!model && (spray ? !ShaderPackCompat.active() : !BattleFrames.shaderView()&&!ShaderPackCompat.shadowPass()))return null;
         var batch=OptionalApi.INSTANCE;
         if(batch==null||batch.unsupported)return null;
         try{batch.writer=(Object)batch.lookup.invokeExact(out);}
@@ -114,7 +122,7 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
             return null;
         }
         if(batch.writer==null)return null;
-        batch.target=out;
+        batch.bindTarget(out);
         active=batch;
         return batch;
     }
@@ -147,6 +155,27 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         put(i+WORDS*2,c.x,c.y,c.z,color,u2,v2,overlay,light,normal);
         put(i+WORDS*3,d.x,d.y,d.z,color,u3,v3,overlay,light,normal);
     }
+    /** Emit the exact closing corner of a triangular model face without recomputing light, UV or normal. */
+    public void closeTriangle() {
+        if ((used & 3)!=3) throw new IllegalStateException("Expected three triangle vertices");
+        System.arraycopy(page,(used-1)*WORDS,page,used*WORDS,WORDS);
+        used++;
+    }
+    /** A flat-shaded triangle is one complete quad, including its duplicated final corner. */
+    public void triangle(float[] xyz, int[] at, int index, int color, float[][] uv, int overlay, int light,
+                         float nx, float ny, float nz) {
+        if (used==COUNT) flush();
+        int offset = used * WORDS;
+        int normal = CrowdStream.packNormal(nx,ny,nz);
+        int abgr = CrowdStream.abgr(color);
+        for (int i=0; i<3; i++) {
+            int p = at[index+i];
+            put(offset,xyz[p],xyz[p+1],xyz[p+2],abgr,uv[i][0],uv[i][1],overlay,light,normal);
+            offset += WORDS;
+        }
+        System.arraycopy(page,offset-WORDS,page,offset,WORDS);
+        used+=4;
+    }
     private void put(int i,float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
         page[i]=Float.floatToRawIntBits(x);
         page[i+1]=Float.floatToRawIntBits(y);
@@ -158,17 +187,26 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         page[i+7]=light;
         page[i+8]=normal;
     }
+    private void bindTarget(VertexConsumer out) {
+        target = out;
+        // Only composite consumers need a bounded scratch frame for each delegated push.
+        blockSize = out instanceof BufferBuilder ? COUNT : 128;
+    }
+
     private void flush(){
         int n=used;used=0;
         if(n==0)return;
         if((n&3)!=0)throw new IllegalStateException("Incomplete model quad");
         data.clear().put(page,0,n*WORDS).flip();
-        try(var stack=MemoryStack.stackPush()){
-            push.invokeExact(writer,stack,MemoryUtil.memAddress(data),n);
+        // Outline and glint writers may duplicate the input onto LWJGL's stack for each delegate.
+        int block = blockSize;
+        long base = MemoryUtil.memAddress(data);
+        for (int at=0; at<n; at+=block) try(var stack=MemoryStack.stackPush()){
+            push.invokeExact(writer,stack,base+(long)at*WORDS*4,Math.min(n-at,block));
         }catch(RuntimeException|Error error){throw error;}
         catch(Throwable error){throw new IllegalStateException("Could not submit model quads",error);}
     }
     @Override public void close(){
-        try{flush();}finally{target=null;writer=null;active=null;}
+        try{flush();}finally{target=null;writer=null;blockSize=COUNT;active=null;}
     }
 }

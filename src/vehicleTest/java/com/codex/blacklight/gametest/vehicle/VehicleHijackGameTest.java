@@ -29,8 +29,16 @@ public final class VehicleHijackGameTest {
         h.runAfterDelay(40,()->{
             var resources=v.inventory().snapshot();float hp=v.health();int reserve=driver.reserveAmmo(),magazine=driver.magazineAmmo();var driverId=driver.getUUID();var vehicleId=v.getUUID();
             h.assertTrue(VehicleHijackSystem.request(p,v),"real on-foot prototype begins extraction of the actual AI driver");
-            h.runAfterDelay(35,()->{try(f){
-                h.assertTrue(p.getVehicle()==v&&v.getUUID().equals(vehicleId)&&!VehicleHijackSystem.active(p),"the same actual vehicle transfers its real driving seat exactly once");
+            atGripTick(h,v,a->a.complete()-2,()->{
+                h.assertTrue(v.boarding()!=null&&v.controlLocked()&&VehicleHijackSystem.active(p)
+                        &&v.controlLease(p.getUUID())==null&&v.playerOwner()==null,
+                        "APC controls stay locked while the rider clears the hatch");
+            });
+            atGripTick(h,v,a->a.complete()+2,()->{try(f){
+                h.assertTrue(p.getVehicle()==v&&v.getUUID().equals(vehicleId)&&!VehicleHijackSystem.active(p)
+                        &&v.occupant(VehicleDefinition.Job.DRIVER)==p&&p.getUUID().equals(v.playerOwner())
+                        &&v.controlLease(p.getUUID())!=null&&!v.controlLocked()&&v.boarding()==null,
+                        "the same actual vehicle transfers its real driving seat exactly once");
                 h.assertTrue(v.health()==hp&&v.inventory().snapshot().equals(resources),"hijack does not repair, refuel, rearm or reset weapon cooldowns");
                 h.assertTrue(driver.getVehicle()==null&&gunner.getVehicle()==null&&f.level.getEntity(driverId)==driver&&driver.isAlive(),"original AI crew are actually out, alive and not replaced");
                 h.assertTrue(driver.reserveAmmo()==reserve&&driver.magazineAmmo()==magazine&&!driver.equipped()&&driver.rank()==MilitaryRank.values()[3],"actual extracted soldier retains rank, uniform and both finite ammunition counts");
@@ -50,7 +58,11 @@ public final class VehicleHijackGameTest {
         var f=new MilitaryVehicleGameTest.Fixture(h,205000);var v=f.truck();crew(f,v);var first=prototype(h,f);var second=prototype(h,f);
         h.runAfterDelay(40,()->{
             h.assertTrue(VehicleHijackSystem.request(first,v)&&!VehicleHijackSystem.request(second,v),"actual vehicle/driver claim is exclusive for two real server players");
-            h.runAfterDelay(35,()->{try(f){h.assertTrue(first.getVehicle()==v&&second.getVehicle()==null,"exactly one actual player becomes the driver");}h.succeed();});
+            atGripTick(h,v,a->a.complete()+2,()->{try(f){
+                h.assertTrue(first.getVehicle()==v&&second.getVehicle()==null&&v.occupant(VehicleDefinition.Job.DRIVER)==first
+                        &&first.getUUID().equals(v.playerOwner())&&v.controlLease(first.getUUID())!=null
+                        &&v.controlLease(second.getUUID())==null,"exactly one actual player becomes the driver");
+            }h.succeed();});
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=120)
@@ -170,6 +182,19 @@ public final class VehicleHijackGameTest {
         crew(f,v);crew(f,v);crew(f,v);
         return v;
     }
+    /** A request attaches at the end of the level tick. Schedule from the real attachment clock. */
+    private static void atGripTick(GameTestHelper h, MilitaryVehicle v,
+            java.util.function.ToIntFunction<VehicleBoarding> moment, Runnable check) {
+        h.runAfterDelay(2,()->{
+            var action=v.boarding();
+            h.assertTrue(action!=null,"a real action was established before checking its contact events");
+            int now=action.tick(v.level().getGameTime());
+            int target=moment.applyAsInt(action);
+            h.assertTrue(target>now,"future action tick");
+            h.runAfterDelay(target-now,check);
+        });
+    }
+
     @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=165)
     public static void abortInsideBeforeTheMuffledCuePreservesAllOriginalCrewAndCredit(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,504000);
@@ -177,7 +202,7 @@ public final class VehicleHijackGameTest {
         h.runAfterDelay(40,()->{
             int ep=p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints();
             h.assertTrue(VehicleHijackSystem.request(p,v),"begin occupied tank action");
-            h.runAfterDelay(38,()->{
+            atGripTick(h,v,a->a.release(),()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&b.tick(f.level.getGameTime())<b.extract()
                         &&p.getY()+1.7<v.getY()+b.port().y&&riders.stream().allMatch(r->r.getVehicle()==v),
@@ -192,7 +217,7 @@ public final class VehicleHijackGameTest {
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicleBoarding",timeoutTicks=180)
-    public static void timedButtonsCanOnlyAdvanceTheirOwnFullTankGrip(GameTestHelper h){
+    public static void timedButtonsLoadTheHatchWithoutMovingTheHandoff(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,491000);
         var v=fullTank(f);var p=prototype(h,f);var riders=java.util.List.copyOf(v.getPassengers());
         var previous=v.inventory().snapshot();
@@ -205,7 +230,7 @@ public final class VehicleHijackGameTest {
                 h.assertTrue(!new com.codex.blacklight.network.VehicleSeatPayload(v.getUUID()).handle(p),"seat change cannot bypass grip");
                 h.assertTrue(!new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began()).handle(p),"too early");
             });
-            h.runAfterDelay(13,()->{
+            atGripTick(h,v,a->a.approach()+1,()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&p.getY()>83&&p.getVehicle()==v,"attacker is physically above the hull");
                 var key=new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began());
@@ -213,15 +238,20 @@ public final class VehicleHijackGameTest {
                 h.assertTrue(!new com.codex.blacklight.network.VehicleBoardingPayload(java.util.UUID.randomUUID(),b.began()).handle(p),"wrong host");
                 h.assertTrue(key.handle(p)&&!key.handle(p),"one breach stroke");
             });
-            h.runAfterDelay(18,()->{
+            atGripTick(h,v,a->a.secondPull()-3,()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&new com.codex.blacklight.network.VehicleBoardingPayload(v.getUUID(),b.began()).handle(p),"one pull stroke");
                 h.assertTrue(riders.stream().allMatch(r->r.getVehicle()==v),"no early ejection");
             });
-            var driver=(MilitarySoldier)v.occupant(VehicleDefinition.Job.DRIVER);
+            atGripTick(h,v,VehicleBoarding::impact,()->{
+            var b=v.boarding();
+            h.assertTrue(b!=null&&b.early()>=0&&b.late()>=0&&b.tick(f.level.getGameTime())==b.impact()
+                    &&b.open(b.impact())<.10f&&v.controlLease(p.getUUID())==null,"two real inputs do not skip the loaded hinge");
+        });
+        var driver=(MilitarySoldier)v.occupant(VehicleDefinition.Job.DRIVER);
             int ep=p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints();
             int gain=com.codex.blacklight.power.AssimilationSystem.fullReward(driver);
-            h.runAfterDelay(25,()->{
+            atGripTick(h,v,a->a.entryStart()+2,()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&b.driver(driver.getUUID())&&driver.getVehicle()==v&&v.playerOwner()==null
                         &&b.stage(b.tick(f.level.getGameTime()))==VehicleBoarding.Stage.ENTER
@@ -229,13 +259,13 @@ public final class VehicleHijackGameTest {
                         &&driver.getY()<v.getY()+b.port().y&&p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep,
                         "player enters before any absorption or credit");
             });
-            h.runAfterDelay(32,()->{
+            atGripTick(h,v,a->a.release()-1,()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&p.getY()+1.7<v.getY()+b.port().y&&v.occupant(VehicleDefinition.Job.DRIVER)==driver
                         &&driver.getVehicle()==v&&driver.isAlive()&&v.controlLease(p.getUUID())==null,
                         "operator remains in the driver's seat until the player is fully inside");
             });
-            h.runAfterDelay(36,()->{
+            atGripTick(h,v,a->a.extract()+1,()->{
                 var b=v.boarding();
                 h.assertTrue(b!=null&&b.open(b.tick(f.level.getGameTime()))==0&&b.enter(b.tick(f.level.getGameTime()))==1,
                         "muffled consumption can only finish with the lid shut");
@@ -247,9 +277,9 @@ public final class VehicleHijackGameTest {
                 h.assertTrue(riders.stream().filter(e->e!=driver).noneMatch(e->com.codex.blacklight.combat.ImpactControl.knockedDown((MilitarySoldier)e)),
                         "passengers that stepped onto the ground are not thrown like the driver");
             });
-            h.runAfterDelay(40,()->{try(f){
+            atGripTick(h,v,a->a.complete()+2,()->{try(f){
                 h.assertTrue(!v.controlLocked()&&v.boarding()==null&&p.getVehicle()==v&&v.occupant(VehicleDefinition.Job.DRIVER)==p
-                        &&v.controlLease(p.getUUID())!=null&&p.getUUID().equals(v.playerOwner()),"both timed inputs shorten the action and grant one lease");
+                        &&v.controlLease(p.getUUID())!=null&&p.getUUID().equals(v.playerOwner()),"both timed inputs preserve the full sequence and grant one lease");
                 h.assertTrue(previous.equals(v.inventory().snapshot())&&riders.stream().filter(r->r!=driver).allMatch(r->r.isAlive()&&f.level.getEntity(r.getUUID())==r)
                     &&p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+gain,"no extra supplies, double reward or replacement crew");
             }h.succeed();});

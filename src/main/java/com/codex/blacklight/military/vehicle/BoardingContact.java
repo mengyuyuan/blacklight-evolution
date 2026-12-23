@@ -4,7 +4,6 @@ import com.codex.blacklight.combat.HitReaction;
 import com.codex.blacklight.combat.ImpactControl;
 import com.codex.blacklight.combat.ImpactProfile;
 import com.codex.blacklight.entity.MilitarySoldier;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -84,34 +83,37 @@ public final class BoardingContact {
                 : new ImpactProfile(HitReaction.STAGGER, ImpactProfile.BODY, 8, 0, 0, false);
         ImpactControl.begin(soldier, reaction, yaw);
     }
-    /** Play once per crossed event, including a two-frame strong stroke. */
+    private static void metal(Entity vehicle,ServerLevel level,Vec3 local,String cue,float gain,float pitch){
+        if(vehicle.isSilent())return;
+        var point=world(vehicle,local);
+        level.playSound(null,point.x,point.y,point.z,VehicleSounds.event(cue),vehicle.getSoundSource(),gain,pitch);
+    }
+
+    /** Each contact sounds once at its actual location, regardless of input timing. */
     public static void beats(Entity vehicle,VehicleBoarding b,int previous,int tick) {
         if(!(vehicle.level() instanceof ServerLevel level))return;
-        if(previous<2&&tick>=2)vehicle.playSound(SoundEvents.CHAIN_STEP,.81F,1.04F);
+        if(previous<2&&tick>=2)vehicle.playSound(SoundEvents.CHAIN_STEP,.47F,.94F);
+        if(previous<b.approach()&&tick>=b.approach())
+            metal(vehicle,level,BoardingPath.actor(b,b.approach()),"boarding_plant",b.roof()?.84F:.59F,b.tank()?.91F:1.06F);
         if(b.tank()){
             if(previous<b.firstPull()&&tick>=b.firstPull())
-                vehicle.playSound(VehicleSounds.event("turret_strain"),b.early()>=0?.98F:.81F,.92F);
+                metal(vehicle,level,b.port(),"turret_strain",b.early()>=0?.90F:.75F,1.04F);
             if(previous<b.secondPull()&&tick>=b.secondPull())
-                vehicle.playSound(VehicleSounds.event("turret_strain"),b.late()>=0?1.12F:.97F,1.09F);
+                metal(vehicle,level,b.port(),"turret_strain",b.late()>=0?1.06F:.90F,.88F);
+            if(previous<b.impact()-5&&tick>=b.impact()-5)
+                metal(vehicle,level,b.port(),"turret_load",b.late()>=0?.75F:.61F,1F);
         }
         if(previous<b.impact()&&tick>=b.impact()) {
-            var at=world(vehicle,b.port().add(0,b.roof()?.06:.81,0));
-            if(b.absorbs()){
-                vehicle.playSound(VehicleSounds.event(b.tank()?"turret_latch":"canopy_latch"),
-                        b.early()>=0?1.11F:.92F,b.early()>=0?.95F:1.0F);
-            }else{
-                vehicle.playSound(SoundEvents.ANVIL_HIT,.74F,b.early()>=0?.67F:.84F);
-                vehicle.playSound(SoundEvents.IRON_TRAPDOOR_OPEN,.92F,b.roof()?.72F:1.04F);
-            }
-            level.sendParticles(ParticleTypes.CRIT,at.x,at.y,at.z,b.early()>=0?11:6,.11,.09,.11,.14);
-            level.sendParticles(ParticleTypes.ELECTRIC_SPARK,at.x,at.y,at.z,4,.07,.05,.07,.075);
+            var at=b.roof()?b.port():b.port().add(0,b.air()?.65:1.19,b.air()?.26:-.44);
+            metal(vehicle,level,at,b.roof()?"turret_latch":"canopy_latch",
+                    b.early()>=0?1.14F:1F,b.tank()?.94F:b.air()?1.04F:b.cab()?1.23F:1.16F);
         }
-        if(b.absorbs()&&previous<b.stop()&&tick>=b.stop())
-            vehicle.playSound(VehicleSounds.event("hinge_stop"),b.tank()?.97F:.71F,b.tank()?.88F:1.21F);
+        if(previous<b.stop()&&tick>=b.stop())
+            metal(vehicle,level,b.port(),"hinge_stop",b.tank()?1.02F:.71F,b.tank()?.88F:b.cab()?1.31F:1.13F);
         if(b.tank()){
             // The separate internal sound is emitted only by successful assimilation.
             if(previous<b.release()&&tick>=b.release())
-                vehicle.playSound(VehicleSounds.event("turret_close"),.96F,.95F);
+                metal(vehicle,level,b.port(),"turret_close",.91F,.95F);
             return;
         }
         if(b.air() && level.getEntity(b.actor()) instanceof ServerPlayer actor) {
@@ -125,6 +127,7 @@ public final class BoardingContact {
             if(previous<b.release()&&tick>=b.release())vehicle.playSound(SoundEvents.PLAYER_ATTACK_SWEEP,.81F,.77F);
         }
         int close=b.complete()-(b.absorbs()?1:2);
-        if(previous<close&&tick>=close)vehicle.playSound(SoundEvents.IRON_TRAPDOOR_CLOSE,.84F,b.roof()?.78F:1.02F);
+        if(previous<close&&tick>=close)
+            metal(vehicle,level,b.port(),"turret_close",b.roof()?.78F:.6F,b.roof()?1.05F:b.air()?1.17F:1.28F);
     }
 }

@@ -85,11 +85,10 @@ public final class ProjectileDefenseSystem {
             normal=incoming.scale(-1);
             outgoing=shed(incoming);
         }
-        feedback(p,point,incoming,outgoing,power,capacity,speed,shield,canReflect&&!passive);
+        feedback(p,point,incoming,outgoing,power,capacity,speed,shield,canReflect&&!passive,perfectParry);
         if(!canReflect)return; // Shield durability absorbs the hit; only overflow reaches health. Armor retains resistance.
         if(perfectParry){
             UtilityPowerSystem.completeParry(p,HellerWeaponRules.PARRY_SHIELD_REFUND,incoming.scale(-1),damage*CombatScale.units(p)>=10,true);
-            p.level().playSound(null,point.x,point.y,point.z,SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.38F,1.82F);
             p.serverLevel().sendParticles(ParticleTypes.CRIMSON_SPORE,point.x,point.y,point.z,12,.2,.2,.2,.08);
             com.codex.blacklight.world.FieldNotes.record(p,Component.translatable("message.blacklight.shield_perfect_parry"));
         }else if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
@@ -125,8 +124,10 @@ public final class ProjectileDefenseSystem {
             return;
         }
         double factor=projectile.getPersistentData().getDouble(AMPLIFY);
-        if(Double.isFinite(factor)&&factor>1&&Float.isFinite(event.getAmount())&&event.getAmount()>0)
-            event.setAmount((float)Math.min(Float.MAX_VALUE/16D,event.getAmount()*factor));
+        if (projectile.getPersistentData().getInt(BOUNCES) > 0 && Double.isFinite(factor) && factor >= 1
+                && Float.isFinite(event.getAmount()) && event.getAmount() > 0) {
+            event.setAmount(DuelGuard.counter(event.getEntity(), event.getAmount() * factor));
+        }
     }
     /** Blackwatch rifles are hitscan, so their existing ray calls the same defense policy explicitly. */
     public static boolean hitscan(ServerPlayer p,Vec3 origin,Vec3 point,float damage,double speed){
@@ -150,11 +151,10 @@ public final class ProjectileDefenseSystem {
         Vec3 normal=shield?UtilityPowerSystem.shieldForward(p):incoming.scale(-1);
         Vec3 outgoing=perfectParry?origin.subtract(point).normalize():incoming.subtract(normal.scale(2*incoming.dot(normal))).normalize();
         if(passive)outgoing=shed(incoming);
-        feedback(p,point,incoming,outgoing,power,capacity,speed,shield,accepted&&!passive);
+        feedback(p,point,incoming,outgoing,power,capacity,speed,shield,accepted&&!passive,perfectParry);
         if(!accepted)return false; // Existing shield durability / armor resistance handles the damage.
         if(perfectParry){
             UtilityPowerSystem.completeParry(p,HellerWeaponRules.PARRY_SHIELD_REFUND,incoming.scale(-1),damage*CombatScale.units(p)>=10,true);
-            p.level().playSound(null,point.x,point.y,point.z,SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.38F,1.82F);
             com.codex.blacklight.world.FieldNotes.record(p,Component.translatable("message.blacklight.shield_perfect_parry"));
         }else if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
         if(passive)return true;
@@ -164,17 +164,19 @@ public final class ProjectileDefenseSystem {
         var hit=ProjectileUtil.getEntityHitResult(p.level(),p,start,end,new AABB(start,end).inflate(.2),e->e!=p&&e instanceof LivingEntity living&&e.isPickable()&&ShieldGuard.allowReturn(p,living));
         double mult=passive?1:perfectParry?Math.max(RicochetRules.multiplier(level(p)),HellerWeaponRules.PARRY_PROJECTILE_DAMAGE_MULT):RicochetRules.multiplier(level(p));
         if(hit!=null){end=hit.getEntity().getBoundingBox().clip(start,end).orElse(hit.getLocation());if(!(hit.getEntity() instanceof Player other)||com.codex.blacklight.combat.MultiplayerRules.canPvpDamage(p,other))
-            hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),(float)Math.min(Float.MAX_VALUE/16D,damage*mult));}
+            hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),DuelGuard.counter(hit.getEntity(), damage * mult));}
         for(double d=0;d<start.distanceTo(end);d+=3.5){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
         return true;
     }
-    private static void feedback(ServerPlayer p,Vec3 point,Vec3 incoming,Vec3 outgoing,double power,double capacity,double speed,boolean shield,boolean reflected){
+    private static void feedback(ServerPlayer p,Vec3 point,Vec3 incoming,Vec3 outgoing,double power,double capacity,double speed,boolean shield,boolean reflected,boolean perfectParry){
         float strength=RicochetRules.strength(power,capacity);
         boolean fresh=recordContact(p,point,incoming,strength,shield,!reflected);
         // Successful deflections stand firm. Overloads use the existing reduced-damage knockback only.
-        if(fresh){
+        if (fresh || perfectParry) {
             com.codex.blacklight.registry.ModWeaponSounds.defense(p,shield?PowerForm.SHIELD:PowerForm.ARMOR,
-                    reflected?"deflect":"heavy",point,strength);
+                    perfectParry?"parry":reflected?"deflect":"heavy",point,strength);
+        }
+        if(fresh){
             p.serverLevel().sendParticles(reflected?ParticleTypes.CRIT:ParticleTypes.POOF,point.x,point.y,point.z,reflected?8:6,.16,.16,.16,reflected?.22:.08);
             net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
                     reflected?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE,

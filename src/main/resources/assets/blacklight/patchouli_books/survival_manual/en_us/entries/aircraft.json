@@ -10,7 +10,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Three automatic pulls open the tank hatch. Listen for the muffled absorption after you drop inside and it shuts. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver.$(br2)Tap Attack at either gold prompt to speed up. Sneak to let go. An airborne helicopter falls if you leave after consuming the pilot."
+      "text": "Three automatic pulls open the tank hatch. Listen for the muffled absorption after you drop inside and it shuts. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver.$(br2)Tap Attack at each gold prompt for a harder pull. Takeover timing stays the same. Sneak to let go. An airborne helicopter falls if you leave after consuming the pilot."
     },
     {
       "type": "patchouli:text",

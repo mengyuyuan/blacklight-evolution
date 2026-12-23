@@ -43,7 +43,8 @@ public final class ApexNecrosisHandler {
                 || target instanceof Player || target.isRemoved()) {
             return;
         }
-        if (ParasiteSupremacy.isBlacklightUnit(target)
+        if (com.codex.blacklight.combat.BossSkillDamage.useBossRules(target, source)
+                || ParasiteSupremacy.isBlacklightUnit(target)
                 || com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(target)
                 || (target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
                 || target.isInvulnerable()

@@ -71,6 +71,24 @@ public final class HelicopterModel {
             owner.addOrReplaceChild(name,CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
                     .addBox(b.get(0).getAsFloat(),b.get(1).getAsFloat(),b.get(2).getAsFloat(),b.get(3).getAsFloat(),b.get(4).getAsFloat(),b.get(5).getAsFloat()),pose);
         }
+        // A fixed rung under the cheek and a short grab rail ahead of
+        // the opening. Both stay on the fuselage as the canopy swings.
+        var body=bones.get("body");
+        for(int side:new int[]{-1,1}){
+            var rung=CubeListBuilder.create();
+            float plate=side<0?-30.6f:19.3f;
+            rung.texOffs(531,2).addBox(plate,9.34f,40.2f,11.3f,1.04f,11.7f);
+            rung.texOffs(62,346).addBox(side<0?-30.8f:29.45f,9.23f,40.1f,1.35f,1.22f,11.9f);
+            for(float z:new float[]{41.08f,49.15f})
+                rung.texOffs(838,318).addBox(side<0?-22.1f:18.36f,10.31f,z,3.74f,8.77f,1.82f);
+            for(float z:new float[]{42.1f,45.7f,49.3f})
+                rung.texOffs(418,237).addBox(plate+.34f,10.36f,z,9.96f,.24f,.79f);
+            float bar=side<0?-24.6f:23.15f;
+            rung.texOffs(62,346).addBox(bar,26.4f,44.5f,1.45f,9.62f,1.38f);
+            for(float y:new float[]{26.2f,34.53f})
+                rung.texOffs(838,318).addBox(side<0?-24.84f:19.1f,y,43.65f,5.74f,1.65f,2.53f);
+            body.addOrReplaceChild("entry_rail_"+side,rung,PartPose.ZERO);
+        }
         root=LayerDefinition.create(mesh,data.get("textureWidth").getAsInt(),data.get("textureHeight").getAsInt()).bakeRoot();
         for(String name:data.getAsJsonObject("bones").keySet())this.bones.put(name,root.getChild(name));
         mainRotor=root.getChild("rotor");tailRotor=root.getChild("tail_rotor");

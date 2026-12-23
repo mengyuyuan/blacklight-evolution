@@ -35,10 +35,20 @@ public final class WallTraversal {
     private double leapCharge;
     private double mantleTop = Double.NaN, carrySpeed;
     private boolean finishedOnTop, hurdle;
-    private int overLipTicks,chainTicks;
+    private int overLipTicks,chainTicks,cornerTicks;
+    boolean canTurn(Input input){
+        return input!=null && mode==Mode.RUN && cornerTicks==0 && input.sprint()
+                && input.sideways()!=0 && !input.detach() && !input.jump();
+    }
+    static double linkedSpeed(double incoming, double exit, double dot) {
+        if (!Double.isFinite(exit) || !Double.isFinite(dot) || dot <= .78) return incoming;
+        // The previous vault can restore lost speed, but never grant speed for chaining.
+        double retained = Math.min(.82, exit) * (.82 + .18 * Math.min(1, dot));
+        return Math.max(incoming, retained);
+    }
     private double exitSpeed,exitX,exitZ;
     private void clearedObstacle(){
-        chainTicks=12;exitSpeed=Math.min(.82,carrySpeed);
+        chainTicks=14;exitSpeed=Math.min(.82,carrySpeed);
         exitX=normalX;exitZ=normalZ;
     }
     /** Back + jump on a wall turns away and springs off. Unlimited: wall running already climbs freely. */
@@ -64,6 +74,7 @@ public final class WallTraversal {
                       double configuredRun, double upgrade) {
         if(!input.sprint()||input.forward()<=0||input.detach()||input.jump()||surface.blockedAbove())chainTicks=0;
         else if(chainTicks>0)chainTicks--;
+        if(cornerTicks>0)cornerTicks--;
         finishedOnTop = false;
         kickedOff = false;
         boolean jumpPressed = input.jump() && !previousJump;
@@ -84,7 +95,12 @@ public final class WallTraversal {
         if (surface.torso() || surface.lower()) {
             double length = Math.hypot(surface.normalX(), surface.normalZ());
             if (!Double.isFinite(length) || length < .001) { clearSurface(); return idle(); }
-            normalX = surface.normalX()/length; normalZ = surface.normalZ()/length;
+            double nx=surface.normalX()/length, nz=surface.normalZ()/length;
+            if(wasAttached && mode==Mode.RUN && input.sideways()!=0 && Math.abs(normalX*nx+normalZ*nz)<.1) {
+                cornerTicks=4;
+                stallTicks=0;
+            }
+            normalX=nx; normalZ=nz;
         }
         if (wasAttached && jumpPressed && input.forward() < 0) {
             double x = normalX * KICK_OUT, z = normalZ * KICK_OUT;
@@ -106,8 +122,8 @@ public final class WallTraversal {
             mantleTop = surface.ledgeY();
             carrySpeed = input.sprint() ? Math.clamp(Math.max(incomingSpeed, runSpeed * .75), .40, .90) : .24;
             // Only a completed vault in the same travel direction carries cadence.
-            if(lowObstacle&&chainTicks>0&&normalX*exitX+normalZ*exitZ>.78)
-                carrySpeed=Math.max(carrySpeed,exitSpeed);
+            if(lowObstacle && chainTicks>0)
+                carrySpeed=linkedSpeed(carrySpeed,exitSpeed,normalX*exitX+normalZ*exitZ);
             chainTicks=0;
             return finishMantle(input, surface, y);
         }
@@ -134,6 +150,11 @@ public final class WallTraversal {
         double length = Math.max(1, Math.hypot(input.forward(),input.sideways()));
         double vertical = input.forward()*speed/length;
         double lateral = input.sideways()*speed/length;
+        if(cornerTicks>0 && mode==Mode.RUN) {
+            // Ease the initial change in tangent without interpolating a normal through a solid block.
+            lateral*=1-.085*cornerTicks;
+            vertical*=1-.035*cornerTicks;
+        }
         if (shallowOut > 0.005 && (vertical > 0.05 || Math.abs(lateral) > 0.05)) {
             stallTicks = 0; lastY = y;
             double outward = (vertical > 0.05 && surface.blockedAbove())
@@ -217,5 +238,5 @@ public final class WallTraversal {
         mode=Mode.NONE;normalX=normalZ=runSpeed=0;lastY=Double.NaN;leapTicks=arcTicks=stallTicks=chargeTicks=0;leapCharge=0;
         mantleTop=Double.NaN;carrySpeed=0;hurdle=false;overLipTicks=0;
     }
-    public void reset() { chainTicks=0;clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
+    public void reset() { cornerTicks=chainTicks=0;clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
 }

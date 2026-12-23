@@ -52,13 +52,15 @@ public final class MovementState {
     private boolean sprinting;
     private net.minecraft.world.phys.Vec3 sprintDrive = net.minecraft.world.phys.Vec3.ZERO;
     private int sprintDriveTick = Integer.MIN_VALUE;
+    private final SprintBrake brake = new SprintBrake();
+    SprintBrake brake(){return brake;}
     private final CarryPostureClock carryPosture=new CarryPostureClock();
     public CarryPostureClock carryPosture(){return carryPosture;}
     public net.minecraft.world.phys.Vec3 sprintDrive(int tick) {
         return tick > sprintDriveTick && tick - (long)sprintDriveTick == 1 ? sprintDrive : net.minecraft.world.phys.Vec3.ZERO;
     }
     public void rememberSprintDrive(int tick, net.minecraft.world.phys.Vec3 drive) {
-        sprintDriveTick=tick; sprintDrive=drive;
+        brake.reset(); sprintDriveTick=tick; sprintDrive=drive;
     }
     public void clearSprintDrive() { sprintDriveTick=Integer.MIN_VALUE;sprintDrive=net.minecraft.world.phys.Vec3.ZERO; }
 
@@ -308,7 +310,7 @@ public final class MovementState {
     }
     public Mode mode() { return mode; }
     public void setMode(Mode mode) { if (dashTicks == 0 && chargeTicks == 0) this.mode = mode; }
-    public void reset() { lastAirPosition=priorAirPosition=landingTravel=null; evadeRequested=evading=false; wallRunOrigin=null; hopTicks=hopCooldown=0; clearSprintDrive(); cameraYaw=Float.NaN; jumpInput.reset(); wallTraversal.reset();forwardInput=sidewaysInput=0;detachHeld=false; jumpHeld = false; previousJumpHeld = false; dashRequested = false; forwardHeld = false; sprinting = false; chargeTicks = 0; chargeOffGroundTicks = 0; dashTicks = 0; airDashes = maxAirDashes; dashDirectionX = 0.0D; dashDirectionZ = 0.0D; runningAnimation = false; sprintColliding = false; wallNormalX = 0.0D; wallNormalZ = 0.0D; airborne = false; peakFallSpeed = 0.0D; airborneApexY = Double.NaN; landingRecoveryTicks = 0; landingStrength = LandingImpact.Strength.NONE; wallStallTicks = 0; lastWallY = Double.NaN; wallJumpCooldownTicks = 0; wallChargeTicks = 0; wallVaultTicks = 0; mode = Mode.NORMAL; }
+    public void reset() { brake.reset(); lastAirPosition=priorAirPosition=landingTravel=null; evadeRequested=evading=false; wallRunOrigin=null; hopTicks=hopCooldown=0; clearSprintDrive(); cameraYaw=Float.NaN; jumpInput.reset(); wallTraversal.reset();forwardInput=sidewaysInput=0;detachHeld=false; jumpHeld = false; previousJumpHeld = false; dashRequested = false; forwardHeld = false; sprinting = false; chargeTicks = 0; chargeOffGroundTicks = 0; dashTicks = 0; airDashes = maxAirDashes; dashDirectionX = 0.0D; dashDirectionZ = 0.0D; runningAnimation = false; sprintColliding = false; wallNormalX = 0.0D; wallNormalZ = 0.0D; airborne = false; peakFallSpeed = 0.0D; airborneApexY = Double.NaN; landingRecoveryTicks = 0; landingStrength = LandingImpact.Strength.NONE; wallStallTicks = 0; lastWallY = Double.NaN; wallJumpCooldownTicks = 0; wallChargeTicks = 0; wallVaultTicks = 0; mode = Mode.NORMAL; }
     /** Preserve cooldowns and spent air-dash budget when toggling Prototype mode cleanly. */
     public void resetForModeToggle() { int savedCooldown = hopCooldown; int savedDashes = Math.min(airDashes, maxAirDashes); reset(); hopCooldown = savedCooldown; airDashes = savedDashes; }
 }

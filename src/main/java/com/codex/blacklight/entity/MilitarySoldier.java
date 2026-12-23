@@ -196,7 +196,7 @@ public abstract class MilitarySoldier extends Monster {
         if(!ready||!plan.canShoot(age,FirearmItem.state(getMainHandItem(),0),now))return true;
         var state=FirearmItem.state(getMainHandItem(),reserveAmmo(d.ammoId()));
         FirearmItem.store(getMainHandItem(),state.fire(d,now));
-        FirearmsCombat.fire(this,d,end.subtract(start).normalize(),profile().damage()/d.damage());return true;
+        FirearmsCombat.fire(this,d,end.subtract(start).normalize(),issuedBulletDamage(d)/d.damage());return true;
     }
     private void selectWeapon(LivingEntity target){
         if(!equipped())return;
@@ -254,7 +254,7 @@ public abstract class MilitarySoldier extends Monster {
     public static AttributeSupplier.Builder attributes(MilitaryFaction faction,boolean heavy){
         var p=MilitaryCombatProfile.of(faction,heavy);
         return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,p.health()).add(Attributes.MOVEMENT_SPEED,p.speed())
-                .add(Attributes.ARMOR,p.armour()).add(Attributes.ATTACK_DAMAGE,heavy?4:2).add(Attributes.FOLLOW_RANGE,28)
+                .add(Attributes.ARMOR,p.armour()).add(Attributes.ATTACK_DAMAGE,heavy?4:2).add(Attributes.FOLLOW_RANGE,46)
                 .add(Attributes.KNOCKBACK_RESISTANCE,p.knockbackResistance());
     }
     @Override protected void registerGoals(){
@@ -702,25 +702,24 @@ public abstract class MilitarySoldier extends Monster {
         var receiver=com.codex.blacklight.combat.CombatTargeting.resolveTarget(hit.getEntity());
         return receiver!=null&&validTarget(receiver);
     }
+    private float issuedBulletDamage(WeaponDefinition d){
+        // Keep NPC fire relative to its role; do not multiply the player's full gun damage by squad size.
+        return profile().damage()*(d==WeaponCatalog.MACHINE_GUN?1.50F:d==WeaponCatalog.CARBINE?1.23F:1.36F);
+    }
     private Vec3 aimDirection(LivingEntity target,WeaponDefinition d){
-        Vec3 delta=target.getBoundingBox().getCenter().subtract(getEyePosition().add(0,-.18,0));
-        if(d.kind()==WeaponDefinition.Kind.BULLET||d.kind()==WeaponDefinition.Kind.ROCKET||d.kind()==WeaponDefinition.Kind.MISSILE)return delta.normalize();
-        // ThrowableProjectile: dry drag .99, gravity .03 after each movement. Solve the low arc using that discrete drag sum.
-        double horizontal=Math.sqrt(delta.x*delta.x+delta.z*delta.z),time=Math.max(1,horizontal/1.15),vx=0,vy=0;
-        if(horizontal<1e-6)return delta.normalize();
-        for(int i=0;i<8;i++){
-            double sum=(1-Math.pow(.99,time))/.01;
-            vx=horizontal/sum;vy=(delta.y+3*(time-sum))/sum;
-            time=Math.max(1,Math.min(40,time*Math.sqrt(vx*vx+vy*vy)/1.15));
-        }
-        return new Vec3(delta.x/horizontal*vx,vy,delta.z/horizontal*vx).normalize();
+        Vec3 start=getEyePosition().add(0,-.18,0);
+        return OrdnanceTuning.launch(start,target.getBoundingBox().getCenter(),OrdnanceTuning.leadVelocity(target),d.kind());
     }
     private Vec3 explosiveImpact(LivingEntity target,WeaponDefinition d){
         if(!(level() instanceof ServerLevel server))return null;
-        boolean straight=d.kind()==WeaponDefinition.Kind.ROCKET||d.kind()==WeaponDefinition.Kind.MISSILE;
-        Vec3 from=getEyePosition().add(0,-.18,0),velocity=aimDirection(target,d).scale((straight?2.2F:1.15F)*2F);
-        for(int step=0;step<20;step++){
-            Vec3 to=from.add(velocity);
+        boolean gravity=OrdnanceTuning.curved(d.kind());
+        Vec3 start=getEyePosition().add(0,-.18,0),from=start;
+        Vec3 velocity=aimDirection(target,d).scale(OrdnanceTuning.speed(d.kind()));
+        // Check the same individual flight segments as the projectile, including the first obstruction.
+        for(int step=0;step<48;step++){
+            double fraction=OrdnanceTuning.remaining(from.subtract(start),velocity,d.range());
+            if(fraction<=0)return null;
+            Vec3 to=from.add(velocity.scale(fraction));
             if(!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(server,from,to)
                     ||!level().getFluidState(BlockPos.containing(from)).isEmpty()
                     ||!level().getFluidState(BlockPos.containing(to)).isEmpty())return null;
@@ -731,7 +730,7 @@ public abstract class MilitarySoldier extends Monster {
             var mechanical=com.codex.blacklight.military.vehicle.VehicleDamageBridge.nearest(server,this,null,from,end);
             if(mechanical!=null)return mechanical.point();
             if(entityHit!=null||wall.getType()!=HitResult.Type.MISS)return end;
-            from=to;velocity=velocity.scale(.9801F);if(!straight)velocity=velocity.add(0,-.06,0);
+            from=to;velocity=velocity.scale(.99F);if(gravity)velocity=velocity.add(0,-.03,0);
         }
         return null;
     }
@@ -759,7 +758,10 @@ public abstract class MilitarySoldier extends Monster {
         var d=weaponDefinition();var state=FirearmItem.state(getMainHandItem(),reserveAmmo(d.ammoId()));
         FirearmItem.store(getMainHandItem(),state.fire(d,level.getGameTime()));
         Vec3 aim=aimDirection(target,d);
-        if(d.kind()==WeaponDefinition.Kind.BULLET)aim=aim.add((random.nextDouble()-.5)*.035,(random.nextDouble()-.5)*.025,(random.nextDouble()-.5)*.035).normalize();
-        FirearmsCombat.fire(this,d,aim,d.kind()==WeaponDefinition.Kind.BULLET?profile().damage()/d.damage():1);
+        if(d.kind()==WeaponDefinition.Kind.BULLET){
+            double spread=d==WeaponCatalog.MACHINE_GUN?.016:d==WeaponCatalog.CARBINE?.012:.008;
+            aim=aim.add((random.nextDouble()-.5)*spread,(random.nextDouble()-.5)*spread*.7,(random.nextDouble()-.5)*spread).normalize();
+        }
+        FirearmsCombat.fire(this,d,aim,d.kind()==WeaponDefinition.Kind.BULLET?issuedBulletDamage(d)/d.damage():1);
     }
 }

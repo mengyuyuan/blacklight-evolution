@@ -5,6 +5,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** Server-owned co-op and PvP mutual-consume multiplayer settings. */
 public final class MultiplayerConfig {
     public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.DoubleValue PVP_SHIELD_PRESSURE;
+    public static final ModConfigSpec.DoubleValue PVP_COUNTER_FRACTION;
     public static final ModConfigSpec.BooleanValue PVP_CONSUME_ENABLED;
     public static final ModConfigSpec.DoubleValue PVP_CONSUME_HEALTH_FRACTION;
     public static final ModConfigSpec.BooleanValue PVP_CONSUME_LETHAL;
@@ -25,6 +27,10 @@ public final class MultiplayerConfig {
     static {
         var b = new ModConfigSpec.Builder();
         b.comment("多人联机 PvP 互吸、EP 窃取、时效增强与合作 Boss 保护设置。仅由服务端生效。").push("multiplayer");
+        PVP_SHIELD_PRESSURE = b.comment("额外消耗的盾值倍率，仅限玩家近战重击。设为 1 恢复原消耗。")
+                .defineInRange("pvpHeavyShieldCost", 1.65D, 1.0D, 4.0D);
+        PVP_COUNTER_FRACTION = b.comment("弹反与反射命中玩家时的单次伤害上限，占基础换算后最大生命的比例。设为 0 取消上限。")
+                .defineInRange("pvpCounterMaxFraction", 0.22D, 0.0D, 1.0D);
         PVP_CONSUME_ENABLED = b.comment("允许对非队友玩家发起残血抓取与吞噬（仍受服务端 pvp 开关限制）。")
                 .define("pvpConsumeEnabled", true);
         PVP_CONSUME_HEALTH_FRACTION = b.comment("敌对玩家可被抓取的最大生命比例阈值，默认 0.30（<=30% 血）。")
@@ -63,6 +69,8 @@ public final class MultiplayerConfig {
 
     private MultiplayerConfig() {}
 
+    public static double heavyShieldCost() { return SPEC.isLoaded() ? PVP_SHIELD_PRESSURE.get() : 1.65D; }
+    public static double counterMaxFraction() { return SPEC.isLoaded() ? PVP_COUNTER_FRACTION.get() : 0.22D; }
     public static boolean pvpConsumeEnabled() { return !SPEC.isLoaded() || PVP_CONSUME_ENABLED.get(); }
     public static double pvpConsumeHealthFraction() { return SPEC.isLoaded() ? PVP_CONSUME_HEALTH_FRACTION.get() : 0.30D; }
     public static boolean pvpConsumeLethal() { return !SPEC.isLoaded() || PVP_CONSUME_LETHAL.get(); }

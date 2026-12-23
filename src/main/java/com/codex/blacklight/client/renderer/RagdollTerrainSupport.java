@@ -15,6 +15,7 @@ final class RagdollTerrainSupport {
         return shift.add(0,lift(moved,terrain),0);
     }
     private static List<AABB> mergeTiles(List<AABB> terrain){
+        if (terrain.size()<2) return terrain;
         var merged=new ArrayList<>(terrain);
         // Internal faces between adjacent floor/slab tiles are not exits. Keep
         // nonrectangular unions separate so empty corners remain empty.
@@ -37,7 +38,11 @@ final class RagdollTerrainSupport {
         if(quads.isEmpty()||terrain.isEmpty())return Vec3.ZERO;
         Vec3 shift=Vec3.ZERO;
         for(int iteration=0;iteration<6;iteration++){
-            var moved=new ArrayList<Vec3>(quads.size());for(var p:quads)moved.add(p.add(shift));
+            List<Vec3> moved=quads;
+            if (shift.lengthSqr()>0) {
+                moved=new ArrayList<>(quads.size());
+                for (var p:quads) moved.add(p.add(shift));
+            }
             double minX=Double.POSITIVE_INFINITY,minY=minX,minZ=minX,maxX=-minX,maxY=-minX,maxZ=-minX;
             for(var p:moved){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);minZ=Math.min(minZ,p.z);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);maxZ=Math.max(maxZ,p.z);}
             boolean grounded=grounded(moved,terrain,minY);
@@ -103,7 +108,8 @@ final class RagdollTerrainSupport {
         return false;
     }
     static double lift(List<Vec3> quads,List<AABB> terrain){
-        double top=quads.stream().mapToDouble(v->v.y).max().orElse(Double.NEGATIVE_INFINITY),lift=0;
+        double top=Double.NEGATIVE_INFINITY, lift=0;
+        for (int i=0;i<quads.size();i++) top=Math.max(top,quads.get(i).y);
         for(var box:terrain){
             // A wall/ceiling above the skin is not a floor onto which the body can teleport.
             if(box.maxY>top+.12)continue;
@@ -134,14 +140,28 @@ final class RagdollTerrainSupport {
         }
         return Double.isFinite(best)?best:0;
     }
-    private static List<Vec3> clip(List<Vec3> face,int axis,double plane,boolean lower){
+    static List<Vec3> clip(List<Vec3> face,int axis,double plane,boolean lower){
         if(face.isEmpty())return face;
-        var result=new ArrayList<Vec3>();Vec3 a=face.get(face.size()-1);double da=coordinate(a,axis)-plane;boolean inA=lower?da>=0:da<=0;
-        for(var b:face){double db=coordinate(b,axis)-plane;boolean inB=lower?db>=0:db<=0;
-            if(inA!=inB)result.add(a.lerp(b,da/(da-db)));
-            if(inB)result.add(b);a=b;da=db;inA=inB;
+        // Nearly all support planes accept or reject the whole face. Only allocate for crossings.
+        Vec3 a=face.get(face.size()-1);
+        double da=coordinate(a,axis)-plane;
+        boolean inA=lower?da>=0:da<=0;
+        List<Vec3> result=null;
+        for (int i=0;i<face.size();i++){
+            Vec3 b=face.get(i);
+            double db=coordinate(b,axis)-plane;
+            boolean inB=lower?db>=0:db<=0;
+            if (inA!=inB) {
+                if (result==null) {
+                    result=new ArrayList<>(face.size()+2);
+                    if (inA) for(int j=0;j<i;j++)result.add(face.get(j));
+                }
+                result.add(a.lerp(b,da/(da-db)));
+            }
+            if(inB && result!=null)result.add(b);
+            a=b;da=db;inA=inB;
         }
-        return result;
+        return result!=null?result:inA?face:List.of();
     }
     private static double coordinate(Vec3 p,int axis){return axis==0?p.x:axis==1?p.y:p.z;}
     private RagdollTerrainSupport(){}

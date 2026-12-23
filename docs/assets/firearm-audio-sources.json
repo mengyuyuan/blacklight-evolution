@@ -18,9 +18,10 @@
       "file": "assets/blacklight/sounds/firearms/rifle_2.ogg",
       "page": "https://opengameart.org/content/25-cc0-bang-firework-sfx",
       "original": "shot_02.ogg",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "fa598af005a137b7ce510393e7db128adc0a67029e7282cdc53a80e3e63703fa",
-      "duration": 0.374376
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "6adf642fd194f64bbf93f8fc0d8e0c93c3a958f23423f481ebbfb18ec563c24d",
+      "duration": 0.374376,
+      "input_sha256": "fa598af005a137b7ce510393e7db128adc0a67029e7282cdc53a80e3e63703fa"
     },
     {
       "file": "assets/blacklight/sounds/firearms/rifle_3.ogg",
@@ -34,17 +35,19 @@
       "file": "assets/blacklight/sounds/firearms/impact_1.ogg",
       "page": "https://opengameart.org/content/25-cc0-bang-firework-sfx",
       "original": "cannon_01.ogg",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "7a6ec01478ec4afed41319b057b4ea98944873042b08cd96b87e0fa502e06040",
-      "duration": 1.238277
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "1110b40ba89bdd50ff845049121b8199f3ac9123ab7488a028184b3a8a258ee7",
+      "duration": 1.238277,
+      "input_sha256": "7a6ec01478ec4afed41319b057b4ea98944873042b08cd96b87e0fa502e06040"
     },
     {
       "file": "assets/blacklight/sounds/firearms/impact_2.ogg",
       "page": "https://opengameart.org/content/25-cc0-bang-firework-sfx",
       "original": "cannon_02.ogg",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "b7c21303c0463c8e6f82c9e2f4e61fca51285722784744e878ae47d8ad9757ff",
-      "duration": 1.795102
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "2dfc34f00d599d12e1f73c93eef7404275b8d6bac25262c954f470296f3bd43a",
+      "duration": 1.795102,
+      "input_sha256": "b7c21303c0463c8e6f82c9e2f4e61fca51285722784744e878ae47d8ad9757ff"
     },
     {
       "file": "assets/blacklight/sounds/firearms/reload_out.ogg",
@@ -58,9 +61,10 @@
       "file": "assets/blacklight/sounds/firearms/reload_insert.ogg",
       "page": "https://opengameart.org/content/gun-reload-sound-effects",
       "original": "clipload1.wav",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "f9f4ba41b541eef90b529b0258ee4d6c50c0a080e1859a31d3574c3760920b09",
-      "duration": 0.25542
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "88088643b7636bd3a3ab8996335d34c1ee5110bbd1543f3a8a4b418ac84a9e1a",
+      "duration": 0.25542,
+      "input_sha256": "f9f4ba41b541eef90b529b0258ee4d6c50c0a080e1859a31d3574c3760920b09"
     },
     {
       "file": "assets/blacklight/sounds/firearms/reload_bolt.ogg",
@@ -74,17 +78,19 @@
       "file": "assets/blacklight/sounds/firearms/cannon_1.ogg",
       "page": "https://opengameart.org/content/cannon-fire",
       "original": "cannon_fire.ogg",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "2a0086f4ebbe1bd5d6f8dfe44a11418647662be2dfdfe8d9c053b08aacd3f27d",
-      "duration": 3.575896
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "57c655ef9a77a16187e7b5e7134ef47cff6e653a5440b5370492b5756d727530",
+      "duration": 3.575896,
+      "input_sha256": "2a0086f4ebbe1bd5d6f8dfe44a11418647662be2dfdfe8d9c053b08aacd3f27d"
     },
     {
       "file": "assets/blacklight/sounds/firearms/cannon_2.ogg",
       "page": "https://opengameart.org/content/cannon-fire",
       "original": "cannon_fire_0.ogg",
-      "conversion": "Game format conform only: mono OGG Vorbis; no synthesis or artistic effects",
-      "sha256": "2bbaf5020830c1ee0c88ef9fe2f0200a0764625ac44e018f4fa0a4640d75e0cf",
-      "duration": 3.575896
+      "conversion": "Mono Vorbis at 44.1 kHz. Peak limiter with 2 ms lookahead, 18 ms release and a 0.828 ceiling before encoding.",
+      "sha256": "ace3a45e1ec9f8dde8cee762fb58791f2c64d48e970457296a7957ad1058b896",
+      "duration": 3.575896,
+      "input_sha256": "2bbaf5020830c1ee0c88ef9fe2f0200a0764625ac44e018f4fa0a4640d75e0cf"
     }
   ]
 }

@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.combat.HeavyConsumeMove;
+import com.codex.blacklight.combat.InjuryRules;
 import com.codex.blacklight.combat.HunterConsume;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -75,6 +76,18 @@ final class HeavySeparation {
         };
     }
 
+    private float compliance = 1F;
+    private float traction = 1F;
+
+    HeavySeparation injury(int state) {
+        // Do not advance a strike or detach before the second confirmed hand contact.
+        if (InjuryRules.open(state)) {
+            compliance = (state & InjuryRules.FRACTURE) != 0 ? 1.35F : 1.18F;
+            traction = (state & InjuryRules.STRAIN) != 0 ? 1.42F : 1.10F;
+        }
+        return this;
+    }
+
     private float delay() {
         return switch (move) {
             case ORIGINAL -> .12F;
@@ -83,7 +96,7 @@ final class HeavySeparation {
             case BIND -> 1.9F;
             case FLURRY -> 2.35F;
             default -> 0;
-        };
+        } / compliance;
     }
 
     boolean detached() {
@@ -181,7 +194,7 @@ final class HeavySeparation {
             case VAULT -> .27F;
             case PRESS -> .22F;
             default -> 0;
-        } * held;
+        } * held * compliance;
         hinge.set(forward);
         if (move == HeavyConsumeMove.PRESS) hinge.set(across).mul(-1);
         if (move == HeavyConsumeMove.VAULT) hinge.set(forward).mul(-1).fma(.40F,across);
@@ -273,12 +286,12 @@ final class HeavySeparation {
                 default -> 0;
             };
             float slip = move == HeavyConsumeMove.ORIGINAL ? .29F : move == HeavyConsumeMove.RAKE ? .13F : .115F;
-            p.push.set(normal).mul(sign * kick).fma(sign * slip,glide);
+            p.push.set(normal).mul(sign * kick * compliance).fma(sign * slip,glide);
             var grip = new Vector3f(p.grip).sub(pin);
             if (grip.lengthSquared()>1) grip.normalize();
             float pull = move == HeavyConsumeMove.LASH ? (d == leading ? .58F : .05F)
                     : move == HeavyConsumeMove.ORIGINAL ? .045F : move == HeavyConsumeMove.RAKE ? .34F : .24F;
-            p.push.fma(pull,grip).mul(response * strength * size);
+            p.push.fma(pull * traction,grip).mul(response * strength * size);
             // A damped lateral release and a short ballistic arc. Support is
             // solved separately against all the vertices of this particular side.
             p.push.fma(.12F*response - .39F*arc*arc,up);
@@ -345,7 +358,7 @@ final class HeavySeparation {
                 var handle = torn ? parts[d].grip : active;
                 float dx = handle.x-pin.x, dy = handle.y-pin.y, dz = handle.z-pin.z;
                 float limit = move==HeavyConsumeMove.LASH ? .38F : move==HeavyConsumeMove.CRUSH ? .12F : .25F;
-                float strain = limit * brace * attached * (torn ? propagation(p) : 1) * (1-r2)*(1-r2)
+                float strain = limit * traction * brace * attached * (torn ? propagation(p) : 1) * (1-r2)*(1-r2)
                         / Math.max(.66F,(float)Math.sqrt(dx*dx+dy*dy+dz*dz));
                 out.add(dx*strain,dy*strain,dz*strain);
             }

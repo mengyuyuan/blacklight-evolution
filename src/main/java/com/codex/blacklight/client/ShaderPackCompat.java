@@ -121,7 +121,7 @@ public final class ShaderPackCompat {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void beginFrame(RenderLevelStageEvent event){
         com.codex.blacklight.client.renderer.BattleFrames.stage(event);
-        // A hidden HUD (F1) skips the GUI event; never replay a stale frame.
+        // Never replay a stale frame if rendering ended early (unload, menu, cancelled HUD).
         if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){
             DEFERRED.clear();
             com.codex.blacklight.client.renderer.InfectedWoundTextures.beginFrame();
@@ -130,7 +130,20 @@ public final class ShaderPackCompat {
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void gui(RenderGuiEvent.Pre event){
+        if(!DEFERRED.isEmpty())composite(event);
+    }
+
+    /** Some loaders omit RenderGuiEvent when the player hides the HUD with F1. The pack
+     * has finished by frame end, so finish that same frame before the main target is blitted. */
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void hiddenHud(net.neoforged.neoforge.client.event.RenderFrameEvent.Post event){
         if(DEFERRED.isEmpty())return;
+        var mc=Minecraft.getInstance();
+        if(mc.options.hideGui&&mc.screen==null&&mc.getOverlay()==null&&mc.level!=null)composite(null);
+        else DEFERRED.clear();
+    }
+
+    private static void composite(RenderGuiEvent.Pre event){
         var mc=Minecraft.getInstance();var main=mc.getMainRenderTarget();
         var projection=new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting sorting=RenderSystem.getVertexSorting();
@@ -139,7 +152,7 @@ public final class ShaderPackCompat {
         boolean depth=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
         view.pushMatrix();
         try{
-            event.getGuiGraphics().flush();
+            if(event!=null)event.getGuiGraphics().flush();
             main.bindWrite(true);
             for(var pass:List.copyOf(DEFERRED))pass.run();
         }finally{

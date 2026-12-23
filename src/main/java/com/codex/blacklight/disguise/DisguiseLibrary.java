@@ -113,7 +113,7 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
         }
         if (!exFull && inFull) {
             MorphProfile merged = incoming.profile().mergePreservingPreferences(existing.profile());
-            return incoming.withProfile(merged);
+            return MorphLoadout.retain(existing,incoming.withProfile(merged));
         }
         var exStats = existing.profile().stats();
         var inStats = incoming.profile().stats();
@@ -129,7 +129,7 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
                 || incomingBetterSkills;
         if (stronger) {
             MorphProfile merged = incoming.profile().mergePreservingPreferences(existing.profile());
-            return incoming.withProfile(merged);
+            return MorphLoadout.retain(existing,incoming.withProfile(merged));
         }
         if (existing.profile().favorite() || !incoming.profile().favorite()) {
             return existing;
@@ -218,6 +218,13 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
 
     public DisguiseIdentity select(int expectedRevision, int index) {
         return expectedRevision == revision && index >= 0 && index < identities.size() ? identities.get(index) : null;
+    }
+
+    public DisguiseLibrary cycleOrgan(int expectedRevision,int index) {
+        var entry=select(expectedRevision,index);
+        if(entry==null)return this;
+        var updated=MorphLoadout.cycle(entry);
+        return updated.equals(entry) || !entry.matchesAppearance(updated) ? this : replaceAt(index,updated);
     }
 
     public DisguiseLibrary rebindSkill(int expectedRevision, int index, int skillIndex, int newKeyCode) {

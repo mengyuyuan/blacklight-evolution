@@ -23,6 +23,9 @@ final class ArmorCloud {
     private final PoseStack pose;
     private final VertexConsumer out;
     private final Quaternionf facing;
+    static void preload(){
+        Minecraft.getInstance().getTextureManager().preload(TEXTURE,net.minecraft.Util.backgroundExecutor());
+    }
     static RenderType pass(){
         // Some shader packs add an emissive bloom to every texel, including soot.
         return com.codex.blacklight.client.ShaderPackCompat.active()
@@ -41,7 +44,7 @@ final class ArmorCloud {
     }
     /** Coordinates are relative to the camera. Avoid sheets passing through
      * the near plane for someone standing in a destroyed vehicle. */
-    private void sprite(Vec3 at,double size,double aspect,double angle,int frame,int rgb,double opacity,boolean ground){
+    void sprite(Vec3 at,double size,double aspect,double angle,int frame,int rgb,double opacity,boolean ground){
         if(opacity<.025||size<.024||at.lengthSqr()<.09)return;
         double near=unit(at.lengthSqr()/(.15*size*size+.48));
         int color=alpha(rgb,opacity*near*visibility);
@@ -54,7 +57,7 @@ final class ArmorCloud {
         vertex(x,y,u+.125f,v,color);vertex(-x,y,u,v,color);
         pose.popPose();
     }
-    private void wash(Vec3 foot,double size,double age,long seed,boolean near){
+    void wash(Vec3 foot,double size,double age,long seed,boolean near){
         if(age<0||age>17)return;
         if(age<8){
             double t=age/8;
@@ -71,7 +74,7 @@ final class ArmorCloud {
                     Math.sin(a)*t*.72,30,0xe4ddd5,(1-t)*.83,false);
         }
     }
-    private void burst(Vec3 at,Vec3 axis,double age,double size,double length,long seed,boolean detailed,double life){
+    void burst(Vec3 at,Vec3 axis,double age,double size,double length,long seed,boolean detailed,double life){
         if(age<0||age>=life)return;
         var side=cross(axis);var across=axis.cross(side).normalize();
         double spark=unit(1-age/Math.min(life*.38,6));
@@ -164,7 +167,7 @@ final class ArmorCloud {
     }
     void shell(Vec3 at,Vec3 normal,int weapon,double age,long seed){
         boolean ap=weapon==11,rapid=weapon==8;
-        double power=ap?.78:rapid?.58:weapon==9?1.18:1.56;
+        double power=ap?.94:rapid?.78:weapon==9?1.52:2.10;
         boolean near=at.lengthSqr()<56*56;
         burst(at,normal,age,power,ap?1.82:1.09,seed,near&&!rapid&&!ap,ap?12:rapid?9:23);
         if(!rapid&&!ap&&normal.y>.68)wash(at.add(0,.068,0),power,age,seed,near);

@@ -22,6 +22,23 @@ public final class WallContacts {
                 ? Math.max(MovementTuningSettings.wallDetectDistance(), player.getBbWidth() * 0.5 + 0.68)
                 : MovementTuningSettings.wallDetectDistance();
         BlockHitResult torso=hit(player,into,.78,probeReach),lower=hit(player,into,.16,probeReach);
+        // At an inside corner, use the real perpendicular face ahead of the moving shoulder.
+        // Both probes must hit that wall so a post, single slab or missing ledge cannot latch.
+        if (wall.canTurn(input) && !player.onGround() && !player.isShiftKeyDown()) {
+            Vec3 tangent=new Vec3(wall.normalZ()*input.sideways(),0,-wall.normalX()*input.sideways());
+            double reach=player.getBbWidth()*.5+.24;
+            var side=hit(player,tangent,.84,reach);
+            if(side!=null){
+                var sideNormal=Vec3.atLowerCornerOf(side.getDirection().getNormal());
+                var shin=hit(player,tangent,.24,reach);
+                if(shin!=null && shin.getDirection()==side.getDirection() && sideNormal.dot(tangent)<-.96
+                        && Math.abs(sideNormal.dot(into))<.1 && player.level().noCollision(player,player.getBoundingBox().move(0,.12,0))) {
+                    into=tangent;
+                    torso=side;
+                    lower=shin;
+                }
+            }
+        }
         if (input!=null && input.forward()>0 && input.sprint() && !input.detach() && !input.jump()
                 && !wall.attached() && torso!=null && player.onGround() && !player.isShiftKeyDown()
                 && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {

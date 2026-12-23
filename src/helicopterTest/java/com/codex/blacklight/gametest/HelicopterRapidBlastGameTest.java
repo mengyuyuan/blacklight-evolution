@@ -35,7 +35,7 @@ public final class HelicopterRapidBlastGameTest {
     @GameTest(template="helicopter_arena",batch="rapidBlastRings",timeoutTicks=250)
     public static void delayedTwoRingsHitOnceDespiteResetHurtImmunityAndExpireAtOneSecond(GameTestHelper h){run(h,0,f->{
         if(f.frame==5)f.launch();if(f.blast==null)return;int age=f.blast.blastAge();
-        f.loss(0,age>=9?20:0);f.loss(1,age>=10?10:0);f.loss(2,age>=10?10:0);f.loss(3,0);
+        f.loss(0,age>=9?100:0);f.loss(1,age>=10?50:0);f.loss(2,age>=10?50:0);f.loss(3,0);
         if(age>=20){h.assertTrue(f.blast.isRemoved(),"source Destroy1s removes actual entity");f.pass("delayed-two-rings-once");}
     });}
     @GameTest(template="helicopter_arena",batch="rapidBlastReload",timeoutTicks=250)
@@ -43,7 +43,7 @@ public final class HelicopterRapidBlastGameTest {
         if(f.frame==5)f.launch();if(f.blast==null)return;int age=f.blast.blastAge();
         if(age==8&&f.reloads==0||age==9&&f.reloads==1)f.reload();
         if(age==10&&!f.late){f.offsets[3]=new Vec3(0,0,5);f.position(3);f.late=true;}
-        if(age>=13){h.assertTrue(f.reloads==2&&f.late,"both native reloads and late entry occurred");f.loss(0,20);f.loss(1,10);f.loss(2,10);f.loss(3,10);f.pass("reload-delay-contact-late-entry");}
+        if(age>=13){h.assertTrue(f.reloads==2&&f.late,"both native reloads and late entry occurred");f.loss(0,100);f.loss(1,50);f.loss(2,50);f.loss(3,50);f.pass("reload-delay-contact-late-entry");}
     });}
     @GameTest(template="helicopter_arena",batch="rapidBlastProtection",timeoutTicks=250)
     public static void delayedRingsRespectWallActualTankSurfaceAndProtectedCrews(GameTestHelper h){run(h,2,f->{
@@ -56,7 +56,7 @@ public final class HelicopterRapidBlastGameTest {
         }
         if(f.tank!=null){f.tank.setPos(f.center.add(6.5,-1,0));f.tank.setDeltaMovement(Vec3.ZERO);f.friend.setPos(f.center.add(-6.5,-1,0));f.friend.setDeltaMovement(Vec3.ZERO);}
         if(f.frame==5)f.launch();if(f.blast!=null&&f.blast.blastAge()>=13){
-            f.loss(0,20);f.loss(1,0);f.loss(2,0);f.loss(3,0);h.assertTrue(Math.abs(f.tankHealth-f.tank.health()-1)<.01,"actual outer-ring tank surface takes2 MC damage through heavy armor once");
+            f.loss(0,100);f.loss(1,0);f.loss(2,0);f.loss(3,0);h.assertTrue(Math.abs(f.tankHealth-f.tank.health()-5)<.01,"actual outer-ring tank surface takes 10 MC damage through heavy armor once");
             h.assertTrue(f.friend.health()==f.friendHealth&&f.owner.getHealth()==f.ownerHealth,"delayed ring protects allied hull and both mounted crews");f.pass("wall-hull-crew-protection");}
     });}
     @GameTest(template="helicopter_arena",batch="rapidBlastOwner",timeoutTicks=250)

@@ -6,7 +6,7 @@ import net.minecraft.world.phys.Vec3;
 /** Ordinary P1 70mm MissileBehaviour; unlike Hellfire there is no cold/drop or tracking phase. */
 public final class HelicopterRapidFlight {
     public static final int LIFETIME=300;
-    public static final double RANGE=175,LENGTH=1.4527442455291748,INITIAL_SPEED=150,SPEED=125;
+    public static final double RANGE=256,LENGTH=1.4527442455291748,INITIAL_SPEED=150,SPEED=125;
     private final Vec3 heading;
     private Vec3 velocity;
     private double friction=10;

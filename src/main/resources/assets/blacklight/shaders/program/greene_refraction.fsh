@@ -110,6 +110,74 @@ void main() {
     vec3 ray = normalize(vec3((texCoord * 2.0 - 1.0 + vec2(OffsetX, OffsetY)) / projection, -1.0));
     float visible = sceneDepth(texCoord) / -ray.z;
     vec3 start = vec3(Ax, Ay, Az);
+    if(Inward>2.5){
+        vec3 up=normalize(vec3(UpX,UpY,UpZ));
+        vec3 right=normalize(vec3(RightX,RightY,RightZ));
+        vec3 forward=cross(right,up);
+        float age=max(0.,Age);
+        float r=max(.02,Radius);
+        float charge=1.-smoothstep(8.,14.,age);
+        float cameraDistance=length(start);
+        float along=dot(start,ray);
+        float approach=clamp(along,.0,visible);
+        vec3 offset=ray*approach-start;
+        float inside=r-length(offset);
+        // The pressure crest and the warm air left behind it occupy different volumes.
+        // Intersect each only as far as the first opaque surface, including from inside the wave.
+        float hotRadius=min(r,4.3+3.5*smoothstep(.0,16.,age));
+        vec3 plume=start+up*(.22+min(5.6,age*.153));
+        float hotAlong=dot(plume,ray);
+        float hotApproach=clamp(hotAlong,0.,visible);
+        vec3 local=ray*hotApproach-plume;
+        float hotInside=hotRadius-length(local);
+        if((inside<=0.||charge<=.0)&&hotInside<=0.){ fragColor=original; return; }
+
+        float entry=along-sqrt(max(0.,r*r-dot(start,start)+along*along));
+        float hotEntry=hotAlong-sqrt(max(.0,hotRadius*hotRadius-dot(plume,plume)+hotAlong*hotAlong));
+        float depth=max(.04,hotInside>0.?hotEntry:entry);
+        float airPath=clamp((visible-depth)*.85,0.,1.);
+        float front=charge*smoothstep(0.,.76,inside)*airPath;
+        float heat=smoothstep(.0,hotRadius*.72,hotInside)*smoothstep(.0,4.,age)
+                  *(1.-smoothstep(13.,36.,age))*airPath;
+        if(max(front,heat)<.001){fragColor=original;return;}
+
+        // World-space convection. Broad rising folds deflect vertical silhouettes. The two
+        // smaller fields ripple horizontal edges at different rates without frame-random noise.
+        vec3 sampleAt=ray*mix(approach,hotApproach,heat)-start;
+        vec3 p=vec3(dot(sampleAt,right),dot(sampleAt,up),dot(sampleAt,forward));
+        float time=age*.265;
+        p.y-=time*.82;
+        vec2 a=vec2(p.x+.71*p.z,p.y);
+        vec2 b=vec2(p.z-.63*p.x,p.y+.22*p.x);
+        vec2 roll=sin(a*vec2(1.38,2.34)+b.yx*vec2(.85,.76)+vec2(.35*time,-.12*time));
+        vec2 fold=sin(b*vec2(1.92,3.76)+a.yx*vec2(1.72,.87)+roll*1.41+vec2(-.23*time,.17*time));
+        vec2 ripple=sin(a.yx*vec2(7.3,3.85)+b.xy*vec2(3.6,9.4)+2.16*fold+roll+time*.48);
+        // The blast is a broad lens. Its fading wake breaks into small, mostly vertical
+        // eddies rather than pulling the entire silhouette back and forth as one sheet.
+        vec2 shimmer=sin(vec2(8.4*a.x-10.6*b.y,13.7*a.y+6.2*b.x)+fold*2.7+ripple*.45-time*.38);
+        vec2 swirl=roll*.34+fold*.31+ripple*.21+shimmer*.14;
+        // A pair of compression / rarefaction bands, with soft shoulders. No lit sphere edge.
+        float u=max(0.,inside)/max(.47,.095*r);
+        float crest=exp2(-1.35*(u-.61)*(u-.61))-.66*exp2(-.84*(u-1.98)*(u-1.98));
+        vec2 radial=offset.xy-ray.xy*dot(offset,ray);
+        radial/=max(1.2,length(radial));
+        vec2 roughAxis=radial+swirl*.21;
+        roughAxis/=max(.2,length(roughAxis));
+        float nearGuard=mix(.38,1.,smoothstep(1.6,7.5,cameraDistance));
+        float projected=clamp(24./max(cameraDistance,1.),.23,1.08);
+        float air=max(heat*mix(1.,.55,smoothstep(6.,18.,age)),front*(.46+.33*abs(crest)));
+        vec2 shear=(swirl*vec2(.0098,.0132)+up.xy*(.0018+.0024*roll.y))*air;
+        vec2 displacement=(roughAxis*(.023*crest*front)+shear)*nearGuard*projected*Strength;
+        displacement.x*=abs(ProjX)/max(.01,abs(ProjY));
+        // Keep near walls, the screen boundary and the player's hand out of the refracted scene.
+        vec2 fade=smoothstep(vec2(0.),vec2(.042),min(texCoord,1.-texCoord));
+        vec2 guard=.5/InSize;
+        vec2 here=clamp(texCoord+displacement*fade.x*fade.y,guard,1.-guard);
+        float occlusion=smoothstep(-.14,.18,sceneDepth(here)-depth*(-ray.z));
+        here=mix(texCoord,here,occlusion);
+        fragColor=vec4(texture(DiffuseSampler,here).rgb,original.a);
+        return;
+    }
     if(Inward>1.5){
         vec3 axis=normalize(vec3(Bx,By,Bz)-start);
         vec2 shift=vec2(0.);

@@ -92,6 +92,8 @@
     "client.OptionalPlayerAnimatorRenderMixin",
     "client.OptionalTheBoysBodyRenderMixin",
     "client.OptionalMcaNativeBodyMixin",
+    "client.OptionalPhysicsDeathMixin",
+    "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.KeyboardInputMixin",
     "client.BulletFlightCullingMixin",

@@ -17,7 +17,7 @@ class VehicleWeaponDefinitionTest {
     @Test void sameKindHeAndApRetainDistinctIdentityAndImpact(){
         var he=VehicleWeaponDefinition.require("tank_he").weapon();var ap=VehicleWeaponDefinition.require("tank_ap").weapon();
         assertEquals(he.kind(),ap.kind());assertNotEquals(he.id(),ap.id());
-        assertEquals(24,he.damage());assertEquals(36,ap.damage());assertEquals(4,he.radius());assertTrue(ap.radius()<he.radius());
+        assertEquals(56,he.damage());assertEquals(82,ap.damage());assertEquals(6,he.radius());assertTrue(ap.radius()<he.radius());
     }
     @Test void unknownIdCannotBecomeAnotherLoadedGun(){
         assertThrows(IllegalArgumentException.class,()->VehicleWeaponDefinition.require("missing"));

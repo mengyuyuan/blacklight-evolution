@@ -123,7 +123,7 @@ public final class MorphSkillExecutor {
 
     static void restoreSlots(ServerPlayer player,DisguiseIdentity identity){
         long now=player.level().getGameTime();
-        var skills=identity.profile().skills();
+        var skills=identity.activeSkills();
         for(int i=0;i<skills.size();i++){
             var skill=skills.get(i);
             var timer=cooldown(player,identity,skill,now);
@@ -139,7 +139,7 @@ public final class MorphSkillExecutor {
     public static void syncSpeciesTraitCooldown(ServerPlayer player, long readyAt, int durationTicks) {
         if (player == null || player.level().isClientSide) return;
         DisguiseIdentity identity = ModAttachments.peekData(player, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         if (skills.isEmpty()) return;
 
         for (int i = 0; i < Math.min(skills.size(), MorphProfile.MAX_SKILLS); i++) {
@@ -225,7 +225,7 @@ public final class MorphSkillExecutor {
             return false;
         }
         DisguiseIdentity identity = player.getData(ModAttachments.DISGUISE_IDENTITY);
-        List<CapturedSkill> skills = identity.profile().skills();
+        List<CapturedSkill> skills = identity.activeSkills();
         if (slotIndex >= skills.size()) return false;
 
         Mob body = MorphBodyManager.activeBody(player);
@@ -278,13 +278,13 @@ public final class MorphSkillExecutor {
             }
         } catch (RuntimeException | LinkageError failure) {
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Unable to execute morph skill {}", skill.skillId(), failure);
-            player.displayClientMessage(Component.translatable("message.blacklight.morph_cast_failed", skill.displayName()), true);
+            player.displayClientMessage(Component.translatable("message.blacklight.morph_cast_failed", MorphOrgans.skillComponent(skill)), true);
             return false;
         }
 
         if (!executed) {
             if (skill.kind()!=CapturedSkill.SkillKind.SPECIES_TRAIT)
-                player.displayClientMessage(Component.translatable("message.blacklight.morph_no_effect", skill.displayName()), true);
+                player.displayClientMessage(Component.translatable("message.blacklight.morph_no_effect", MorphOrgans.skillComponent(skill)), true);
             return false;
         }
 
