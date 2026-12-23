@@ -240,6 +240,7 @@ public final class ClawArmModel extends Model {
                 surfaces.put(handName, sharedDistalSurface(hand, extent));
                 surfaces.put(entry.getKey(), sharedDistalSurface(tip, extent));
             }
+            com.codex.blacklight.client.animation.FirstPersonPose.prepareWeapon(asset,root);
         } catch (Exception e) {
             throw new IllegalStateException("Cannot load Blender claw mesh", e);
         }

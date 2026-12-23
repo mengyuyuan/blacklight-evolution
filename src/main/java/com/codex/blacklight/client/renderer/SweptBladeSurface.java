@@ -8,7 +8,6 @@ import java.util.*;
  * coverage is checked separately, so extrapolated side signs never authorize a sever. */
 final class SweptBladeSurface {
     private record Patch(Vec3 a,Vec3 b,Vec3 c,Vec3 normal,Vec3 low,Vec3 high,int order) {}
-    private record Sample(Vec3 nearest,Vec3 normal) {}
     private final List<Patch> patches=new ArrayList<>();
     private final Node tree;
     SweptBladeSurface(List<BladeSpan> path){
@@ -31,13 +30,49 @@ final class SweptBladeSurface {
     boolean empty(){return patches.isEmpty();}
     List<Vec3[]> triangles(){return patches.stream().map(p->new Vec3[]{p.a,p.b,p.c}).toList();}
     boolean overlaps(Vec3 low,Vec3 high,double padding){return tree!=null&&tree.overlaps(low,high,padding);}
-    private Sample sample(Vec3 p){
-        var nearest=new Nearest();if(tree!=null)tree.find(p,nearest);return new Sample(nearest.point,nearest.normal);
+    // Both query paths consume this value immediately and make no nested queries.
+    // No geometry, position object or world is retained between samples.
+    private static final ThreadLocal<Nearest> QUERY=ThreadLocal.withInitial(Nearest::new);
+    private Nearest sample(Vec3 p){
+        var nearest=QUERY.get();
+        nearest.reset();
+        if(tree!=null)tree.find(p,nearest);
+        return nearest;
     }
     private static Vec3 min(Vec3 a,Vec3 b){return new Vec3(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.min(a.z,b.z));}
     private static Vec3 max(Vec3 a,Vec3 b){return new Vec3(Math.max(a.x,b.x),Math.max(a.y,b.y),Math.max(a.z,b.z));}
     private static double coordinate(Vec3 p,int axis){return axis==0?p.x:axis==1?p.y:p.z;}
-    private static final class Nearest {double distance=Double.POSITIVE_INFINITY;int order=Integer.MAX_VALUE;Vec3 point=Vec3.ZERO,normal=new Vec3(0,1,0);}
+    // A query can visit many patches. Keep trial coordinates on this query,
+    // never on the shared surface. Equal-distance candidates retain stroke order.
+    private static final class Nearest {
+        private static final Vec3 UP=new Vec3(0,1,0);
+        double distance;
+        int order;
+        double x,y,z;
+        double nearestX,nearestY,nearestZ;
+        Vec3 normal;
+        void reset(){
+            distance=Double.POSITIVE_INFINITY;
+            order=Integer.MAX_VALUE;
+            nearestX=nearestY=nearestZ=0;
+            normal=UP;
+        }
+        void set(double x,double y,double z){this.x=x;this.y=y;this.z=z;}
+        void consider(Vec3 p,Patch patch){
+            closest(p,patch.a,patch.b,patch.c,this);
+            double dx=p.x-x,dy=p.y-y,dz=p.z-z;
+            double d=dx*dx+dy*dy+dz*dz;
+            if(d<distance-1e-12||Math.abs(d-distance)<=1e-12&&patch.order<order){
+                distance=d;
+                nearestX=x;nearestY=y;nearestZ=z;
+                normal=patch.normal;
+                order=patch.order;
+            }
+        }
+        double signed(Vec3 p){
+            return (p.x-nearestX)*normal.x+(p.y-nearestY)*normal.y+(p.z-nearestZ)*normal.z;
+        }
+    }
     /** Curved blade profiles add patches, not an unbounded scan per skin vertex. */
     private static final class Node {
         final Vec3 low,high;final Patch[] patches;final int from,to;final Node left,right;
@@ -60,19 +95,22 @@ final class SweptBladeSurface {
         void find(Vec3 p,Nearest best){
             if(gap(p)>best.distance+1e-12)return;
             if(left!=null){if(left.gap(p)<=right.gap(p)){left.find(p,best);right.find(p,best);}else{right.find(p,best);left.find(p,best);}return;}
-            for(int i=from;i<to;i++){var patch=patches[i];var at=closest(p,patch.a,patch.b,patch.c);double d=p.distanceToSqr(at);if(d<best.distance-1e-12||Math.abs(d-best.distance)<=1e-12&&patch.order<best.order){best.distance=d;best.point=at;best.normal=patch.normal;best.order=patch.order;}}
+            for(int i=from;i<to;i++)best.consider(p,patches[i]);
         }
     }
-    double distance(Vec3 p){var s=sample(p);return p.subtract(s.nearest).dot(s.normal);}
+    double distance(Vec3 p){return sample(p).signed(p);}
     Vec3 normal(Vec3 p){return sample(p).normal;}
-    double gap(Vec3 p){return p.distanceTo(sample(p).nearest);}
+    double gap(Vec3 p){
+        var best=sample(p);
+        return best.order==Integer.MAX_VALUE?p.distanceTo(Vec3.ZERO):Math.sqrt(best.distance);
+    }
     Vec3 project(Vec3 p){
         // Follow the local zero field, not the nearest finite edge. Otherwise a hole
         // in the ribbon could be silently collapsed to its rim and declared cut.
-        for(int i=0;i<12;i++){var sample=sample(p);double d=p.subtract(sample.nearest).dot(sample.normal);if(Math.abs(d)<1e-6)break;p=p.subtract(sample.normal.scale(d));}
+        for(int i=0;i<12;i++){var sample=sample(p);double d=sample.signed(p);if(Math.abs(d)<1e-6)break;p=p.subtract(sample.normal.scale(d));}
         return p;
     }
-    boolean covers(Vec3 p){return !empty()&&p.distanceToSqr(sample(p).nearest)<=.045*.045;}
+    boolean covers(Vec3 p){return !empty()&&sample(p).distance<=.045*.045;}
     boolean covers(Vec3 a,Vec3 b){
         int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)/.04));
         for(int i=0;i<=steps;i++)if(!covers(a.lerp(b,i/(double)steps)))return false;
@@ -80,14 +118,46 @@ final class SweptBladeSurface {
     }
     /** Closest point on a triangle, including edges and corners (not its infinite plane). */
     static Vec3 closest(Vec3 p,Vec3 a,Vec3 b,Vec3 c){
-        var ab=b.subtract(a);var ac=c.subtract(a);var ap=p.subtract(a);
-        double d1=ab.dot(ap),d2=ac.dot(ap);if(d1<=0&&d2<=0)return a;
-        var bp=p.subtract(b);double d3=ab.dot(bp),d4=ac.dot(bp);if(d3>=0&&d4<=d3)return b;
-        double vc=d1*d4-d3*d2;if(vc<=0&&d1>=0&&d3<=0)return a.add(ab.scale(d1/(d1-d3)));
-        var cp=p.subtract(c);double d5=ab.dot(cp),d6=ac.dot(cp);if(d6>=0&&d5<=d6)return c;
-        double vb=d5*d2-d1*d6;if(vb<=0&&d2>=0&&d6<=0)return a.add(ac.scale(d2/(d2-d6)));
-        double va=d3*d6-d5*d4;if(va<=0&&d4-d3>=0&&d5-d6>=0)return b.add(c.subtract(b).scale((d4-d3)/(d4-d3+d5-d6)));
-        double sum=va+vb+vc;if(Math.abs(sum)<1e-20)return a;
-        return a.add(ab.scale(vb/sum)).add(ac.scale(vc/sum));
+        var trial=QUERY.get();
+        closest(p,a,b,c,trial);
+        return new Vec3(trial.x,trial.y,trial.z);
+    }
+
+    /** Keep the same dot products, region tests and order of additions as the
+     * vector form. Even one rounding change near a crease can flip a seam. */
+    private static void closest(Vec3 p,Vec3 a,Vec3 b,Vec3 c,Nearest out){
+        double ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z;
+        double vx=c.x-a.x,vy=c.y-a.y,vz=c.z-a.z;
+        double ax=p.x-a.x,ay=p.y-a.y,az=p.z-a.z;
+        double d1=ux*ax+uy*ay+uz*az,d2=vx*ax+vy*ay+vz*az;
+        if(d1<=0&&d2<=0){out.set(a.x,a.y,a.z);return;}
+        double bx=p.x-b.x,by=p.y-b.y,bz=p.z-b.z;
+        double d3=ux*bx+uy*by+uz*bz,d4=vx*bx+vy*by+vz*bz;
+        if(d3>=0&&d4<=d3){out.set(b.x,b.y,b.z);return;}
+        double vc=d1*d4-d3*d2;
+        if(vc<=0&&d1>=0&&d3<=0){
+            double t=d1/(d1-d3);
+            out.set(a.x+ux*t,a.y+uy*t,a.z+uz*t);
+            return;
+        }
+        double cx=p.x-c.x,cy=p.y-c.y,cz=p.z-c.z;
+        double d5=ux*cx+uy*cy+uz*cz,d6=vx*cx+vy*cy+vz*cz;
+        if(d6>=0&&d5<=d6){out.set(c.x,c.y,c.z);return;}
+        double vb=d5*d2-d1*d6;
+        if(vb<=0&&d2>=0&&d6<=0){
+            double t=d2/(d2-d6);
+            out.set(a.x+vx*t,a.y+vy*t,a.z+vz*t);
+            return;
+        }
+        double va=d3*d6-d5*d4;
+        if(va<=0&&d4-d3>=0&&d5-d6>=0){
+            double t=(d4-d3)/(d4-d3+d5-d6);
+            out.set(b.x+(c.x-b.x)*t,b.y+(c.y-b.y)*t,b.z+(c.z-b.z)*t);
+            return;
+        }
+        double sum=va+vb+vc;
+        if(Math.abs(sum)<1e-20){out.set(a.x,a.y,a.z);return;}
+        double u=vb/sum,v=vc/sum;
+        out.set(a.x+ux*u+vx*v,a.y+uy*u+vy*v,a.z+uz*u+vz*v);
     }
 }
