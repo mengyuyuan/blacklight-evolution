@@ -64,22 +64,22 @@ public final class WeaponImpact {
         if(material!=null) {
             victim.level().playSound(null,at.x,at.y,at.z,material,SoundSource.PLAYERS,first?.72F:.30F,pitch);
             if(first && owner!=null) {
-                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain*.80F,pitch);
+                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain*.45F,pitch);
             }
         } else if(owner!=null) {
             if(first) {
                 com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain,pitch);
             } else {
-                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,"hit",at,gain*.34F,pitch*1.05F);
+                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,"hit",at,gain*.23F,pitch*1.035F);
             }
         }
-        if(first && owner!=null && (tier==ImpactTier.FINISHER || chargedCrush)) {
+        if(material==null && first && owner!=null && (tier==ImpactTier.FINISHER || chargedCrush)) {
             String layer=switch(form){
                 case BLADE -> "consume.slash";
                 case CLAWS,WHIPFIST,TENDRILS -> "consume.tear";
                 default -> "consume.crush";
             };
-            com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,layer,at,.36F,.86F);
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,layer,at,.23F,.985F);
         }
     }
     public static void apply(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction,boolean first){apply(p,v,move,direction,first,0F);}
@@ -171,8 +171,8 @@ public final class WeaponImpact {
         var form = com.codex.blacklight.registry.ModWeaponSounds.forMove(activeForm, move);
         boolean chargedCrush = fullyCharged && (form == PowerForm.MUSCLE_MASS || form == PowerForm.HAMMERFISTS);
         boolean solidHit = !move.lightLash() && (tier.atLeast(ImpactTier.HEAVY) || heavy || slam || chargedCrush);
-        float pitch = switch (tier) { case LIGHT -> 1.1F; case MEDIUM -> 1F; case HEAVY -> .88F; case FINISHER -> .78F; };
-        if (chargedCrush) pitch = Math.min(pitch, .78F);
+        float pitch = switch (tier) { case LIGHT -> 1.055F; case MEDIUM -> 1F; case HEAVY -> .975F; case FINISHER -> .935F; };
+        if (chargedCrush) pitch = Math.min(pitch, .92F);
         contactSound(p,v,soundPoint,form,solidHit,first,solidHit?.88F:.74F,pitch,tier,chargedCrush);
         if(first && (move==WeaponMove.AIR_KICK || move==WeaponMove.CLAW_POUNCE || move.divingStrike() || move.uncharged()==WeaponMove.WHIP_AIR || move==WeaponMove.TENDRIL_AIR_WEB)
                 && PlayerHitEffects.hardContactSound(v,soundPoint)==null){

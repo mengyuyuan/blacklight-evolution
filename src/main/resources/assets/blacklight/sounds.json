@@ -396,19 +396,19 @@
     "sounds": [
       {
         "name": "blacklight:weapons/blade_swing_1",
-        "volume": 1,
+        "volume": 0.528,
         "pitch": 1,
         "attenuation_distance": 20
       },
       {
         "name": "blacklight:weapons/blade_swing_2",
-        "volume": 1,
+        "volume": 0.554,
         "pitch": 1,
         "attenuation_distance": 20
       },
       {
         "name": "blacklight:weapons/blade_swing_3",
-        "volume": 1,
+        "volume": 0.446,
         "pitch": 1,
         "attenuation_distance": 20
       },
