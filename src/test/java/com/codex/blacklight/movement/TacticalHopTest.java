@@ -27,4 +27,30 @@ class TacticalHopTest {
         tap.update(true,true);tap.update(false,false);assertFalse(tap.update(false,true));
         tap.update(true,true);tap.reset();assertFalse(tap.update(false,true));
     }
+    @Test void landingDoesNotTurnHeldSprintIntoADodge() {
+        var tap = new SprintTap();
+        for (int tick = 0; tick < 17; tick++) assertFalse(tap.update(true, true));
+        for (int tick = 0; tick < 12; tick++) assertFalse(tap.update(true, false));
+        for (int tick = 0; tick < 6; tick++) assertFalse(tap.update(true, true));
+        assertFalse(tap.update(false, true));
+        assertFalse(tap.update(true, true));
+        assertTrue(tap.update(false, true));
+    }
+
+    @Test void aPressStartedMidairCannotBecomeAGroundTap() {
+        var tap = new SprintTap();
+        assertFalse(tap.update(true, false));
+        assertFalse(tap.update(true, true));
+        assertFalse(tap.update(false, true));
+    }
+
+    @Test void aBriefLossOfControlCancelsOnlyTheCurrentPress() {
+        var tap = new SprintTap();
+        assertFalse(tap.update(true, true));
+        assertFalse(tap.update(true, false));
+        assertFalse(tap.update(true, true));
+        assertFalse(tap.update(false, true));
+        assertFalse(tap.update(true, true));
+        assertTrue(tap.update(false, true));
+    }
 }
