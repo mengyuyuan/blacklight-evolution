@@ -22,6 +22,40 @@ class RecordedFoleyTest {
         }
     }
 
+    @Test void legacyBladePassesStayUnmodifiedAndOnlyPlayOnSwing() throws Exception {
+        var manifest = json("sounds.json");
+        var takes = manifest.getAsJsonObject("weapon.blade.swing").getAsJsonArray("sounds");
+        String[] original = {
+                "0c245c463725b8795bbf491e94f0a9a53e49d662672048de98eb6a51997c8dbb",
+                "db3bc553bd9e0092fc559be168bc433467e2618e5a826e753f7c1d15b29fa413",
+                "dc8490469a8961d931a10e57beb4d3f294738c8a0b357726838a4ab9abc0a38b"
+        };
+        assertEquals(5, takes.size());
+        var digest = MessageDigest.getInstance("SHA-256");
+        for (int i=0; i<original.length; ++i) {
+            String file = "weapons/blade_swing_" + (i + 1);
+            assertEquals("blacklight:" + file, takes.get(i).getAsJsonObject().get("name").getAsString());
+            try (var input = getClass().getResourceAsStream("/assets/blacklight/sounds/" + file + ".ogg")) {
+                assertNotNull(input);
+                assertEquals(original[i], HexFormat.of().formatHex(digest.digest(input.readAllBytes())));
+            }
+        }
+        for (String form : Set.of("none", "blade", "claws", "whipfist", "hammerfists",
+                "muscle_mass", "tendrils", "backspines")) {
+            var unique = new HashSet<String>();
+            for (String role : Set.of("swing", "hit", "heavy")) {
+                String key = "weapon." + form + "." + role;
+                var variations = manifest.getAsJsonObject(key).getAsJsonArray("sounds");
+                assertEquals(5, variations.size(), key);
+                for (var v : variations) {
+                    String name = v.getAsJsonObject().get("name").getAsString();
+                    assertTrue(unique.add(name), name);
+                    assertTrue(name.contains(role), name);
+                }
+            }
+        }
+    }
+
     @Test void recordedGroupsHaveDistinctSpatialTakesAndMatchingSubtitles() throws Exception {
         var loops = Set.of("vehicle.truck_engine", "vehicle.apc_engine", "vehicle.tank_engine",
                 "vehicle.wheels", "vehicle.tracks", "vehicle.helicopter_rotor", "vehicle.helicopter_turbine",
@@ -70,7 +104,12 @@ class RecordedFoleyTest {
                     assertEquals("vorbis", new String(bytes, first + 1, 6, StandardCharsets.US_ASCII));
                     assertEquals(1, bytes[first + 11], "OpenAL needs mono for positioning " + path);
                     int rate = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(first + 12);
-                    assertTrue(rate == 24000 || rate == 32000, path);
+                    if (name.matches("blacklight:weapons/blade_swing_[123]")) {
+                        assertEquals(44100, rate, path);
+                        assertTrue(entry.get("volume").getAsFloat() <= .6F, path);
+                    } else {
+                        assertTrue(rate == 24000 || rate == 32000, path);
+                    }
                 }
             }
         }

@@ -8,31 +8,33 @@ import java.util.IdentityHashMap;
 
 /**
  * Death notifications and fatal impact payloads can be delivered in either order.
- * Dispatch the original physics callback once for ordinary deaths. A successful
- * cut keeps its captured mesh for the entire corpse lifetime, including removal.
+ * Dispatch the original physics callback once for ordinary deaths. An intact
+ * physical body and a cut body both outlive removal of the native entity.
  * No per-entity polling when the optional mod is absent.
  */
 public final class PhysicsDeathBridge {
     private static final int MAX_WAITING = 128;
     private static final IdentityHashMap<LivingEntity, Entry> WAITING = new IdentityHashMap<>();
+    // Identity matters: an entity id can be reused by a new spawn.
+    private static final IdentityHashMap<LivingEntity, Long> DELEGATED = new IdentityHashMap<>();
     private static long scenePass;
     private record Entry(long at, Runnable original, FrameGate gate) {}
 
     // A client catching up can run ten ticks between two rendered frames.
-    // Always give the mesh collector a real, non-shadow entity pass after the cut arrived.
+    // Always give the mesh collector a real, non-shadow entity pass after the payload arrived.
     static final class FrameGate {
         private long sincePass;
-        private boolean cutting;
+        private boolean capturing;
 
         FrameGate(long pass) { sincePass = pass; }
 
-        boolean release(long age, boolean cut, long pass) {
-            if (cut && !cutting) {
-                cutting = true;
+        boolean release(long age, boolean pending, long pass) {
+            if (pending && !capturing) {
+                capturing = true;
                 sincePass = pass;
             }
             // If no usable view is ever drawn, hand back before vanilla removes the entity.
-            return age >= 16 || pass != sincePass && ready(age, cutting);
+            return age >= 16 || pass != sincePass && ready(age, capturing);
         }
     }
 
@@ -42,18 +44,37 @@ public final class PhysicsDeathBridge {
 
     private PhysicsDeathBridge() {}
 
+    static boolean delegated(LivingEntity mob) {
+        return !DELEGATED.isEmpty() && DELEGATED.containsKey(mob);
+    }
+
+    private static void handOff(LivingEntity mob, long now) {
+        // Record the decision before the original callback renders the mob.
+        // Its render and any delayed impact must not construct a second body.
+        DELEGATED.put(mob, now);
+        AdaptiveRagdoll.yieldDeath(mob);
+    }
+
     public static boolean offer(Level level, LivingEntity mob, Runnable original) {
         if (level == null || !level.isClientSide || mob == null || mob instanceof Player) return false;
         var mc = Minecraft.getInstance();
-        if (!mc.isSameThread() || mc.level != level || mob.level()!=level || mob.isInvisible()
-                || mc.player==null || mc.player.distanceToSqr(mob)>64*64 || !AdaptiveRagdoll.supports(mob)) return false;
-        if (AdaptiveRagdoll.ownsDeath(mob) || WAITING.containsKey(mob)) return true;
-        if (mob.isRemoved() || WAITING.size()>=MAX_WAITING) return false;
+        if (!mc.isSameThread() || mc.level != level || mob.level()!=level) return false;
+        if (delegated(mob) || WAITING.containsKey(mob) || AdaptiveRagdoll.ownsDeath(mob)) return true;
+        if (mob.isRemoved() || !AdaptiveRagdoll.supports(mob)) return false;
+        if (mob.isInvisible() || mc.player==null || mc.player.distanceToSqr(mob)>64*64 || WAITING.size()>=MAX_WAITING) {
+            handOff(mob,level.getGameTime());
+            return false;
+        }
         WAITING.put(mob,new Entry(level.getGameTime(), original, new FrameGate(scenePass)));
         return true;
     }
 
     static void tick(Level level, long now) {
+        if (!DELEGATED.isEmpty()) DELEGATED.entrySet().removeIf(entry -> {
+            var mob=entry.getKey();
+            long age=now-entry.getValue();
+            return mob.isRemoved() || mob.level()!=level || age<0 || age>120 || age>1 && mob.isAlive();
+        });
         if (WAITING.isEmpty()) return;
         var it = WAITING.entrySet().iterator();
         java.util.ArrayList<Runnable> callbacks = null;
@@ -65,8 +86,9 @@ public final class PhysicsDeathBridge {
                 it.remove();
                 continue;
             }
-            if (!job.gate().release(now-job.at(), AdaptiveRagdoll.waitingForCut(mob), scenePass)) continue;
+            if (!job.gate().release(now-job.at(), AdaptiveRagdoll.awaitingBody(mob), scenePass)) continue;
             it.remove();
+            handOff(mob,now);
             if (callbacks==null) callbacks=new java.util.ArrayList<>();
             callbacks.add(job.original());
         }
@@ -74,8 +96,8 @@ public final class PhysicsDeathBridge {
         if (callbacks!=null) for (var callback : callbacks) callback.run();
     }
 
-    static boolean ready(long age, boolean awaitingCut) {
-        return age >= (awaitingCut ? 6 : 2);
+    static boolean ready(long age, boolean awaitingBody) {
+        return age >= (awaitingBody ? 6 : 2);
     }
-    static void clear() { WAITING.clear(); scenePass=0; }
+    static void clear() { WAITING.clear(); DELEGATED.clear(); scenePass=0; }
 }

@@ -47,7 +47,9 @@ public final class WeaponCombatSystem {
         boolean webOnHull, hammerOnPlate;
         final Set<UUID> attemptedHulls = new HashSet<>();
         final BossHitWindow bossHits = new BossHitWindow();
-        final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;boolean effect,charging,released,queuedHeld,tookOff,lifted,impactEffect,groundEffect,locked;
+        final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;
+        int soundedStroke=-1;
+        boolean charging,released,queuedHeld,tookOff,lifted,impactEffect,groundEffect,locked;
         WeaponMove.Input input,queued,early;boolean earlyHeld,fullyCharged;int landed=-1,contact=-1,flight=-1,travelStarted,travelBudget,stuckTicks;boolean pounceCommitted,traveling;float chargePower;double travelSpeed;Vec3 lastTargetPosition;
         Vec3 hammerFloor;
         Vec3 targetStep=Vec3.ZERO;
@@ -560,13 +562,20 @@ public final class WeaponCombatSystem {
             var ground=HammerQuakeContact.sweep(p,s.move,t,s.clipOffset,safeFeet(p,s),s.previousYaw,s.yaw);
             if(ground!=null){
                 s.hammerFloor=ground.getLocation();
-                s.groundEffect=true;s.effect=true;
+                s.groundEffect=true;
                 CombatImpactEffects.ground(p,s.move,ground,diveHeightScale(p,s));
                 strike(p,s,t);
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Hammer ground contact move={} tick={} block={} surface={}",s.move.id,t,ground.getBlockPos(),ground.getLocation());
             }
         }
         if(s.move!=WeaponMove.BLADE_RUSH&&LocalWeaponMotion.find(s.move.id).isEmpty()&&WeaponMotionProfile.forMove(s.move)==null&&t>=s.move.start&&t<s.move.end&&(s.move.rush()||s.move.frenzy()))p.move(MoverType.SELF,s.direction.scale(s.move.rush()?.22:.07));
+        if(!physicalQuake){
+            int stroke=CombatImpactEffects.audibleStroke(s.move,t);
+            if(stroke>s.soundedStroke){
+                s.soundedStroke=stroke;
+                CombatImpactEffects.swing(p,s.move,s.direction);
+            }
+        }
         int contact=physicalQuake?-1:s.move.contactIndex(t);
         if(contact>=0){
             if(s.contact!=contact){
@@ -577,14 +586,13 @@ public final class WeaponCombatSystem {
                 // Give the new swing its own finite ribbon; never connect two arcs
                 // through the inactive interval or repeat an old wound's history.
                 s.pendingCuts.entrySet().removeIf(e->!e.getValue().lethal());
-                s.effect=false;s.impactEffect=false;
+                s.impactEffect=false;
             }
             int cutWindow=s.move.cutIndex(t);
             if(s.cutWindow!=cutWindow){
                 s.cutWindow=cutWindow;s.cutStroke=++nextCutStroke;
                 for(var pending:s.pendingCuts.values()){pending.edges().clear();pending.blades().clear();}
             }
-            if(!s.effect){s.effect=true;CombatImpactEffects.swing(p,s.move,s.direction);}
             if(s.move.groundSpike()){
                 if(s.hit.isEmpty()){ClawCombatSystem.eruptGroundSpike(p,s.heldCharge);s.hit.add(p.getUUID());}
             }else {
@@ -596,12 +604,12 @@ public final class WeaponCombatSystem {
                     var blockHit=p.level().clip(new net.minecraft.world.level.ClipContext(eye,rayEnd,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
                     var center=blockHit.getType()==HitResult.Type.BLOCK?webImpact(blockHit,eye):eye.add(look.scale(Math.min(5.0,s.move.reach*.72)));
                     com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(),p,center);
-                    com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.95F,.9F);
+                    if(blockHit.getType()==HitResult.Type.BLOCK)
+                        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.86F,.97F);
                     PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.85F));
                 }
             }
         }else {
-            s.effect=false; // A later active interval can sound again without clearing the target ledger.
             // A visible sharp edge may reach a narrow receiver between authored
             // wrist-volume windows as well as on exit. Require actual mesh contact
             // in these gaps; the shared damage ledger still accepts that victim once.
@@ -1168,7 +1176,8 @@ public final class WeaponCombatSystem {
             impactPos = clip.getType()==HitResult.Type.BLOCK ? webImpact(clip,eye) : eye.add(look.scale(Math.min(8.5,range)));
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(), p, impactPos);
         }
-        com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, 1.0F, 0.84F);
+        if (!s.hit.isEmpty() || (best==null && clip.getType()==HitResult.Type.BLOCK))
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, .86F, .96F);
         PacketDistributor.sendToPlayer(p, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 0.92F));
     }
     /** Refine one accepted hit without repeating server damage, launch, hitstop, sound or rewards. */
@@ -1223,7 +1232,10 @@ public final class WeaponCombatSystem {
             var old=p.getData(ModAttachments.WEAPON_VISUAL);
             float pose=(s.move.start+Math.min(2,s.move.end-s.move.start-1))/20F;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),-1,-1,pose));
-            CombatImpactEffects.swing(p,s.move,s.direction);
+            if(s.soundedStroke<0){
+                s.soundedStroke=0;
+                CombatImpactEffects.swing(p,s.move,s.direction);
+            }
         }
         // Check the segment actually traversed, even on the final or wall tick.
         strike(p,s,s.move.start+Math.min(2,s.move.end-s.move.start-1));

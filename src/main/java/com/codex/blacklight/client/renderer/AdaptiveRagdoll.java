@@ -71,16 +71,19 @@ public final class AdaptiveRagdoll {
         return release.offset.scale(RagdollRecovery.releaseWeight(entity.level().getGameTime()+partial-release.at));
     }
 
-    static boolean waitingForCut(LivingEntity victim) {
-        var pending = PENDING.get(victim);
-        if (pending==null) return false;
-        for (var hit : pending.hits) if (hit.fatal() && (!hit.planes().isEmpty() || hit.severMask()!=0)) return true;
-        return false;
+    static boolean awaitingBody(LivingEntity victim) {
+        return PENDING.containsKey(victim) || NATIVE_FATAL.containsKey(victim);
     }
+    // The caller is already handling a death. An intact knockdown becomes a
+    // persistent corpse too, even before the client's HEALTH update. Cut counts
+    // describe the mesh, never which renderer owns it.
     static boolean ownsDeath(LivingEntity victim) {
-        var body=BODIES.get(victim);
-        return replacesDeathPoof(victim) || body!=null && (body.deadAt>=0 || victim.isDeadOrDying())
-                && (body.appliedCuts>0 || body.materialIncisions>0 || body.components>1);
+        return BODIES.containsKey(victim) || QuillOrgan.consumedRemains(victim);
+    }
+    static void yieldDeath(LivingEntity victim) {
+        PENDING.remove(victim);
+        NATIVE_FATAL.remove(victim);
+        RELEASES.remove(victim);
     }
     public static boolean replacesDeathPoof(LivingEntity victim){
         var body=BODIES.get(victim);
@@ -359,7 +362,7 @@ public final class AdaptiveRagdoll {
         }else for(var hit:inputs)if(ready.hits.size()<8)ready.hits.add(hit);
     }
     public static void accept(LivingEntity e,RagdollImpactPayload hit){
-        reset();if(scene==null||!supports(e)||e.isInvisible())return;
+        reset();if(scene==null||!supports(e)||e.isInvisible()||PhysicsDeathBridge.delegated(e))return;
         var quill=QuillWounds.accept(e,hit);
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)){
             releaseNativeBoss(e);
@@ -382,6 +385,7 @@ public final class AdaptiveRagdoll {
     public static Frame begin(Entity entity,PoseStack stack,MultiBufferSource buffers,float partial){
         reset();
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!(entity instanceof LivingEntity e)||e.isInvisible()||scene==null)return null;
+        if(PhysicsDeathBridge.delegated(e))return null;
         // Player wounds can follow the standing skin while vanilla keeps control of the pose.
         if(!supports(e)&&!(e instanceof net.minecraft.world.entity.player.Player && CombatSurfaceWounds.active(e)))return null;
         resumeNativeFatal(e);

@@ -1,12 +1,17 @@
 Blacklight Ascension 1.60  |  Recorded effects and Foley
-The 864 edits in docs/assets/foley-1.60.json use only CC0 / public-domain sources.
+The 852 new edits and 9 loops use CC0 / public-domain recordings.
+The three preserved blade_swing files are from the original Blacklight mix.
+See art/weapon-audio/README.md and the equipment audio notices for those files.
+The complete edit sheet is docs/assets/foley-1.60.json.
 The source and edit sheet takes precedence over earlier procedural and mixed-source
 notes for those paths only. Older notices still apply to their other assets.
 The 10 original firearm OGGs remain available unmodified at their original paths.
 
 Freesound contributors (CC0)
-21100354, Archos, C-V, Canakinsound, Duasun, EricsSoundschmiede, Err0rC0de, Filmscore, Fission9, GJOS, Hanbaal, LudwigMueller, Mrthenoronha, Nalgotico, SAMAMM101, clif_creates, craigsmith, dwareing, felix.blume, freemusicpromo, ibirdfilm, kbnevel, kooust, kyles, lunchmoney, qubodup, rabbydaw, satanicupsman, senttient, wixnarara
+21100354, Archos, C-V, Canakinsound, Duasun, EricsSoundschmiede, Err0rC0de, Filmscore, Fission9, GJOS, Hanbaal, Iridiuss, LudwigMueller, Mrthenoronha, Nalgotico, RandomWizKid, SAMAMM101, Vrymaa, clif_creates, craigsmith, dwareing, felix.blume, freemusicpromo, ibirdfilm, kbnevel, kooust, kyles, lunchmoney, newagesoup, qubodup, rabbydaw, satanicupsman, senttient, wixnarara
 
+StarNinjas  |  https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+artisticdude  |  https://opengameart.org/content/swishes-sound-pack
 Kenney  |  https://kenney.nl/assets/impact-sounds
            https://kenney.nl/assets/rpg-audio
 Still North Media  |  https://github.com/PanderMusubi/sound-effects-library-weapons
@@ -19,6 +24,7 @@ CC0 1.0  |  https://creativecommons.org/publicdomain/zero/1.0/
 The source tree contains per-take credits, links, hashes, times, mixes and
 a local offline renderer in tools/master_foley.py. No network access at runtime.
 
-黑光进化 1.60 的 864 条音效剪辑使用 CC0 或公有领域素材。
+黑光进化 1.60 的 852 条新剪辑和 9 条循环使用 CC0 或公有领域录音。
+另有 3 条刀锋空挥沿用早期黑光音频及其授权说明。
 作者、来源、校验值和每条音效的剪辑记录见源码中的 docs/assets/foley-1.60.json。
 其他音效沿用各自的来源说明。游戏运行时无需下载音效。

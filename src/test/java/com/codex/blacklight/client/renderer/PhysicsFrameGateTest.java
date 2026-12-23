@@ -4,6 +4,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhysicsFrameGateTest {
+    @Test void intactFatalPayloadAlsoGetsARealRenderPass() {
+        var gate=new PhysicsDeathBridge.FrameGate(20);
+        assertFalse(gate.release(1,false,21));
+        assertFalse(gate.release(2,true,22));
+        assertFalse(gate.release(7,true,22));
+        assertTrue(gate.release(8,true,23));
+    }
+
     @Test void stalledFrameDoesNotConsumeTheCutWindow() {
         var gate = new PhysicsDeathBridge.FrameGate(30);
         for(int age=0; age<=10; age++) assertFalse(gate.release(age,true,30));
