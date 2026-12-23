@@ -2,7 +2,6 @@ package com.codex.blacklight.combat;
 
 import com.codex.blacklight.combat.WeaponCutContact.Face;
 import com.codex.blacklight.combat.WeaponCutContact.Triangle;
-import com.codex.blacklight.power.PowerForm;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -22,12 +21,6 @@ final class SweepMesh {
     private final Joint[] joints;
     private final Surface[] faces;
     private final int[][] profiles;
-
-    static SweepMesh load(PowerForm form) {
-        var source = new ArrayList<>(WeaponCutContact.geometry(form));
-        source.addAll(WeaponCutContact.bluntGeometry(form));
-        return new SweepMesh(source);
-    }
 
     SweepMesh(List<Face> source) {
         Map<Corner, Integer> vertices = new LinkedHashMap<>();

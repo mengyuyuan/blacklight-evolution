@@ -71,13 +71,26 @@ public final class WeaponCutContact {
         }
     }
 
-    private static final Map<PowerForm,SweepMesh> SWEEP_MESHES=new EnumMap<>(PowerForm.class);
+    // The built-in contact mesh is authoritative. Never use the local resource
+    // pack's rendered positions, even for an integrated server. Publish the
+    // surfaces, ordered profiles and sweep index together after a single read.
+    private record Surfaces(List<Face> sharp, List<Face> blunt, SweepMesh sweep,
+                            Map<String,Map<String,List<Vec3>>> byJoint) {}
+    private static final Map<PowerForm,Surfaces> SURFACES=new EnumMap<>(PowerForm.class);
 
-    private static synchronized SweepMesh sweepMesh(PowerForm form) {
-        return SWEEP_MESHES.computeIfAbsent(form, SweepMesh::load);
+    private static synchronized Surfaces surfaces(PowerForm form) {
+        return SURFACES.computeIfAbsent(form,WeaponCutContact::load);
     }
-    private static final Map<PowerForm,List<Face>> GEOMETRY=new EnumMap<>(PowerForm.class);
-    private static final Map<PowerForm,List<Face>> BLUNT_GEOMETRY=new EnumMap<>(PowerForm.class);
+
+    /** Shared by dedicated servers and clients. Contains no runtime world state. */
+    public static void prepare() {
+        for (var form : List.of(PowerForm.CLAWS,PowerForm.BLADE,PowerForm.WHIPFIST)) sweepMesh(form);
+    }
+
+    static SweepMesh sweepMesh(PowerForm form) {
+        return surfaces(form).sweep();
+    }
+
     private static final List<Zone> ZONES=List.of(
             new Zone(1,new AABB(-.25,1.50,-.25,.25,2.02,.25)),
             new Zone(2,new AABB(.25,.72,-.15,.51,1.52,.15)),
@@ -522,19 +535,16 @@ public final class WeaponCutContact {
         }
         return p.scale(scale);
     }
-    static synchronized List<Face> geometry(PowerForm form){return GEOMETRY.computeIfAbsent(form,WeaponCutContact::load);}
+    static List<Face> geometry(PowerForm form){return surfaces(form).sharp();}
+    static List<Face> bluntGeometry(PowerForm form){
+        return form==PowerForm.CLAWS||form==PowerForm.BLADE?surfaces(form).blunt():List.of();
+    }
     /** Local profiles of independent sharpened patches, shared with rendered consume contact. */
     public static Map<String,List<Vec3>> sharpProfiles(PowerForm form,String joint){
-        if(form!=PowerForm.CLAWS&&form!=PowerForm.BLADE&&form!=PowerForm.WHIPFIST)return Map.of();
-        var profiles=new LinkedHashMap<String,List<Vec3>>();
-        for(var face:geometry(form))if(face.bone().equals(joint))profiles.putIfAbsent(face.edge(),face.profile());
-        return Collections.unmodifiableMap(profiles);
+        if(joint==null||form!=PowerForm.CLAWS&&form!=PowerForm.BLADE&&form!=PowerForm.WHIPFIST)return Map.of();
+        return surfaces(form).byJoint().getOrDefault(joint,Map.of());
     }
-    static synchronized List<Face> bluntGeometry(PowerForm form){return form==PowerForm.CLAWS||form==PowerForm.BLADE?BLUNT_GEOMETRY.computeIfAbsent(form,f->load(f,false)):List.of();}
-    private static List<Face> load(PowerForm form){
-        return load(form,true);
-    }
-    private static List<Face> load(PowerForm form,boolean sharp){
+    private static Surfaces load(PowerForm form){
         String file=form==PowerForm.CLAWS?"claw_blender":form==PowerForm.BLADE?"form_blade":"whip_tip";
         String path="/assets/blacklight/models/"+file+".json";
         try(var input=WeaponCutContact.class.getResourceAsStream(path)){
@@ -548,10 +558,11 @@ public final class WeaponCutContact {
                 for(int i=0;i<positions.size();i++){var p=positions.get(i).getAsJsonArray();var shaped=com.codex.blacklight.client.model.BladeShape.point(p.get(0).getAsFloat(),p.get(1).getAsFloat(),p.get(2).getAsFloat());
                     var value=new JsonArray();value.add((float)shaped.x);value.add((float)shaped.y);value.add((float)shaped.z);positions.set(i,value);}
             }
-            var result=new ArrayList<Face>();
+            var sharp=new ArrayList<Face>();
+            var blunt=new ArrayList<Face>();
             if(form==PowerForm.WHIPFIST){
                 var faces=json.getAsJsonObject("joints").getAsJsonArray("Hand_R");
-                add(result,"hook-tip","Hand_R",faces,0,faces.size(),false);
+                add(sharp,null,"hook-tip","Hand_R",faces,0,faces.size(),false);
             }else for(var entry:json.getAsJsonObject("parts").entrySet()){
                 String name=entry.getKey();
                 boolean cutting=form==PowerForm.CLAWS?(name.contains("long blade /")||name.startsWith("Thumb short blade /")):name.startsWith("Continuous sculpted blade /");
@@ -559,34 +570,34 @@ public final class WeaponCutContact {
                 var part=entry.getValue().getAsJsonObject();String joint=part.get("joint").getAsString();
                 var faces=json.getAsJsonObject("joints").getAsJsonArray(joint);
                 int start=part.get("start").getAsInt(),count=part.get("count").getAsInt();
-                if(sharp){
-                    add(result,name,joint,faces,start,count,false);
-                    if(form==PowerForm.CLAWS)add(result,name.replace("_R","_L"),joint.replace("_R","_L"),faces,start,count,true);
-                }else{
-                    addBlunt(result,name,joint,faces,start,count,false);
-                    if(form==PowerForm.CLAWS)addBlunt(result,name.replace("_R","_L"),joint.replace("_R","_L"),faces,start,count,true);
-                }
+                add(sharp,blunt,name,joint,faces,start,count,false);
+                if(form==PowerForm.CLAWS)add(sharp,blunt,name.replace("_R","_L"),joint.replace("_R","_L"),faces,start,count,true);
             }
-            if(result.isEmpty())throw new IllegalStateException("No weapon surfaces in "+path);
-            return List.copyOf(result);
+            if(sharp.isEmpty()||form!=PowerForm.WHIPFIST&&blunt.isEmpty())
+                throw new IllegalStateException("Missing weapon surfaces in "+path);
+            var byJoint=new LinkedHashMap<String,Map<String,List<Vec3>>>();
+            for(var face:sharp)byJoint.computeIfAbsent(face.bone(),ignored->new LinkedHashMap<>())
+                    .putIfAbsent(face.edge(),face.profile());
+            byJoint.replaceAll((key,edges)->Collections.unmodifiableMap(edges));
+            // Preserve the original order, including all sharp faces ahead of
+            // the spine. Ties in contact time resolve in this order.
+            var ordered=new ArrayList<Face>(sharp.size()+blunt.size());
+            ordered.addAll(sharp);
+            ordered.addAll(blunt);
+            return new Surfaces(List.copyOf(sharp),List.copyOf(blunt),new SweepMesh(ordered),Map.copyOf(byJoint));
         }catch(IOException error){throw new IllegalStateException("Cannot read cutting geometry",error);}
     }
-    private static void addBlunt(List<Face> out,String name,String bone,JsonArray faces,int start,int count,boolean mirror){
-        for(int i=start;i<start+count;i++){
-            var face=faces.get(i).getAsJsonObject();var color=face.getAsJsonArray("c");
-            if(color.get(0).getAsInt()==156&&color.get(1).getAsInt()==166&&color.get(2).getAsInt()==157)continue;
-            var p=face.getAsJsonArray("p");var a=read(p,0,mirror);var b=read(p,1,mirror);var c=read(p,2,mirror);
-            out.add(new Face(name+" [blunt]",bone,a,b,c,a,b,List.of(a,b),false));
-        }
-    }
-    private static void add(List<Face> out,String name,String bone,JsonArray faces,int start,int count,boolean mirror){
+    private static void add(List<Face> out,List<Face> blunt,String name,String bone,JsonArray faces,int start,int count,boolean mirror){
         var selected=new ArrayList<Face>();
+        String spine=name+" [blunt]";
         for(int i=start;i<start+count;i++){
             var face=faces.get(i).getAsJsonObject();var color=face.getAsJsonArray("c");
-            // The exported edge material identifies sharpened faces; no palm, spine or decorative spurs.
-            if(color.get(0).getAsInt()!=156||color.get(1).getAsInt()!=166||color.get(2).getAsInt()!=157)continue;
+            // The hook has only sharpened contact. Keep its other materials out.
+            boolean sharp=color.get(0).getAsInt()==156&&color.get(1).getAsInt()==166&&color.get(2).getAsInt()==157;
+            if(!sharp&&blunt==null)continue;
             var p=face.getAsJsonArray("p");var a=read(p,0,mirror);var b=read(p,1,mirror);var c=read(p,2,mirror);
-            selected.add(new Face(name,bone,a,b,c,a,b));
+            if(sharp)selected.add(new Face(name,bone,a,b,c,a,b));
+            else blunt.add(new Face(spine,bone,a,b,c,a,b,List.of(a,b),false));
         }
         var groups=connectedSharpFaces(selected);
         for(int index=0;index<groups.size();index++){
@@ -601,12 +612,15 @@ public final class WeaponCutContact {
             var group=new ArrayList<Face>();var queue=new ArrayDeque<Face>();queue.add(remaining.iterator().next());
             while(!queue.isEmpty()){
                 var face=queue.removeFirst();if(!remaining.remove(face))continue;group.add(face);
-                for(var other:remaining){int shared=0;
-                    for(var a:List.of(face.a(),face.b(),face.c()))if(List.of(other.a(),other.b(),other.c()).stream().anyMatch(b->a.distanceToSqr(b)<1e-12))shared++;
-                    if(shared>=2)queue.add(other);
+                for(var other:remaining){
+                    boolean a=hasVertex(other,face.a()),b=hasVertex(other,face.b());
+                    if((a&&b)||((a||b)&&hasVertex(other,face.c())))queue.add(other);
                 }
             }result.add(group);
         }return result;
+    }
+    private static boolean hasVertex(Face face,Vec3 p){
+        return p.distanceToSqr(face.a())<1e-12||p.distanceToSqr(face.b())<1e-12||p.distanceToSqr(face.c())<1e-12;
     }
     private static void addAxis(List<Face> out,String name,String bone,List<Face> faces){
         var vertices=new ArrayList<Vec3>();for(var face:faces){vertices.add(face.a());vertices.add(face.b());vertices.add(face.c());}

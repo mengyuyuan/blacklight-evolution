@@ -16,11 +16,34 @@ class SweepMeshTest {
         return new Vec3(matrix.transformPosition(v.toVector3f())).add(origin);
     }
 
+    @Test void sharedMeshKeepsProfilesOrderedAndReadOnlyAcrossViews() {
+        for (var form : List.of(PowerForm.CLAWS, PowerForm.BLADE, PowerForm.WHIPFIST)) {
+            var mesh = WeaponCutContact.sweepMesh(form);
+            var edges = WeaponCutContact.geometry(form);
+            for (String joint : List.of("Hand_R", "Hand_L")) {
+                var expected = new LinkedHashMap<String, List<Vec3>>();
+                for (var face : edges) if (joint.equals(face.bone())) expected.putIfAbsent(face.edge(), face.profile());
+                var actual = WeaponCutContact.sharpProfiles(form, joint);
+                assertEquals(new ArrayList<>(expected.entrySet()), new ArrayList<>(actual.entrySet()));
+                if (!actual.isEmpty()) {
+                    assertSame(actual, WeaponCutContact.sharpProfiles(form, joint));
+                    assertThrows(UnsupportedOperationException.class, actual::clear);
+                    assertThrows(UnsupportedOperationException.class, actual.values().iterator().next()::clear);
+                }
+            }
+            WeaponCutContact.prepare();
+            assertSame(edges, WeaponCutContact.geometry(form));
+            assertSame(mesh, WeaponCutContact.sweepMesh(form));
+        }
+        assertTrue(WeaponCutContact.sharpProfiles(PowerForm.HAMMERFISTS, "Hand_R").isEmpty());
+        assertTrue(WeaponCutContact.bluntGeometry(PowerForm.WHIPFIST).isEmpty());
+    }
+
     @Test void matchesTheFullPerTrianglePoseAtEveryVertex() {
         for (PowerForm form : List.of(PowerForm.BLADE, PowerForm.CLAWS, PowerForm.WHIPFIST)) {
             var source = new ArrayList<>(WeaponCutContact.geometry(form));
             source.addAll(WeaponCutContact.bluntGeometry(form));
-            var mesh = SweepMesh.load(form);
+            var mesh = WeaponCutContact.sweepMesh(form);
             assertFalse(mesh.isEmpty());
             for (int index = 0; index < 4; index++) {
                 boolean hook = form == PowerForm.WHIPFIST && index % 2 == 1;
