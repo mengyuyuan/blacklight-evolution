@@ -36,9 +36,13 @@ final class FiniteMeshCut {
         for(int f=0;f<faces.size();f++){var face=faces.get(f);for(int i=0;i<face.size();i++){
             var a=vertices.position(face.get(i));var b=vertices.position(face.get((i+1)%face.size()));if(a.distanceToSqr(b)>1e-16)edges.add(new Edge(f,a,b));}}
         if(edges.isEmpty())return Double.POSITIVE_INFINITY;var indexed=new IndexedEdge[edges.size()];for(int i=0;i<edges.size();i++)indexed[i]=new IndexedEdge(i,edges.get(i));
-        var tree=new EdgeTree(indexed,0,indexed.length);var candidates=new ArrayList<Edge>();
+        var tree=new EdgeTree(indexed.clone(),0,indexed.length);var candidates=new ArrayList<Edge>();
         double largest=0;
-        for(var edge:edges){candidates.clear();tree.collect(new IndexedEdge(edges.size(),edge),candidates);var intervals=new ArrayList<double[]>();
+        for(var query:indexed){
+            var edge=query.edge;
+            candidates.clear();
+            tree.collect(query,indexed.length,candidates);
+            var intervals=new ArrayList<double[]>();
             var axis=edge.b.subtract(edge.a);double length=axis.length();axis=axis.scale(1/length);
             for(var candidate:candidates)if(candidate.owner!=edge.owner){var shared=overlap(edge,candidate,1e-7);if(shared!=null)intervals.add(new double[]{shared[0].subtract(edge.a).dot(axis),shared[1].subtract(edge.a).dot(axis)});}
             intervals.sort(Comparator.comparingDouble(a->a[0]));double through=0;for(var interval:intervals){largest=Math.max(largest,interval[0]-through);through=Math.max(through,interval[1]);}largest=Math.max(largest,length-through);
@@ -231,22 +235,44 @@ final class FiniteMeshCut {
             flat.add(new Vec3[]{loop.get((best+loop.size()-1)%loop.size()),loop.get(best),loop.get((best+1)%loop.size())});loop.remove(best);
         }
         if(loop.size()>2)return capFailure("ear-budget");
-        var refined=conformingCap(flat,surface);if(refined==null)return capFailure("mesh-budget");
-        var result=new ArrayList<Vec3[]>();
+        var projected=new HashMap<Vec3,Vec3>();
+        var refined=conformingCap(flat,surface,projected);
+        if(refined==null)return capFailure("mesh-budget");
+        // One split vertex can belong to many triangles. Resolve it once per
+        // cap, but leave the original loop exactly welded to the retained skin.
+        var resolved=new IdentityHashMap<Vec3,Vec3>();
+        var result=new ArrayList<Vec3[]>(refined.size());
         for(var triangle:refined){
-                var projected=new Vec3[3];for(int i=0;i<3;i++){
-                    boolean boundary=false;for(int j=0;j<source.size();j++){
-                        var a=source.get(j);var edge=source.get((j+1)%source.size()).subtract(a);double edgeLength=edge.lengthSqr();if(edgeLength<1e-18)continue;
-                        double t=net.minecraft.util.Mth.clamp(triangle[i].subtract(a).dot(edge)/edgeLength,0,1);
-                        if(triangle[i].distanceToSqr(a.add(edge.scale(t)))<1e-14){boundary=true;break;}
-                    }
-                    // Moving a boundary point onto the curved ribbon tears its
-                    // cap away from the retained skin. Only bend interior points.
-                    projected[i]=boundary?triangle[i]:surface.project(triangle[i]);if(!surface.covers(projected[i]))return capFailure("vertex-coverage");
+            var face=new Vec3[3];
+            for(int i=0;i<3;i++){
+                var vertex=triangle[i];
+                var at=resolved.get(vertex);
+                if(at==null){
+                    at=onBoundary(vertex,source)?vertex:projected.computeIfAbsent(vertex,surface::project);
+                    if(!surface.covers(at))return capFailure("vertex-coverage");
+                    resolved.put(vertex,at);
                 }
-                if(!surface.covers(surface.project(triangle[0].add(triangle[1]).add(triangle[2]).scale(1.0/3))))return capFailure("interior-coverage");
-                result.add(projected);
-        }return result;
+                face[i]=at;
+            }
+            var center=triangle[0].add(triangle[1]).add(triangle[2]).scale(1.0/3);
+            if(!surface.covers(surface.project(center)))return capFailure("interior-coverage");
+            result.add(face);
+        }
+        return result;
+    }
+    private static boolean onBoundary(Vec3 p,List<Vec3> loop){
+        for(int j=0;j<loop.size();j++){
+            var a=loop.get(j);
+            var b=loop.get((j+1)%loop.size());
+            double x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
+            double length=x*x+y*y+z*z;
+            if(length<1e-18)continue;
+            double dot=(p.x-a.x)*x+(p.y-a.y)*y+(p.z-a.z)*z;
+            double t=net.minecraft.util.Mth.clamp(dot/length,0,1);
+            double dx=p.x-(a.x+x*t),dy=p.y-(a.y+y*t),dz=p.z-(a.z+z*t);
+            if(dx*dx+dy*dy+dz*dz<1e-14)return true;
+        }
+        return false;
     }
     private record CapEdge(Vec3 a,Vec3 b){
         static CapEdge of(Vec3 a,Vec3 b){int order=Double.compare(a.x,b.x);if(order==0)order=Double.compare(a.y,b.y);if(order==0)order=Double.compare(a.z,b.z);return order<=0?new CapEdge(a,b):new CapEdge(b,a);}
@@ -254,9 +280,8 @@ final class FiniteMeshCut {
     }
     /** Split both incident triangles together before bending their shared edge.
      * Independent subdivision leaves a curved T-junction open after projection. */
-    private static List<Vec3[]> conformingCap(List<Vec3[]> faces,SweptBladeSurface surface){
+    private static List<Vec3[]> conformingCap(List<Vec3[]> faces,SweptBladeSurface surface,Map<Vec3,Vec3> projected){
         var triangles=new LinkedHashMap<Long,Vec3[]>();var owners=new HashMap<CapEdge,Set<Long>>();
-        var projected=new HashMap<Vec3,Vec3>();
         var queue=new PriorityQueue<CapEdge>(Comparator.comparingDouble(CapEdge::length).reversed());long next=0;
         for(var face:faces){triangles.put(next,face);for(int i=0;i<3;i++){var edge=CapEdge.of(face[i],face[(i+1)%3]);owners.computeIfAbsent(edge,k->new LinkedHashSet<>()).add(next);if(curvedEdge(edge,surface,projected))queue.add(edge);}next++;}
         while(!queue.isEmpty()){
@@ -278,7 +303,11 @@ final class FiniteMeshCut {
         var a=cache.computeIfAbsent(edge.a,surface::project);var b=cache.computeIfAbsent(edge.b,surface::project);
         // Flat spans need no tessellation, regardless of length. Quarter points
         // also catch an S-curve whose midpoint happens to lie on its chord.
-        for(double t:new double[]{.25,.5,.75})if(cache.computeIfAbsent(edge.a.lerp(edge.b,t),surface::project).distanceToSqr(a.lerp(b,t))>1e-6)return true;
+        for(int i=1;i<=3;i++){
+            double t=i*.25;
+            var point=cache.computeIfAbsent(edge.a.lerp(edge.b,t),surface::project);
+            if(point.distanceToSqr(a.lerp(b,t))>1e-6)return true;
+        }
         return false;
     }
     private static <V> void weld(List<Edge> edges,Union groups,List<Fragment<V>> fragments,SweptBladeSurface surface,List<Seam> seams){
@@ -288,10 +317,10 @@ final class FiniteMeshCut {
         if(edges.isEmpty())return;
         var indexed=new IndexedEdge[edges.size()];
         for(int i=0;i<edges.size();i++)indexed[i]=new IndexedEdge(i,edges.get(i));
-        var tree=new EdgeTree(indexed,0,indexed.length);var candidates=new ArrayList<Edge>();
+        var tree=new EdgeTree(indexed.clone(),0,indexed.length);var candidates=new ArrayList<Edge>();
         for(int index=0;index<edges.size();index++){
             var edge=edges.get(index);if(edge.a.distanceToSqr(edge.b)<epsilon*epsilon)continue;
-            candidates.clear();tree.collect(new IndexedEdge(index,edge),candidates);
+            candidates.clear();tree.collect(indexed[index],index,candidates);
             for(var candidate:candidates){
                 if(groups.root(edge.owner)==groups.root(candidate.owner))continue;
                 var overlap=overlap(edge,candidate,epsilon);if(overlap==null)continue;
@@ -317,30 +346,59 @@ final class FiniteMeshCut {
         double from=Math.max(0,Math.min(t,u)),to=Math.min(length,Math.max(t,u));
         return to-from>epsilon?new Vec3[]{a.a.add(direction.scale(from)),a.a.add(direction.scale(to))}:null;
     }
-    private record IndexedEdge(int index,Edge edge,Vec3 low,Vec3 high){
-        IndexedEdge(int index,Edge edge){this(index,edge,
-                new Vec3(Math.min(edge.a.x,edge.b.x),Math.min(edge.a.y,edge.b.y),Math.min(edge.a.z,edge.b.z)),
-                new Vec3(Math.max(edge.a.x,edge.b.x),Math.max(edge.a.y,edge.b.y),Math.max(edge.a.z,edge.b.z)));}
-        boolean overlaps(Vec3 lo,Vec3 hi){return high.x+EPS>=lo.x&&low.x-EPS<=hi.x&&high.y+EPS>=lo.y&&low.y-EPS<=hi.y&&high.z+EPS>=lo.z&&low.z-EPS<=hi.z;}
-        double middle(int axis){return axis==0?low.x+high.x:axis==1?low.y+high.y:low.z+high.z;}
-    }
-    /** Tight edge bounds avoid quadratic candidate scans when a blade refines a
-     * small patch of skin. Long edges still match every shorter neighbour. */
-    private static final class EdgeTree {
-        final IndexedEdge[] edges;final int from,to,first;final Vec3 low,high;final EdgeTree left,right;
-        EdgeTree(IndexedEdge[] edges,int from,int to){
-            this.edges=edges;this.from=from;this.to=to;Vec3 lo=edges[from].low,hi=edges[from].high;int first=edges[from].index;
-            for(int i=from+1;i<to;i++){var e=edges[i];lo=new Vec3(Math.min(lo.x,e.low.x),Math.min(lo.y,e.low.y),Math.min(lo.z,e.low.z));hi=new Vec3(Math.max(hi.x,e.high.x),Math.max(hi.y,e.high.y),Math.max(hi.z,e.high.z));first=Math.min(first,e.index);}
-            low=lo;high=hi;this.first=first;
-            if(to-from<=8){left=right=null;return;}
-            var size=hi.subtract(lo);int axis=size.x>=size.y&&size.x>=size.z?0:size.y>=size.z?1:2;
-            Arrays.sort(edges,from,to,Comparator.comparingDouble(e->e.middle(axis)));int middle=(from+to)/2;
-            left=new EdgeTree(edges,from,middle);right=new EdgeTree(edges,middle,to);
+    private record IndexedEdge(int index,Edge edge,double x0,double y0,double z0,double x1,double y1,double z1) {
+        IndexedEdge(int index,Edge edge) {
+            this(index,edge,Math.min(edge.a.x,edge.b.x),Math.min(edge.a.y,edge.b.y),Math.min(edge.a.z,edge.b.z),
+                    Math.max(edge.a.x,edge.b.x),Math.max(edge.a.y,edge.b.y),Math.max(edge.a.z,edge.b.z));
         }
-        void collect(IndexedEdge target,List<Edge> result){
-            if(first>=target.index||!target.overlaps(low,high))return;
-            if(left!=null){left.collect(target,result);right.collect(target,result);return;}
-            for(int i=from;i<to;i++){var e=edges[i];if(e.index<target.index&&target.overlaps(e.low,e.high))result.add(e.edge);}
+        boolean overlaps(double lx,double ly,double lz,double hx,double hy,double hz) {
+            return x1+EPS>=lx&&x0-EPS<=hx&&y1+EPS>=ly&&y0-EPS<=hy&&z1+EPS>=lz&&z0-EPS<=hz;
+        }
+        double middle(int axis){return axis==0?x0+x1:axis==1?y0+y1:z0+z1;}
+    }
+    /** The tree sorts references to the original indexed edges. Reuse the original
+     * bounds as queries, including for split neighbours along one long edge. */
+    private static final class EdgeTree {
+        final IndexedEdge[] edges;
+        final int from,to,first;
+        final double x0,y0,z0,x1,y1,z1;
+        final EdgeTree left,right;
+
+        EdgeTree(IndexedEdge[] edges,int from,int to) {
+            this.edges=edges;
+            this.from=from;
+            this.to=to;
+            var start=edges[from];
+            int minIndex=start.index;
+            double lx=start.x0,ly=start.y0,lz=start.z0,hx=start.x1,hy=start.y1,hz=start.z1;
+            for(int i=from+1;i<to;i++) {
+                var edge=edges[i];
+                lx=Math.min(lx,edge.x0); ly=Math.min(ly,edge.y0); lz=Math.min(lz,edge.z0);
+                hx=Math.max(hx,edge.x1); hy=Math.max(hy,edge.y1); hz=Math.max(hz,edge.z1);
+                minIndex=Math.min(minIndex,edge.index);
+            }
+            x0=lx;y0=ly;z0=lz;x1=hx;y1=hy;z1=hz;
+            first=minIndex;
+            if(to-from<=8){left=right=null;return;}
+            double dx=hx-lx,dy=hy-ly,dz=hz-lz;
+            int axis=dx>=dy&&dx>=dz?0:dy>=dz?1:2;
+            Arrays.sort(edges,from,to,Comparator.comparingDouble(e->e.middle(axis)));
+            int middle=(from+to)/2;
+            left=new EdgeTree(edges,from,middle);
+            right=new EdgeTree(edges,middle,to);
+        }
+        // Closure compares every neighbour. Welding only visits earlier edges.
+        void collect(IndexedEdge target,int limit,List<Edge> result) {
+            if(first>=limit||!target.overlaps(x0,y0,z0,x1,y1,z1))return;
+            if(left!=null){
+                left.collect(target,limit,result);
+                right.collect(target,limit,result);
+                return;
+            }
+            for(int i=from;i<to;i++){
+                var e=edges[i];
+                if(e.index<limit&&target.overlaps(e.x0,e.y0,e.z0,e.x1,e.y1,e.z1))result.add(e.edge);
+            }
         }
     }
     private static final class Union {

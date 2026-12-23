@@ -60,7 +60,7 @@ public final class FirstPersonPose {
                     .mul(new Matrix4f(arm).invert());
         }
     }
-    private static final Map<PowerForm,List<Surface>> BIO=new EnumMap<>(PowerForm.class);
+    private static final Map<PowerForm,List<Surface>> BIO=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<PowerForm,Surface[]> LEFT_POINTS=new EnumMap<>(PowerForm.class);
     private static final Map<PowerForm,Surface[]> RIGHT_POINTS=new EnumMap<>(PowerForm.class);
 
@@ -232,18 +232,40 @@ public final class FirstPersonPose {
         }catch(java.io.IOException e){throw new IllegalStateException("Cannot read viewmodel geometry",e);}
     }
     private static Vector3f vector(JsonArray data){return new Vector3f(data.get(0).getAsFloat(),data.get(1).getAsFloat(),data.get(2).getAsFloat());}
-    private static List<Surface> biological(PowerForm form) {
-        return BIO.computeIfAbsent(form,ignored->{
-            var mesh=read(form==PowerForm.CLAWS?"claw_blender":"form_"+form.id());var vertices=new LinkedHashSet<Surface>();
-            for(var entry:mesh.getAsJsonObject("joints").entrySet()) {
-                String bone=entry.getKey();if(bone.equals("Tip_R"))bone="Hand_R";if(!bone.startsWith("Arm_")&&!bone.startsWith("Hand_"))continue;
-                for(var face:entry.getValue().getAsJsonArray())for(var vertex:face.getAsJsonObject().getAsJsonArray("p")) {
-                    var p=vector(vertex.getAsJsonArray());if(!mesh.has("approvedProportions")&&form==PowerForm.BLADE&&bone.equals("Hand_R")){p.x*=BladeShape.WIDTH;p.z*=BladeShape.WIDTH;p.y=BladeShape.length(p.y);}
-                    vertices.add(new Surface(bone,p,entry.getKey().equals("Tip_R")||bone.startsWith("Hand_")&&p.y>.30F));
-                }
+    /** Use the same parsed resource as the model. Only detached points survive the
+     * bake, so a second player renderer or a resource reload cannot pin the JSON. */
+    public static void prepareWeapon(String asset,JsonObject mesh) {
+        PowerForm form=asset.equals("claw_blender") ? PowerForm.CLAWS
+                :asset.startsWith("form_") ? PowerForm.byId(asset.substring(5)) : PowerForm.NONE;
+        if(WeaponMorphTiming.weapon(form)&&asset.equals(assetName(form))) {
+            BIO.computeIfAbsent(form,f->points(f,mesh));
+        }
+    }
+
+    private static String assetName(PowerForm form) {
+        return form==PowerForm.CLAWS?"claw_blender":"form_"+form.id();
+    }
+
+    // Headless poses and viewers may run before a player renderer is baked.
+    static List<Surface> biological(PowerForm form) {
+        return BIO.computeIfAbsent(form,f->points(f,read(assetName(f))));
+    }
+
+    static List<Surface> points(PowerForm form,JsonObject mesh) {
+        var vertices=new LinkedHashSet<Surface>();
+        for(var entry:mesh.getAsJsonObject("joints").entrySet()) {
+            String bone=entry.getKey();
+            boolean tip=bone.equals("Tip_R");
+            if(tip)bone="Hand_R";
+            if(!bone.startsWith("Arm_")&&!bone.startsWith("Hand_"))continue;
+            boolean stretch=!mesh.has("approvedProportions")&&form==PowerForm.BLADE&&bone.equals("Hand_R");
+            for(var face:entry.getValue().getAsJsonArray())for(var vertex:face.getAsJsonObject().getAsJsonArray("p")) {
+                var p=vector(vertex.getAsJsonArray());
+                if(stretch){p.x*=BladeShape.WIDTH;p.z*=BladeShape.WIDTH;p.y=BladeShape.length(p.y);}
+                vertices.add(new Surface(bone,p,tip||bone.startsWith("Hand_")&&p.y>.30F));
             }
-            return List.copyOf(vertices);
-        });
+        }
+        return List.copyOf(vertices);
     }
     private static List<Surface> armor() {
         if(armor==null){var points=new ArrayList<Surface>();for(var item:read("armor_block").getAsJsonArray("parts")){var part=item.getAsJsonObject();String bone=part.get("joint").getAsString();if(bone.startsWith("Arm_")||bone.startsWith("Hand_"))for(var p:part.getAsJsonArray("points"))points.add(new Surface(bone,vector(p.getAsJsonArray()),bone.startsWith("Hand_")));}armor=List.copyOf(points);}

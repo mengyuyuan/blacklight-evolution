@@ -131,6 +131,10 @@ public final class CombatPreparation {
             com.codex.blacklight.combat.ContactEffectsQueue.class,NativeTissueDigestion.class,
             com.codex.blacklight.firearms.FirearmViewState.class,TissueGraftLayout.class,
             AdaptiveRagdoll.class,InfectionConversionWork.class,
+            // Link the first wound's nested geometry types behind the reload overlay.
+            // No entities, colliders or render buffers are created here.
+            SweptBladeSurface.class,FiniteMeshCut.class,CombatSurfaceWounds.class,ImpactChip.class,
+            VertexPage.class,BoundSkin.class,RagdollSurface.class,RagdollPoints.class,
             com.codex.blacklight.network.ContactEffectsPayload.class,TissueAttackSource.class,
             HostGripRig.class,WolfStance.class,InfectedLimbTrails.class,
             com.codex.blacklight.client.SceneDetail.class,

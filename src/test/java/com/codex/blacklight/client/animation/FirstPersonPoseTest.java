@@ -254,4 +254,24 @@ class FirstPersonPoseTest {
             return JsonParser.parseReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).getAsJsonObject();
         }catch(java.io.IOException exception){throw new IllegalStateException(exception);}
     }
+
+    @Test void preloadedWeaponBoundsKeepThePointOrderAndDetachFromTheJson() {
+        int count=0;
+        for(var form:PowerForm.values()) {
+            if(!WeaponMorphTiming.weapon(form))continue;
+            var asset=form==PowerForm.CLAWS?"claw_blender":"form_"+form.id();
+            var json=read(asset);
+            var expected=FirstPersonPose.points(form,json);
+            FirstPersonPose.prepareWeapon(asset,json);
+            json.remove("joints");
+            var cached=FirstPersonPose.biological(form);
+            assertEquals(expected,cached,asset);
+            assertFalse(cached.isEmpty());
+            // Reloading player layers cannot re-parse or replace the bound points.
+            FirstPersonPose.prepareWeapon(asset,json);
+            assertSame(cached,FirstPersonPose.biological(form));
+            count++;
+        }
+        assertTrue(count>=6);
+    }
 }
