@@ -55,6 +55,28 @@ class FirstPersonPoseTest {
                 .translate(-side*5F/16F,2F/16F,0).rotateZ(side*.1F)
                 .translate(-side*(slim?.5F:1)/16F,-2F/16F,0);
     }
+    @Test void privateMatricesAndSharedMatricesProduceExactlyTheSameFirstPersonProjection() {
+        var rig=com.codex.blacklight.animation.BlacklightSkeleton.get();
+        var projection=new org.joml.Matrix4f().perspective(1.5F,1.7F,.05F,1000F);
+        var frame=new org.joml.Matrix4f().translation(.4F,-.7F,-.1F).rotateY(-.4F);
+        var bounds=java.util.EnumSet.of(PowerForm.TENDRILS,PowerForm.CLAWS);
+        for(boolean left:new boolean[]{false,true}) {
+            var pose=new com.codex.blacklight.animation.BlacklightPose();
+            var owned=rig.getPoseMatrices(pose);
+            var shared=rig.getPoseMatrices(pose);
+            var ref=FirstPersonPose.convertArm(shared,PowerForm.CLAWS,true,false,null,
+                    1.2F,1.4F,projection,frame,1F,left,bounds,.02F,.8F);
+            var actual=FirstPersonPose.projectArm(owned,true,1.2F,1.4F,projection,frame,1F,left,bounds,.02F,.8F);
+            assertSame(owned,actual.matrices());
+            assertNotSame(shared,ref.matrices());
+            assertArrayEquals(ref.matrices(),actual.matrices());
+            assertArrayEquals(rig.getPoseMatrices(pose),shared);
+            assertEquals(ref.nearestDepth(),actual.nearestDepth());
+            assertEquals(ref.maximumProjectedX(),actual.maximumProjectedX());
+            assertEquals(ref.maximumProjectedY(),actual.maximumProjectedY());
+        }
+    }
+
     @Test void heavyTethersClearTheViewWithoutChangingDepthOrTwistingTheHand() {
         var rig = BlacklightSkeleton.get();
         float biggest = 0;

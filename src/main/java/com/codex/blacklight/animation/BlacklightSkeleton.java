@@ -28,11 +28,13 @@ public final class BlacklightSkeleton {
         public List<Bone> getSubJoints() { return List.copyOf(children); }
     }
     private final Map<String, Bone> bones = new LinkedHashMap<>();
+    private final List<Bone> traversal;
     public final Bone rootJoint, head, torso, chest, armR, armL, handR, handL, thighR, thighL, legR, legL;
     private BlacklightSkeleton(JsonObject json) {
         var indices = new LinkedHashMap<String, Integer>();
         for (var item : json.getAsJsonArray("joints")) indices.put(item.getAsString(), indices.size());
         rootJoint = read(json.getAsJsonArray("hierarchy").get(0).getAsJsonObject(), null, indices);
+        traversal = List.copyOf(bones.values());
         head = searchJointByName("Head"); torso = searchJointByName("Torso"); chest = searchJointByName("Chest");
         armR = searchJointByName("Arm_R"); armL = searchJointByName("Arm_L");
         handR = searchJointByName("Hand_R"); handL = searchJointByName("Hand_L");
@@ -62,7 +64,7 @@ public final class BlacklightSkeleton {
     public static BlacklightSkeleton get() { return Holder.INSTANCE; }
     public Bone searchJointByName(String name) { return bones.get(name); }
     public Bone rootJoint() { return rootJoint; }
-    public List<Bone> bones() { return List.copyOf(bones.values()); }
+    public List<Bone> bones() { return traversal; }
     public int size() { return bones.size(); }
     public Matrix4f getBoundTransformFor(BlacklightPose pose, Bone bone) {
         if (bone == null) throw new IllegalArgumentException("Missing bone");
@@ -74,7 +76,8 @@ public final class BlacklightSkeleton {
         var result = new Matrix4f[size()];
         // read() inserts parents before children; evaluate each chain link exactly once.
         var scratch = new Matrix4f();
-        for (var bone : bones.values()) {
+        for (int i=0; i<traversal.size(); i++) {
+            var bone = traversal.get(i);
             var matrix = bone.parent == null ? new Matrix4f() : new Matrix4f(result[bone.parent.id]);
             matrix.mul(bone.local);
             var delta = pose.get(bone.name);

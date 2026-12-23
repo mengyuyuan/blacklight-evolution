@@ -527,6 +527,11 @@ public final class ClientMovementEvents {
 
     @SubscribeEvent
     public static void registerRunDiagnostics(net.neoforged.neoforge.client.event.RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(net.minecraft.commands.Commands.literal("blshadow")
+                .executes(context -> ShaderMobShadows.configure(-1))
+                .then(net.minecraft.commands.Commands.argument("blocks", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,256))
+                        .executes(context -> ShaderMobShadows.configure(
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context,"blocks")))));
         event.getDispatcher().register(net.minecraft.commands.Commands.literal("blmotion").executes(context -> {
             var mc = Minecraft.getInstance();
             if (mc.player == null) return 0;

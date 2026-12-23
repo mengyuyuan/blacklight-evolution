@@ -64,7 +64,7 @@ public final class PrototypeHealthHud {
         return Minecraft.getInstance().level!=null&&p.getData(ModAttachments.ADRENALINE).active(Minecraft.getInstance().level.getGameTime())?48+BIOMASS_HEIGHT:40+BIOMASS_HEIGHT;
     }
     @SubscribeEvent public static void hideHearts(RenderGuiLayerEvent.Pre event){
-        if(active()&&event.getName().equals(VanillaGuiLayers.PLAYER_HEALTH))event.setCanceled(true);
+        if(event.getName().equals(VanillaGuiLayers.PLAYER_HEALTH)&&active())event.setCanceled(true);
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void render(RenderGuiEvent.Post event){
         collecting=false;
@@ -85,12 +85,14 @@ public final class PrototypeHealthHud {
         var placement=HealthHudLayout.position(mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),
                 Math.min(mc.getWindow().getGuiScaledWidth()-20,w*2),com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get(),
                 com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get());
-        int drawnWidth=p.getData(ModAttachments.CRITICAL_MASS).reserve()>0 ? Math.min(g.guiWidth()-placement.x()-10,2*w) : w;
+        boolean hasReserve=p.getData(ModAttachments.CRITICAL_MASS).reserve()>0;
+        int drawnWidth=hasReserve ? Math.min(g.guiWidth()-placement.x()-10,2*w) : w;
         int drawnHeight=BIOMASS_HEIGHT + (p.getData(ModAttachments.ADRENALINE).active(mc.level.getGameTime()) ? 24+mc.font.lineHeight : 24);
         placement=HealthHudLayout.avoid(placement,drawnWidth,drawnHeight,g.guiHeight(),occupied);
         int x=placement.x(),y=placement.y();
         renderBiomass(g,p,x,y+BIOMASS_Y,w);
-        if(SourceBar.VALUE!=null)renderCriticalMassBacking(g,p,x,y,w,true);
+        if(SourceBar.VALUE!=null && hasReserve)
+            g.drawManaged(() -> renderCriticalMassBacking(g,p,x,y,w,true));
         if(NativeHealthHud.render(g,x,y,w,health/maximum,trail/maximum,p.getAbsorptionAmount()/maximum)){
             renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());return;
         }
@@ -128,14 +130,16 @@ public final class PrototypeHealthHud {
         int amount = p.getData(ModAttachments.PLAYER_STATE).getBiomass();
         int capacity = com.codex.blacklight.state.BlacklightState.MAX_BIOMASS;
         int left = x + 6, right = x + width - 4;
-        g.fill(left, y, right, y + 2, 0xCC242129);
-        g.fill(left, y, left + Math.round((right - left) * (amount / (float)capacity)), y + 2, 0xFFE18571);
         if (biomassLabel==null || biomassValue!=amount) {
             biomassValue=amount;
             biomassLabel=net.minecraft.network.chat.Component.translatable("hud.blacklight.biomass_meter",amount,capacity);
         }
-        drawStatus(g, biomassLabel,
-                left, y + 3, right - left, 0xFFF3DDD7);
+        g.drawManaged(() -> {
+            g.fill(left, y, right, y + 2, 0xCC242129);
+            g.fill(left, y, left + Math.round((right - left) * (amount / (float)capacity)), y + 2, 0xFFE18571);
+            drawStatus(g, biomassLabel,
+                    left, y + 3, right - left, 0xFFF3DDD7);
+        });
     }
     private static void renderCriticalMassBacking(GuiGraphics g,LocalPlayer p,int x,int y,int w,boolean source){
         var state=p.getData(ModAttachments.PLAYER_STATE);

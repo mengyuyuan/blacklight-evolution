@@ -472,14 +472,23 @@ public final class WoundBlood {
             for(var d:DROPS)d.render(out,stack,camera,partial);
             for(var s:SPLATS){
                 float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
-                int light=s.light;Vec3 center=s.center.subtract(camera);
+                int light=s.light;
+                double x=s.center.x-camera.x, y=s.center.y-camera.y, z=s.center.z-camera.z;
                 int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
-                if(BattleFrames.busy()&&center.lengthSqr()>18*18&&s.rim.size()==8){
+                boolean far=x*x+y*y+z*z>18*18;
+                boolean simple=far && BattleFrames.busy();
+                int step=far && (simple || BattleFrames.pressure()>0) ? 2 : 1;
+                if (batch!=null) {
+                    int color=(net.minecraft.util.Mth.clamp(alpha,0,255)<<24)|(red<<16)|0x0910;
+                    batch.imprint(stack.last(),x,y,z,s.normal,s.rim,growth,color,light,simple,step);
+                    continue;
+                }
+                Vec3 center=new Vec3(x,y,z);
+                if(simple){
                     // Four opposite, collision-tested points preserve the stretch and face.
                     for(int i=0;i<8;i+=2)vertex(out,stack,center.add(s.rim.get(i).scale(growth)),s.normal,red,alpha,light);
                     continue;
                 }
-                int step=BattleFrames.pressure()>0&&center.lengthSqr()>18*18?2:1;
                 // C-A-B and C-B-D share a diagonal. The quad index order draws both original
                 // fan triangles without repeating their center or emitting degenerate triangles.
                 for(int i=0;i<s.rim.size();i+=2*step){

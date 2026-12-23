@@ -37,7 +37,7 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         var out=shared?BattleFrames.solid(delegate,type):delegate.getBuffer(mapped);
         var glow=InfectedMorphology.glowSink(type);
         float darken=InfectedMorphology.apexDarken();
-        return glow==null&&darken<=.001F?out:new Skin(out,glow,darken);
+        return glow==null&&darken<=.001F?out:new Skin(out,glow,darken,null);
     }
     /** For checking the world pass only. All vertices still go through the skin and glow layer. */
     static VertexConsumer underlying(VertexConsumer consumer){
@@ -58,10 +58,29 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         int b=Math.clamp(Math.round((color&255)*(1F-darken*.70F)),0,255);
         return color&0xff000000|r<<16|g<<8|b;
     }
-    private record Skin(VertexConsumer out,VertexConsumer glow,float darken) implements VertexConsumer,ConsumeAnatomy.Consumer {
+    // Preserve the part's animated geometry and the separate live glow stream.
+    // A modded cube, custom colour, fracture capture or unrecognized destination
+    // goes through the original part renderer with its own vertex consumer.
+    static boolean batchPart(ModelPart part,com.mojang.blaze3d.vertex.PoseStack.Pose pose,
+                             VertexConsumer consumer,int light,int overlay,int color) {
+        if (!(consumer instanceof Skin skin) || color != -1 || part.getClass()!=ModelPart.class
+                || AdaptiveRagdoll.hasActiveFrame() || !ShaderQuads.supportedPass()) return false;
+        var cubes=((com.codex.blacklight.mixin.client.ModelPartChildrenAccessor)(Object)part).blacklight$cubes();
+        if (cubes.isEmpty()) return false;
+        for (var cube:cubes) if (cube.getClass()!=ModelPart.Cube.class) return false;
+        try (var page=ShaderQuads.begin(skin.out)) {
+            if (page==null) return false;
+            var sink=new Skin(skin.out,skin.glow,skin.darken,page);
+            for (var cube:cubes) cube.compile(pose,sink,light,overlay,color);
+            return true;
+        }
+    }
+
+    record Skin(VertexConsumer out,VertexConsumer glow,float darken,ShaderQuads page) implements VertexConsumer,ConsumeAnatomy.Consumer {
         @Override public void addVertex(float x,float y,float z,int color,float u,float v,int overlay,int light,float nx,float ny,float nz){
             int darkColor=shade(color,darken);
-            out.addVertex(x,y,z,darkColor,u,v,overlay,light,nx,ny,nz);
+            if(page!=null)page.vertex(x,y,z,darkColor,u,v,overlay,light,nx,ny,nz);
+            else out.addVertex(x,y,z,darkColor,u,v,overlay,light,nx,ny,nz);
             if(glow!=null)glow.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
         }
         @Override public VertexConsumer addVertex(float x,float y,float z){out.addVertex(x,y,z);if(glow!=null)glow.addVertex(x,y,z);return this;}

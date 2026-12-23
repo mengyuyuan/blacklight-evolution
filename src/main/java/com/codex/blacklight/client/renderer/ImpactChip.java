@@ -36,28 +36,40 @@ final class ImpactChip {
         List<Vertex> skin = new ArrayList<>(mesh.size());
         List<List<Vertex>> patch = new ArrayList<>();
         Vec3 recess = inward.scale((stroke==null?.46:.27) * radius);
+        // Clip planes operate on a single face at a time. Only the successful
+        // cuts with loose chips need to retain their intermediate polygon.
+        var a = new ArrayList<Vertex>(12);
+        var b = new ArrayList<Vertex>(12);
+        var other = new ArrayList<Vertex>(12);
+        var outside = new ArrayList<Vertex>(32);
+        boolean touched = false;
         for (int i = 0; i + 3 < mesh.size(); i += 4) {
-            List<Vertex> face = mesh.subList(i, i + 4);
-            List<Vertex> inside = face;
-            List<Vertex> outside = new ArrayList<>();
+            a.clear();
+            outside.clear();
+            for (int j = 0; j < 4; ++j) a.add(mesh.get(i+j));
             for (Plane plane : planes) {
-                if (inside.isEmpty()) break;
-                List<Vertex> other = new ArrayList<>();
-                inside = split(inside, plane, other);
+                if (a.isEmpty()) break;
+                other.clear();
+                b.clear();
+                split(a, plane, other, b);
+                if (b.isEmpty()) { a.clear(); break; }
                 tessellate(outside, other);
+                var swap = a;
+                a = b;
+                b = swap;
             }
-            if (!hasArea(inside)) {
-                skin.addAll(face);
+            if (!hasArea(a)) {
+                for (int j = 0; j < 4; ++j) skin.add(mesh.get(i+j));
                 continue;
             }
-            skin.addAll(outside);
-            patch.add(inside);
-            cap(skin, inside, recess, lining, false, planes);
+            touched = true;
+            for (int j = 0; j < outside.size(); ++j) skin.add(outside.get(j));
+            if (pieces != 0) patch.add(List.copyOf(a));
+            cap(skin, a, recess, lining, false, planes);
         }
-        if (patch.isEmpty()) return new Result(mesh, List.of(), false);
+        if (!touched) return new Result(mesh, List.of(), false);
         if (pieces == 0) return new Result(skin, List.of(), true);
-        // Partition the actual contact patch. On a model edge its surviving width can be
-        // much smaller than the fist. Splitting that width keeps later blows readable.
+
         double[] x = range(patch, u), y = range(patch, v);
         boolean wider = x[1] - x[0] >= y[1] - y[0];
         Vec3 across = wider ? u : v;
@@ -91,10 +103,16 @@ final class ImpactChip {
 
     private static List<Vertex> split(List<Vertex> face, Plane plane, List<Vertex> outside) {
         if (face.isEmpty()) return face;
-        List<Vertex> inside = new ArrayList<>();
+        List<Vertex> inside = new ArrayList<>(face.size()+2);
+        split(face, plane, outside, inside);
+        return inside;
+    }
+
+    private static void split(List<Vertex> face, Plane plane, List<Vertex> outside, List<Vertex> inside) {
         Vertex last = face.get(face.size() - 1);
         double before = plane.gap(last.p);
-        for (Vertex cur : face) {
+        for (int i = 0; i < face.size(); ++i) {
+            Vertex cur = face.get(i);
             double after = plane.gap(cur.p);
             if ((before > 0) != (after > 0)) {
                 Vertex edge = last.mix(cur, before / (before - after));
@@ -106,7 +124,6 @@ final class ImpactChip {
             last = cur;
             before = after;
         }
-        return inside;
     }
 
     private static boolean hasArea(List<Vertex> face) {
@@ -135,14 +152,24 @@ final class ImpactChip {
             backing.add(tissue(a, at, loose ? a.n.scale(-1) : a.n, lining, loose ? 0xff923847 : 0xff782b35));
             if (a.p.distanceToSqr(b.p) < 1e-14) continue;
             // Only the outline of the recess needs a wall. A detached chip also exposes its sides.
-            if (!loose && planes.stream().noneMatch(p -> Math.abs(p.gap(a.p)) < 1e-6 && Math.abs(p.gap(b.p)) < 1e-6)) continue;
+            if (!loose && !onEdge(planes,a.p,b.p)) continue;
             Vec3 normal = b.p.subtract(a.p).cross(recess).normalize();
             if (normal.lengthSqr() < .5) continue;
-            for (Vec3 corner : List.of(a.p, b.p, end, at))
-                into.add(tissue(a, corner, normal, lining, 0xff9b4250));
+            into.add(tissue(a, a.p, normal, lining, 0xff9b4250));
+            into.add(tissue(a, b.p, normal, lining, 0xff9b4250));
+            into.add(tissue(a, end, normal, lining, 0xff9b4250));
+            into.add(tissue(a, at, normal, lining, 0xff9b4250));
         }
         if (loose) java.util.Collections.reverse(backing);
         tessellate(into, backing);
+    }
+
+    private static boolean onEdge(List<Plane> planes, Vec3 a, Vec3 b) {
+        for (int i = 0; i < planes.size(); i++) {
+            var plane=planes.get(i);
+            if (Math.abs(plane.gap(a))<1e-6 && Math.abs(plane.gap(b))<1e-6) return true;
+        }
+        return false;
     }
 
     private static Vertex tissue(Vertex source, Vec3 at, Vec3 normal, RenderType lining, int color) {

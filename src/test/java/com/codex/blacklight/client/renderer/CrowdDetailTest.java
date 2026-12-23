@@ -258,24 +258,129 @@ class CrowdDetailTest {
         }
     }
 
-    private static final class Pages {
-        final List<int[]> received=new ArrayList<>();
-        void accept(Object writer,org.lwjgl.system.MemoryStack stack,long address,int count){
-            int[] words=new int[count*9];
-            org.lwjgl.system.MemoryUtil.memIntBuffer(address,words.length).get(words);
-            received.add(words);
+    @Test void groundMarksKeepTheSameFanWindingAndSurfaceNormal() throws Exception {
+        var expected=new TestShaderPages();
+        var actual=new TestShaderPages();
+        var stack=new com.mojang.blaze3d.vertex.PoseStack();
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(.52F,.7F,.2F));
+        stack.scale(.9F,1.1F,.6F);
+        var pose=stack.last();
+        var center=new net.minecraft.world.phys.Vec3(12.20,-2.1,14.875);
+        var up=new net.minecraft.world.phys.Vec3(0,1,0);
+        var normal=pose.transformNormal(0,1,0,new org.joml.Vector3f());
+        var rim=new ArrayList<net.minecraft.world.phys.Vec3>();
+        for (int i=0; i<8; i++)
+            rim.add(new net.minecraft.world.phys.Vec3(Math.cos(i*.77),0,Math.sin(i*.77)));
+        int tint=0xcf680910;
+        try (var old=expected.batch(); var page=actual.batch()) {
+            for (int tier=0; tier<3; tier++) {
+                page.imprint(pose,center.x,center.y,center.z,up,rim,.83F,tint,234,tier==2,tier==0?1:2);
+                int[] fan=tier==2 ? new int[]{0,2,4,6} : tier==1 ? new int[]{-1,0,2,4,-1,4,6,0}
+                        : new int[]{-1,0,1,2,-1,2,3,4,-1,4,5,6,-1,6,7,0};
+                for (int i:fan) {
+                    var p=i<0?center:center.add(rim.get(i).scale(.83F));
+                    var v=pose.pose().transformPosition((float)p.x,(float)p.y,(float)p.z,new org.joml.Vector3f());
+                    old.vertex(v.x,v.y,v.z,tint,.5F,.5F,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                            234,normal.x,normal.y,normal.z);
+                }
+            }
         }
-        ShaderQuads batch() throws ReflectiveOperationException {
-            var type=java.lang.invoke.MethodType.methodType(void.class,Object.class,org.lwjgl.system.MemoryStack.class,long.class,int.class);
-            var sink=java.lang.invoke.MethodHandles.lookup().findVirtual(Pages.class,"accept",type).bindTo(this);
-            var ctor=ShaderQuads.class.getDeclaredConstructor(java.lang.invoke.MethodHandle.class,java.lang.invoke.MethodHandle.class);
-            ctor.setAccessible(true);
-            return ctor.newInstance(null,sink);
+        assertArrayEquals(expected.received.get(0),actual.received.get(0));
+    }
+
+    @Test void bakedWeaponFacesMatchIndividualTrianglesAcrossPages() throws Exception {
+        var original = new TestShaderPages();
+        var batched = new TestShaderPages();
+        var pose = new com.mojang.blaze3d.vertex.PoseStack();
+        pose.mulPose(new org.joml.Quaternionf().rotationZYX(.2F,-.3F,.5F));
+        pose.scale(-.7F,1.2F,.93F);
+        int faces = 521;
+        int[] records = new int[10*faces], indices={0,3,6};
+        float[] normals = new float[3*faces], xyz={.1F,1.2F,3,4,5,6,-1,-3,.7F};
+        float[][] uv={{.8F,.1F},{.5F,.4F},{.88F,.3F}};
+        try (var one = original.batch(); var many = batched.batch()) {
+            for (var page : new ShaderQuads[]{one,many})
+                page.triangle(xyz,indices,0,-1,uv,9,21,0,1,0);
+            var normal = new org.joml.Vector3f();
+            for (int i=0;i<faces;i++) {
+                int color=0xEF040107+i*77;
+                for (int v=0;v<3;v++) {
+                    records[10*i+3*v]=indices[v];
+                    records[10*i+3*v+1]=Float.floatToRawIntBits(uv[v][0]);
+                    records[10*i+3*v+2]=Float.floatToRawIntBits(uv[v][1]);
+                }
+                records[10*i+9]=CrowdStream.abgr(color);
+                normal.set(normals[i*3]=i*.003F,normals[i*3+1]=-.7F,normals[i*3+2]=.5F);
+                pose.last().transformNormal(normal,normal);
+                one.triangle(xyz,indices,0,color,uv,34,120,normal.x,normal.y,normal.z);
+            }
+            many.surface(xyz,records,normals,pose.last(),34,120);
+            for (var page : new ShaderQuads[]{one,many})
+                page.triangle(xyz,indices,0,0xFF117733,uv,11,230,1,0,0);
+        }
+        assertEquals(3,original.received.size());
+        assertEquals(original.received.size(),batched.received.size());
+        for (int i=0;i<original.received.size();i++)
+            assertArrayEquals(original.received.get(i),batched.received.get(i));
+    }
+
+    @Test void indexedPoseKeepsEveryAttributeAcrossPageBoundaries() throws Exception {
+        var a = new TestShaderPages();
+        var b = new TestShaderPages();
+        int[] corners = new int[1040 * 4];
+        float[] xyz = {1.25F,1.5F,2,-1,2,3};
+        int[] normals = {ShaderQuads.normal(1,0,0),ShaderQuads.normal(0,-1,0)};
+        try (var direct=a.batch(); var indexed=b.batch()) {
+            for (int i=0; i<1040; i++) {
+                int p=i%2*3;
+                int n=i/2%2;
+                float u=i/1040F,v=.125F;
+                direct.vertex(xyz[p],xyz[p+1],xyz[p+2],0xF7112345,u,v,32,61,n==0?1:0,n==1?-1:0,0);
+                corners[4*i]=p;
+                corners[4*i+1]=n;
+                corners[4*i+2]=Float.floatToRawIntBits(u);
+                corners[4*i+3]=Float.floatToRawIntBits(v);
+            }
+            indexed.skin(xyz,normals,corners,0xF7112345,32,61);
+        }
+        assertEquals(2,a.received.size());
+        assertEquals(a.received.size(),b.received.size());
+        for (int i=0;i<a.received.size();i++) assertArrayEquals(a.received.get(i),b.received.get(i));
+    }
+
+    @Test void rigidWreckSurfaceMatchesEachArticulatedPartBeforeAndAfterRotation() {
+        var cubes=new ArrayList<ModelPart.Cube>();
+        for (int i=0;i<21;i++) cubes.add(new ModelPart.Cube(3,1,-2,-4,-3+i,4,8,6,0,0,0,
+                i%2==0,64,64,EnumSet.allOf(Direction.class)));
+        var part=new ModelPart(cubes,java.util.Map.of());
+        part.setPos(4,1,6);
+        part.setRotation(.6F,1.23F,-.45F);
+        var hidden=new ModelPart(cubes,java.util.Map.of());
+        hidden.visible=false;
+        var mesh=new ModelPart(List.of(),java.util.Map.of("live",part,"hidden",hidden));
+        var surface=WreckSurface.bake(mesh);
+        assertEquals(21*24,surface.vertices());
+        var stack=new PoseStack();
+        for(int frame=0;frame<3;frame++) {
+            stack.translate(1.3,-4,2);
+            stack.mulPose(new org.joml.Quaternionf().rotationXYZ(.11F,-.13F,.86F));
+            List<Object[]> expected=new ArrayList<>(),actual=new ArrayList<>();
+            mesh.render(stack,capture(expected),900+frame,31,0xE0B5A423);
+            assertTrue(surface.draw(stack.last(),capture(actual),900+frame,31,0xE0B5A423));
+            assertEquals(expected.size(),actual.size());
+            for (int i=0;i<expected.size();i++) {
+                Object[] a=expected.get(i), b=actual.get(i);
+                assertEquals(a.length,b.length);
+                for (int j=0;j<a.length;j++) {
+                    if (a[j] instanceof Float value) assertEquals(value,(Float)b[j],.00001F);
+                    else assertEquals(a[j],b[j]);
+                }
+            }
         }
     }
 
     @Test void serializerReceivesCompleteQuadsWithNativeModelLayout() throws Exception {
-        var pages=new Pages();
+        var pages=new TestShaderPages();
         try(var batch=pages.batch()){
             for(int i=0;i<1028;i++)
                 batch.vertex(i,2,-1,0x804080fe,.25F,.75F,0x10002,0xf000e0,-1,0,1);
@@ -293,7 +398,7 @@ class CrowdDetailTest {
     }
 
     @Test void wrapperChunkingDoesNotLeakIntoTheNextDirectSubmission() throws Exception {
-        var pages = new Pages();
+        var pages = new TestShaderPages();
         var batch = pages.batch();
         var api = com.mojang.blaze3d.vertex.VertexConsumer.class;
         var target = java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[]{api},
@@ -315,7 +420,7 @@ class CrowdDetailTest {
     }
 
     @Test void partialPageCannotContaminateNextSubmission() throws Exception {
-        var pages=new Pages();
+        var pages=new TestShaderPages();
         var batch=pages.batch();
         batch.packed(0,0,0,0,0,0,0,0,0);
         assertThrows(IllegalStateException.class,batch::close);

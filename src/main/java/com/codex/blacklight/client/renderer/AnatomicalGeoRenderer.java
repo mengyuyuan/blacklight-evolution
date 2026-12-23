@@ -62,6 +62,26 @@ public abstract class AnatomicalGeoRenderer<T extends LivingEntity & GeoEntity> 
         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Prepared {} rigid bones ({} cubes)",PREPARED.size(),cubes);
     }
     private final java.util.IdentityHashMap<GeoBone,RigidGeoParts> rigid=new java.util.IdentityHashMap<>();
+    // A mutant with no attached layers uses one destination for the whole
+    // bone hierarchy. End the batch before GeckoLib changes material, invokes
+    // another layer, or renders another entity. Leave custom consumers alone.
+    private ShaderQuads hierarchy;
+
+    @Override public void actuallyRender(PoseStack stack,T entity,
+            software.bernie.geckolib.cache.object.BakedGeoModel model,
+            net.minecraft.client.renderer.RenderType type,net.minecraft.client.renderer.MultiBufferSource buffers,
+            VertexConsumer out,boolean reRender,float partial,int light,int overlay,int color) {
+        boolean group=!reRender && entity instanceof com.codex.blacklight.entity.BlacklightMutant
+                && out instanceof BufferBuilder && (color>>>24)==255 && getRenderLayers().isEmpty();
+        var previous=hierarchy;
+        try (var page=group?ShaderQuads.begin(out):null) {
+            hierarchy=page;
+            super.actuallyRender(stack,entity,model,type,buffers,out,reRender,partial,light,overlay,color);
+        } finally {
+            hierarchy=previous;
+        }
+    }
+
     @Override public void renderCubesOfBone(PoseStack stack,GeoBone bone,VertexConsumer out,int light,int overlay,int color){
         String name=bone.getName();
         if((name.regionMatches(true,name.length()-7,"forearm",0,7)
@@ -76,9 +96,10 @@ public abstract class AnatomicalGeoRenderer<T extends LivingEntity & GeoEntity> 
             consumer.anatomy(Math.max(0,id));
         }
         if((color>>>24)==255&&getAnimatable() instanceof com.codex.blacklight.entity.BlacklightMutant mutant
-                &&out instanceof BufferBuilder&&ShaderQuads.supportedPass()){
-            try(var page=ShaderQuads.begin(out)){
-                if(page!=null){
+                &&out instanceof BufferBuilder&&(ShaderQuads.supportedPass()||ShaderQuads.plain(out))){
+            boolean grouped=hierarchy!=null&&ShaderQuads.writing(out);
+            try(var page=grouped?null:ShaderQuads.begin(out)){
+                if(grouped||page!=null||ShaderQuads.plain(out)){
                     var mesh=rigid.get(bone);
                     if(mesh==null){
                         if(rigid.size()>=64)rigid.clear();
@@ -94,6 +115,7 @@ public abstract class AnatomicalGeoRenderer<T extends LivingEntity & GeoEntity> 
                 }
             }
         }
+        if (hierarchy!=null) ShaderQuads.beforeVanilla(out);
         super.renderCubesOfBone(stack,bone,out,light,overlay,color);
     }
 }

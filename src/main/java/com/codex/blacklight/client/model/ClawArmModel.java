@@ -27,15 +27,24 @@ public final class ClawArmModel extends Model {
     private record Position(int x, int y, int z) {
         Position(float[] p) { this(Float.floatToIntBits(p[0]), Float.floatToIntBits(p[1]), Float.floatToIntBits(p[2])); }
     }
-    private record Surface(BiomassSurface.Vertex[] vertices, float[] posed,float[] opacity) { }
+    private record Surface(BiomassSurface.Vertex[] vertices, float[] posed, float[] opacity,
+                           float[] xyz, float[] wristWeights) {
+        Surface(BiomassSurface.Vertex[] vertices) {
+            this(vertices, new float[vertices.length*6], new float[vertices.length],
+                    new float[vertices.length*3], new float[vertices.length]);
+            for (int i=0; i<vertices.length; i++) {
+                wristWeights[i]=wristWeight(vertices[i].y());
+            }
+        }
+    }
     private final Map<String, Triangle[]> joints = new HashMap<>();
     private final Map<String, RestMesh> rest = new HashMap<>();
 
     /** Segregate solid and raised emissive triangles once. Indices in the dynamic mesh stay unchanged. */
     /** Fold one material into a compact list of shared positions. The original per-corner
      * UVs and vertex normals remain authoritative, including any future smooth meshes. */
-    private record RestBatch(Triangle[] faces, int[] at, float[] source, float[] xyz, boolean flat) {
-        static RestBatch bake(Triangle[] faces, int vertices) {
+    private record RestBatch(Triangle[] faces, int[] at, float[] source, float[] xyz, boolean flat, int[] records, float[] normals, Wrist wrist) {
+        static RestBatch bake(Triangle[] faces, int vertices, boolean textured) {
             int[] indices = new int[vertices];
             java.util.Arrays.fill(indices,-1);
             int[] at = new int[faces.length*3];
@@ -54,11 +63,55 @@ public final class ClawArmModel extends Model {
                     if (v>0 && !java.util.Arrays.equals(face.normals[0],face.normals[v])) flat=false;
                 }
             }
-            return new RestBatch(faces,at,java.util.Arrays.copyOf(p,count),new float[count],flat);
+            int[] records = null;
+            float[] normals = null;
+            if (flat) {
+                records = new int[faces.length*10];
+                normals = new float[faces.length*3];
+                for (int f=0; f<faces.length; f++) {
+                    var face = faces[f];
+                    var uv = textured ? face.uv : SOLID_UV;
+                    for (int v=0; v<3; v++) {
+                        int base = f*10+v*3;
+                        records[base] = at[f*3+v];
+                        records[base+1] = Float.floatToRawIntBits(uv[v][0]);
+                        records[base+2] = Float.floatToRawIntBits(uv[v][1]);
+                    }
+                    int color = textured ? -1 : face.color;
+                    records[f*10+9] = color&0xff00ff00 | (color&255)<<16 | (color>>>16&255);
+                    System.arraycopy(face.normals[0],0,normals,f*3,3);
+                }
+            }
+            var source=java.util.Arrays.copyOf(p,count);
+            return new RestBatch(faces,at,source,new float[count],flat,records,normals,
+                    flat ? Wrist.bake(source,normals) : null);
         }
     }
+    private static float wristWeight(float y) {
+        float w=net.minecraft.util.Mth.clamp((y-.28F)/.10F,0,1);
+        return w*w*(3-2*w);
+    }
+
+    // Stable geometry can bend throughout flight. The attack shape, when
+    // present, normalizes even at identity. Retain both normal sources.
+    private record Wrist(float[] weights, float[] unit, int[] packed, float[] terms) {
+        static Wrist bake(float[] source, float[] raw) {
+            var weights=new float[source.length/3];
+            for(int i=0;i<weights.length;i++) weights[i]=wristWeight(source[i*3+1]);
+            var unit=new float[raw.length];
+            var v=new org.joml.Vector3f();
+            for(int i=0;i<raw.length;i+=3) {
+                v.set(raw[i],raw[i+1],raw[i+2]).normalize();
+                unit[i]=v.x;
+                unit[i+1]=v.y;
+                unit[i+2]=v.z;
+            }
+            return new Wrist(weights,unit,new int[raw.length],new float[5*weights.length]);
+        }
+    }
+
     private record RestMesh(RestBatch solid, RestBatch glow) {
-        static RestMesh split(Triangle[] all, int vertices) {
+        static RestMesh split(Triangle[] all, int vertices, boolean textured) {
             int count=0;
             for (var face : all) if (face.emissive) count++;
             Triangle[] solid = new Triangle[all.length-count], glow = new Triangle[count];
@@ -67,7 +120,7 @@ public final class ClawArmModel extends Model {
                 if (face.emissive) glow[a++]=face;
                 else solid[b++]=face;
             }
-            return new RestMesh(RestBatch.bake(solid,vertices),RestBatch.bake(glow,vertices));
+            return new RestMesh(RestBatch.bake(solid,vertices,textured),RestBatch.bake(glow,vertices,textured));
         }
     }
 
@@ -163,7 +216,7 @@ public final class ClawArmModel extends Model {
                     triangles[i] = new Triangle(p,normals,color,vertices,uv,face.has("emissive")&&face.get("emissive").getAsBoolean());
                 }
                 joints.put(entry.getKey(), triangles);
-                rest.put(entry.getKey(), RestMesh.split(triangles,unique.size()));
+                rest.put(entry.getKey(), RestMesh.split(triangles,unique.size(),textured));
                 float length = .08F;
                 for (float[] point : unique) length = Math.max(length, Math.abs(point[1]));
                 boolean lower = entry.getKey().startsWith("Hand") || entry.getKey().startsWith("Tip");
@@ -172,7 +225,7 @@ public final class ClawArmModel extends Model {
                     float[] point = unique.get(v);
                     descriptors[v] = BiomassSurface.vertex(point[0], point[1], point[2], length, lower);
                 }
-                surfaces.put(entry.getKey(), new Surface(descriptors, new float[descriptors.length * 6],new float[descriptors.length]));
+                surfaces.put(entry.getKey(), new Surface(descriptors));
             }
             // The whip hook is a separate draw group in the forearm's coordinate
             // system, not another anatomical segment. Both groups must sample
@@ -198,7 +251,7 @@ public final class ClawArmModel extends Model {
             var vertex = surface.vertices[i];
             vertices[i] = BiomassSurface.vertex(vertex.x(), vertex.y(), vertex.z(), extent, true);
         }
-        return new Surface(vertices, surface.posed,surface.opacity);
+        return new Surface(vertices, surface.posed, surface.opacity, surface.xyz, surface.wristWeights);
     }
 
     public static LayerDefinition createLayer() {
@@ -250,14 +303,20 @@ public final class ClawArmModel extends Model {
         float width=.08F+.92F*sheath;
         boolean forearm=joint.startsWith("Hand")||joint.startsWith("Tip");
         var capture = emissivePass ? null : com.codex.blacklight.client.renderer.ConsumeBladeContact.current();
-        // Full growth without local deformation is rigid in joint space. World animation still runs every frame.
         if (capture == null && t == 1F && liquid.flow() == 0F
-                && (!forearm || wristDelta == null && distalLimit == Float.POSITIVE_INFINITY
-                && (hammer == null || com.codex.blacklight.combat.WeaponAttackScales.Shape.IDENTITY.equals(hammer)))) {
+                && (!forearm || distalLimit == Float.POSITIVE_INFINITY)) {
             var mesh = rest.get(joint);
-            drawRest(emissivePass ? mesh.glow : mesh.solid, stack.last(), consumer, overlay,
-                    emissivePass ? 0xF000F0 : light, forearm ? talonLength : 1F);
-            return;
+            var part = emissivePass ? mesh.glow : mesh.solid;
+            if (part.faces.length == 0) return;
+            int lit = emissivePass ? 0xF000F0 : light;
+            if (forearm && hammer!=null && !com.codex.blacklight.combat.WeaponAttackScales.Shape.IDENTITY.equals(hammer)) {
+                if (part.flat && drawStrike(part,stack.last(),consumer,overlay,lit,talonLength,wristDelta,hammer))
+                    return;
+            } else if (!forearm || wristDelta == null) {
+                drawRest(part, stack.last(), consumer, overlay, lit, forearm ? talonLength : 1F);
+                return;
+            } else if (part.flat && drawWrist(part,stack.last(),consumer,overlay,lit,talonLength,wristDelta,hammer!=null))
+                return;
         }
         Surface surface = surfaces.get(joint);
         float[] posed = surface.posed;
@@ -272,67 +331,189 @@ public final class ClawArmModel extends Model {
             surface.opacity[i]=1-liquid.flow()+liquid.flow()*coating;
             BiomassSurface.deform(vertex, liquid, time, vertex.x() * tissueWidth, y, vertex.z() * tissueWidth, posed, i * 6);
         }
-        var growthPoint=new org.joml.Vector3f();var growthNormal=new org.joml.Vector3f();
+        // Capture and third-party wrappers require local coordinates. A native
+        // quad writer can consume the already posed points without re-running
+        // the same wrist, growth and camera transforms for every incident face.
         PoseStack.Pose pose=stack.last();
-        for (int faceIndex=0;faceIndex<faces.length;faceIndex++) {
-            Triangle face=faces[faceIndex];
-            if (face.emissive != emissivePass) continue;
-            if(forearm&&(distalLimit==DEPLOYED_GRAB?whipTerminal.get(faceIndex):Math.max(face.points[0][1],Math.max(face.points[1][1],face.points[2][1]))>distalLimit))continue;
-            // QUADS require a repeated final vertex for triangular authored surfaces.
-            for (int v=0;v<4;v++) {
-                int corner = Math.min(v,2), index = face.vertices[corner], offset = index * 6;
-                float[] p=face.points[corner];
-                float[] n=face.normals[corner];
-                float x=posed[offset],y=posed[offset+1],z=posed[offset+2],nx=n[0],ny=n[1],nz=n[2];
-                float wet = posed[offset+3];
-                if (wet > 0) {
-                    var vertex = surface.vertices[index];
-                    float soften = wet * .24F;
-                    nx = nx * (1 - soften) + vertex.radialX() * soften;
-                    ny *= 1 - wet * .12F;
-                    nz = nz * (1 - soften) + vertex.radialZ() * soften;
-                    float normalLength = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
-                    if (normalLength > 1E-6F) { nx /= normalLength; ny /= normalLength; nz /= normalLength; }
+        var growthPoint=new org.joml.Vector3f();
+        var growthNormal=new org.joml.Vector3f();
+        float[] xyz=surface.xyz;
+        boolean bend=wristDelta!=null && forearm;
+        boolean stretch=hammer!=null && forearm;
+        boolean useAtlas=textured && (emissivePass || !liquid.liquid());
+        int lighting=emissivePass ? 0xF000F0 : light;
+        try (var page = capture==null ? com.codex.blacklight.client.renderer.ShaderQuads.beginModel(consumer) : null) {
+            for (int i=0; i<surface.vertices.length; i++) {
+                int at=i*6;
+                growthPoint.set(posed[at],posed[at+1],posed[at+2]);
+                if (stretch) hammer.point(growthPoint);
+                if (bend) bendPoint(growthPoint,wristDelta,surface.wristWeights[i]);
+                if (page!=null) pose.pose().transformPosition(growthPoint);
+                xyz[i*3]=growthPoint.x;
+                xyz[i*3+1]=growthPoint.y;
+                xyz[i*3+2]=growthPoint.z;
+            }
+            for (int faceIndex=0;faceIndex<faces.length;faceIndex++) {
+                Triangle face=faces[faceIndex];
+                if (face.emissive != emissivePass) continue;
+                if(forearm&&(distalLimit==DEPLOYED_GRAB?whipTerminal.get(faceIndex):Math.max(face.points[0][1],Math.max(face.points[1][1],face.points[2][1]))>distalLimit))continue;
+                // QUADS require a repeated final vertex for triangular authored surfaces.
+                for (int v=0;v<(page==null?4:3);v++) {
+                    int corner = Math.min(v,2), index = face.vertices[corner], offset = index * 6;
+                    float[] p=face.points[corner];
+                    float[] n=face.normals[corner];
+                    float x=xyz[index*3],y=xyz[index*3+1],z=xyz[index*3+2];
+                    float nx=n[0],ny=n[1],nz=n[2];
+                    float wet = posed[offset+3];
+                    if (wet > 0) {
+                        var vertex = surface.vertices[index];
+                        float soften = wet * .24F;
+                        nx = nx * (1 - soften) + vertex.radialX() * soften;
+                        ny *= 1 - wet * .12F;
+                        nz = nz * (1 - soften) + vertex.radialZ() * soften;
+                        float normalLength = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+                        if (normalLength > 1E-6F) { nx /= normalLength; ny /= normalLength; nz /= normalLength; }
+                    }
+                    if (stretch) {
+                        growthNormal.set(nx,ny,nz);
+                        hammer.normal(posed[offset],posed[offset+1],posed[offset+2],growthNormal);
+                        nx=growthNormal.x;ny=growthNormal.y;nz=growthNormal.z;
+                    }
+                    if (bend) {
+                        float w=surface.wristWeights[index];
+                        float rx=wristDelta.m00()*nx+wristDelta.m10()*ny+wristDelta.m20()*nz;
+                        float ry=wristDelta.m01()*nx+wristDelta.m11()*ny+wristDelta.m21()*nz;
+                        float rz=wristDelta.m02()*nx+wristDelta.m12()*ny+wristDelta.m22()*nz;
+                        nx+=(rx-nx)*w;ny+=(ry-ny)*w;nz+=(rz-nz)*w;
+                        float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+                        if(length>1e-6F){nx/=length;ny/=length;nz/=length;}
+                    }
+                    int color=useAtlas?0xFFFFFFFF:BiomassSurface.color(face.color,wet,posed[offset+4],posed[offset+5]);
+                    color=(Math.round(surface.opacity[index]*255)<<24)|(color&0xFFFFFF);
+                    if(capture!=null&&v<3&&(strikingPlate.isEmpty()?face.color==0xff9ca69d:strikingPlate.get(faceIndex))&&surface.opacity[index]>.95F
+                            &&capture.wants(faceIndex))
+                        com.codex.blacklight.client.renderer.ConsumeBladeContact.vertex(faceIndex,v,
+                                new net.minecraft.world.phys.Vec3(p[0],p[1],p[2]),new net.minecraft.world.phys.Vec3(x,y,z));
+                    float u=useAtlas ? face.uv[corner][0] : liquid.liquid() ? wet : .5F;
+                    float texV=useAtlas ? face.uv[corner][1] : .5F;
+                    if (page!=null) {
+                        pose.transformNormal(nx,ny,nz,growthNormal);
+                        page.vertex(x,y,z,color,u,texV,overlay,lighting,growthNormal.x,growthNormal.y,growthNormal.z);
+                    } else {
+                        consumer.addVertex(pose,x,y,z).setColor(color).setUv(u,texV)
+                                .setOverlay(overlay).setLight(lighting).setNormal(pose,nx,ny,nz);
+                    }
                 }
-                if(hammer!=null&&forearm) {
-                    growthNormal.set(nx,ny,nz);
-                    hammer.normal(x,y,z,growthNormal);
-                    growthPoint.set(x,y,z);hammer.point(growthPoint);
-                    x=growthPoint.x;y=growthPoint.y;z=growthPoint.z;
-                    nx=growthNormal.x;ny=growthNormal.y;nz=growthNormal.z;
-                }
-                if(wristDelta!=null&&forearm){
-                    // Blend only the wrist/palm and talons; the forearm keeps its elbow
-                    // attachment. This transports the native wrist instead of posing it.
-                    float w=Math.clamp((p[1]-.28F)/.10F,0,1);w=w*w*(3-2*w);
-                    float tx=wristDelta.m00()*x+wristDelta.m10()*y+wristDelta.m20()*z+wristDelta.m30();
-                    float ty=wristDelta.m01()*x+wristDelta.m11()*y+wristDelta.m21()*z+wristDelta.m31();
-                    float tz=wristDelta.m02()*x+wristDelta.m12()*y+wristDelta.m22()*z+wristDelta.m32();
-                    x+=(tx-x)*w;y+=(ty-y)*w;z+=(tz-z)*w;
-                    float rx=wristDelta.m00()*nx+wristDelta.m10()*ny+wristDelta.m20()*nz;
-                    float ry=wristDelta.m01()*nx+wristDelta.m11()*ny+wristDelta.m21()*nz;
-                    float rz=wristDelta.m02()*nx+wristDelta.m12()*ny+wristDelta.m22()*nz;
-                    nx+=(rx-nx)*w;ny+=(ry-ny)*w;nz+=(rz-nz)*w;
-                    float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
-                    if(length>1e-6F){nx/=length;ny/=length;nz/=length;}
-                }
-                int color = BiomassSurface.color(face.color, wet, posed[offset+4], posed[offset+5]);
-                boolean useAtlas = textured && (emissivePass || !liquid.liquid());
-                if (useAtlas) color = 0xFFFFFFFF;
-                color=(Math.round(surface.opacity[index]*255)<<24)|(color&0xFFFFFF);
-                if(capture!=null&&v<3&&(strikingPlate.isEmpty()?face.color==0xff9ca69d:strikingPlate.get(faceIndex))&&surface.opacity[index]>.95F
-                        &&capture.wants(faceIndex))
-                    com.codex.blacklight.client.renderer.ConsumeBladeContact.vertex(faceIndex,v,
-                            new net.minecraft.world.phys.Vec3(p[0],p[1],p[2]),new net.minecraft.world.phys.Vec3(x,y,z));
-                consumer.addVertex(pose,x,y,z).setColor(color)
-                        .setUv(useAtlas?face.uv[corner][0]:liquid.liquid()?wet:.5F,useAtlas?face.uv[corner][1]:.5F)
-                        .setOverlay(overlay).setLight(emissivePass?0xF000F0:light)
-                        .setNormal(pose,nx,ny,nz);
+                if (page!=null) page.closeTriangle();
             }
         }
     }
 
+    static void bendPoint(org.joml.Vector3f v, Matrix4f wrist, float weight) {
+        float x=v.x, y=v.y, z=v.z;
+        float tx=wrist.m00()*x+wrist.m10()*y+wrist.m20()*z+wrist.m30();
+        float ty=wrist.m01()*x+wrist.m11()*y+wrist.m21()*z+wrist.m31();
+        float tz=wrist.m02()*x+wrist.m12()*y+wrist.m22()*z+wrist.m32();
+        v.set(x+(tx-x)*weight,y+(ty-y)*weight,z+(tz-z)*weight);
+    }
+
     private static final float[][] SOLID_UV={{.5F,.5F},{.5F,.5F},{.5F,.5F}};
+
+    private static boolean drawStrike(RestBatch mesh, PoseStack.Pose pose, VertexConsumer out,
+                                      int overlay,int light,float length,Matrix4f bend,
+                                      com.codex.blacklight.combat.WeaponAttackScales.Shape shape) {
+        try (var batch=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)) {
+            if (batch==null) return false;
+            var v=new org.joml.Vector3f();
+            var src=mesh.source;
+            var xyz=mesh.xyz;
+            var weights=mesh.wrist.weights;
+            var terms=mesh.wrist.terms;
+            for (int at=0,index=0; at<src.length; at+=3,index++) {
+                float y=src[at+1];
+                if(y>.30F) y=.30F+(y-.30F)*length;
+                if(y<-.04F) y=-.04F+(y+.04F);
+                v.set(src[at],y,src[at+2]);
+                shape.normalTerms(v.x,v.y,v.z,terms,index*5);
+                shape.point(v);
+                if(bend!=null)bendPoint(v,bend,weights[index]);
+                pose.pose().transformPosition(v);
+                xyz[at]=v.x;
+                xyz[at+1]=v.y;
+                xyz[at+2]=v.z;
+            }
+            var normals=mesh.normals;
+            int[] packed=mesh.wrist.packed;
+            for (int i=0; i<normals.length; i+=3) {
+                for (int c=0; c<3; c++) {
+                    int id=mesh.at[i+c]/3;
+                    v.set(normals[i],normals[i+1],normals[i+2]);
+                    com.codex.blacklight.combat.WeaponAttackScales.Shape.normal(terms,id*5,v);
+                    if(bend==null) {
+                        pose.transformNormal(v.x,v.y,v.z,v);
+                        packed[i+c]=com.codex.blacklight.client.renderer.ShaderQuads.normal(v.x,v.y,v.z);
+                    } else {
+                        float x=v.x,y=v.y,z=v.z;
+                        float dx=bend.m00()*x+bend.m10()*y+bend.m20()*z-x;
+                        float dy=bend.m01()*x+bend.m11()*y+bend.m21()*z-y;
+                        float dz=bend.m02()*x+bend.m12()*y+bend.m22()*z-z;
+                        packed[i+c]=bendNormal(pose,v,x,y,z,dx,dy,dz,weights[id]);
+                    }
+                }
+            }
+            batch.articulated(xyz,mesh.records,packed,overlay,light);
+            return true;
+        }
+    }
+
+    private static boolean drawWrist(RestBatch mesh, PoseStack.Pose pose, VertexConsumer out,
+                                     int overlay, int light, float length, Matrix4f delta, boolean unit) {
+        try (var batch=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)) {
+            if (batch==null) return false;
+            var v=new org.joml.Vector3f();
+            var weights=mesh.wrist.weights;
+            var src=mesh.source;
+            var xyz=mesh.xyz;
+            for(int at=0;at<src.length;at+=3) {
+                float y=src[at+1];
+                if(y>.30F) y=.30F+(y-.30F)*length;
+                if(y<-.04F) y=-.04F+(y+.04F);
+                v.set(src[at],y,src[at+2]);
+                bendPoint(v,delta,weights[at/3]);
+                pose.pose().transformPosition(v);
+                xyz[at]=v.x;
+                xyz[at+1]=v.y;
+                xyz[at+2]=v.z;
+            }
+            // The majority of triangles are wholly on either side of the wrist.
+            // A crossing triangle retains the distinct weight of every corner.
+            float[] normals=unit?mesh.wrist.unit:mesh.normals;
+            int[] packed=mesh.wrist.packed;
+            for(int i=0;i<normals.length;i+=3) {
+                float nx=normals[i],ny=normals[i+1],nz=normals[i+2];
+                float dx=delta.m00()*nx+delta.m10()*ny+delta.m20()*nz-nx;
+                float dy=delta.m01()*nx+delta.m11()*ny+delta.m21()*nz-ny;
+                float dz=delta.m02()*nx+delta.m12()*ny+delta.m22()*nz-nz;
+                float a=weights[mesh.at[i]/3], b=weights[mesh.at[i+1]/3], c=weights[mesh.at[i+2]/3];
+                packed[i]=bendNormal(pose,v,nx,ny,nz,dx,dy,dz,a);
+                packed[i+1]=b==a?packed[i]:bendNormal(pose,v,nx,ny,nz,dx,dy,dz,b);
+                packed[i+2]=c==a?packed[i]:c==b?packed[i+1]:bendNormal(pose,v,nx,ny,nz,dx,dy,dz,c);
+            }
+            batch.articulated(xyz,mesh.records,packed,overlay,light);
+            return true;
+        }
+    }
+
+    private static int bendNormal(PoseStack.Pose pose, org.joml.Vector3f out, float x,float y,float z,
+                                  float dx,float dy,float dz,float weight) {
+        x+=dx*weight;
+        y+=dy*weight;
+        z+=dz*weight;
+        float mag=(float)Math.sqrt(x*x+y*y+z*z);
+        if(mag>1e-6F) { x/=mag; y/=mag; z/=mag; }
+        pose.transformNormal(x,y,z,out);
+        return com.codex.blacklight.client.renderer.ShaderQuads.normal(out.x,out.y,out.z);
+    }
 
     private void drawRest(RestBatch mesh, PoseStack.Pose pose, VertexConsumer out,
                           int overlay, int light, float length) {
@@ -349,6 +530,10 @@ public final class ClawArmModel extends Model {
         }
         var normal = new org.joml.Vector3f();
         try (var batch = com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)) {
+            if (mesh.flat && batch != null) {
+                batch.surface(xyz,mesh.records,mesh.normals,pose,overlay,light);
+                return;
+            }
             int index=0;
             for (var face : mesh.faces) {
                 int color = textured ? 0xFFFFFFFF : face.color;
@@ -356,25 +541,21 @@ public final class ClawArmModel extends Model {
                 var n = face.normals[0];
                 normal.set(n[0],n[1],n[2]);
                 pose.transformNormal(normal,normal);
-                if (mesh.flat && batch!=null) {
-                    batch.triangle(xyz,mesh.at,index,color,uv,overlay,light,normal.x,normal.y,normal.z);
-                } else {
-                    for (int i=0;i<4;i++) {
-                        int v = Math.min(i,2);
-                        int p = mesh.at[index+v];
-                        if (!mesh.flat && i>0 && i<3) {
-                            n = face.normals[i];
-                            normal.set(n[0],n[1],n[2]);
-                            pose.transformNormal(normal,normal);
-                        }
-                        if (batch==null) {
-                            out.addVertex(xyz[p],xyz[p+1],xyz[p+2],color,uv[v][0],uv[v][1],overlay,light,
-                                normal.x,normal.y,normal.z);
-                        } else if (i<3) {
-                            batch.vertex(xyz[p],xyz[p+1],xyz[p+2],color,uv[v][0],uv[v][1],overlay,light,
-                                    normal.x,normal.y,normal.z);
-                        } else batch.closeTriangle();
+                for (int i=0;i<4;i++) {
+                    int v = Math.min(i,2);
+                    int p = mesh.at[index+v];
+                    if (!mesh.flat && i>0 && i<3) {
+                        n = face.normals[i];
+                        normal.set(n[0],n[1],n[2]);
+                        pose.transformNormal(normal,normal);
                     }
+                    if (batch==null) {
+                        out.addVertex(xyz[p],xyz[p+1],xyz[p+2],color,uv[v][0],uv[v][1],overlay,light,
+                            normal.x,normal.y,normal.z);
+                    } else if (i<3) {
+                        batch.vertex(xyz[p],xyz[p+1],xyz[p+2],color,uv[v][0],uv[v][1],overlay,light,
+                                normal.x,normal.y,normal.z);
+                    } else batch.closeTriangle();
                 }
                 index+=3;
             }

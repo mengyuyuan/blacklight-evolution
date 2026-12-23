@@ -71,7 +71,7 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             if(view!=null&&com.codex.blacklight.client.vehicle.VehicleCamera.armed(entity,mc.player))
                 view=com.codex.blacklight.client.vehicle.VehicleCamera.sight(entity.definition(),seat,Vec3.ZERO,0,(float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),
                         mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true);
-            interior.render(stack,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,local,view);
+            interior.render(stack,local?buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))):BattleFrames.solid(buffers,RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,local,view);
         } finally {stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);
     }

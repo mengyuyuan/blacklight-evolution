@@ -83,6 +83,12 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
             catch(ClassNotFoundException|LinkageError|SecurityException ignored){}
         }
     }
+    /** Unwrapped native buffers can reuse baked corners even without a graphics mod.
+     * Shader packs keep ownership of the vertex layout and all non-world passes. */
+    public static boolean plain(VertexConsumer out) {
+        return !DISABLED && out != null && (out instanceof CrowdStream || out.getClass() == BufferBuilder.class)
+                && !ShaderPackCompat.active();
+    }
     public static boolean supportedPass(){
         return !DISABLED&&(BattleFrames.shaderView()||ShaderPackCompat.shadowPass());
     }
@@ -94,7 +100,8 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         if(writing(out))active.flush();
     }
     public static ShaderQuads begin(VertexConsumer out){
-        return begin(out,false);
+        if (out instanceof CrowdStream) return null;
+        return begin(out,false,plain(out));
     }
 
     /** Only the NEW_ENTITY quads of ImpactSprayMaterial or GunplayVisuals, after the
@@ -131,6 +138,7 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         packed(x,y,z,abgr,u,v,overlay,light,CrowdStream.packNormal(nx,ny,nz));
     }
     static PackedFaces sink(VertexConsumer out){
+        if (out instanceof CrowdStream stream) return stream;
         return active!=null&&active.target==out?active:null;
     }
     @Override public void packed(float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
@@ -176,6 +184,130 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         System.arraycopy(page,offset-WORDS,page,offset,WORDS);
         used+=4;
     }
+    /** Four words per corner: position offset, normal offset and the original UV bits. */
+    public void skin(float[] xyz, int[] packedNormals, int[] corners, int color, int overlay, int light) {
+        if ((used & 3) != 0 || corners.length % 16 != 0)
+            throw new IllegalArgumentException("Incomplete skin quads");
+        int tint = CrowdStream.abgr(color);
+        int src = 0;
+        while (src < corners.length) {
+            if (used == COUNT) flush();
+            int count = Math.min(COUNT - used, (corners.length - src) / 4);
+            int dst = used * WORDS;
+            for (int end = src + count*4; src < end; src += 4) {
+                int p = corners[src];
+                page[dst] = Float.floatToRawIntBits(xyz[p]);
+                page[dst+1] = Float.floatToRawIntBits(xyz[p+1]);
+                page[dst+2] = Float.floatToRawIntBits(xyz[p+2]);
+                page[dst+3] = tint;
+                page[dst+4] = corners[src+2];
+                page[dst+5] = corners[src+3];
+                page[dst+6] = overlay;
+                page[dst+7] = light;
+                page[dst+8] = packedNormals[corners[src+1]];
+                dst += WORDS;
+            }
+            used += count;
+        }
+    }
+
+    // One fixed eight-point ground imprint. Reuse the projected rim for both
+    // adjacent triangles and the same light and normal for the entire surface.
+    private final org.joml.Vector3f[] imprint = new org.joml.Vector3f[9];
+    {
+        for (int i=0; i<imprint.length; i++) imprint[i]=new org.joml.Vector3f();
+    }
+    void imprint(com.mojang.blaze3d.vertex.PoseStack.Pose pose, double x,double y,double z,
+                 net.minecraft.world.phys.Vec3 normal, java.util.List<net.minecraft.world.phys.Vec3> rim,
+                 float growth, int argb, int light, boolean simple, int step) {
+        int tint=CrowdStream.abgr(argb);
+        int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+        var n=pose.transformNormal((float)normal.x,(float)normal.y,(float)normal.z,faceNormal);
+        int packed=CrowdStream.packNormal(n.x,n.y,n.z);
+        var v=imprint;
+        var matrix=pose.pose();
+        for (int i=0; i<8; i+=step) {
+            var offset=rim.get(i);
+            matrix.transformPosition((float)(x+offset.x*growth),(float)(y+offset.y*growth),
+                    (float)(z+offset.z*growth),v[i]);
+        }
+        if (simple) {
+            quad(v[0],v[2],v[4],v[6],tint,overlay,light,packed,.5F,.5F,.5F,.5F,.5F,.5F,.5F,.5F);
+            return;
+        }
+        matrix.transformPosition((float)x,(float)y,(float)z,v[8]);
+        for (int i=0; i<8; i+=step*2)
+            quad(v[8],v[i],v[i+step],v[(i+step*2)&7],tint,overlay,light,packed,.5F,.5F,.5F,.5F,.5F,.5F,.5F,.5F);
+    }
+
+    public static int normal(float nx, float ny, float nz) {
+        return CrowdStream.packNormal(nx,ny,nz);
+    }
+
+    private final org.joml.Vector3f faceNormal = new org.joml.Vector3f();
+
+    /**
+     * Submit a flat, posed triangle list in page-sized runs. Each source record contains
+     * three (position index, u bits, v bits) tuples followed by the prepacked tint.
+     * Positions, normals, light and overlay are evaluated for the current draw.
+     */
+    public void surface(float[] xyz, int[] records, float[] normals, com.mojang.blaze3d.vertex.PoseStack.Pose pose,
+                        int overlay, int light) {
+        submitSurface(xyz,records,normals,pose,null,overlay,light);
+    }
+
+    public void articulated(float[] xyz, int[] records, int[] perCorner, int overlay, int light) {
+        submitSurface(xyz,records,null,null,perCorner,overlay,light);
+    }
+
+    private void submitSurface(float[] xyz, int[] records, float[] normals,
+                               com.mojang.blaze3d.vertex.PoseStack.Pose pose, int[] perCorner,
+                               int overlay, int light) {
+        if ((used & 3) != 0 || records.length % 10 != 0
+                || (perCorner==null ? normals.length : perCorner.length) != records.length/10*3)
+            throw new IllegalArgumentException("Incomplete triangle mesh");
+        var normal = faceNormal;
+        int src=0, ni=0;
+        while (src < records.length) {
+            if (used == COUNT) flush();
+            int count = Math.min((COUNT-used)/4, (records.length-src)/10);
+            int dst = used * WORDS;
+            for (int end = src + count*10; src < end; src += 10, ni += 3) {
+                int a,b,c;
+                if (perCorner==null) {
+                    normal.set(normals[ni], normals[ni+1], normals[ni+2]);
+                    pose.transformNormal(normal,normal);
+                    a=b=c= CrowdStream.packNormal(normal.x,normal.y,normal.z);
+                } else {
+                    a=perCorner[ni];
+                    b=perCorner[ni+1];
+                    c=perCorner[ni+2];
+                }
+                int tint = records[src+9];
+                corner(page,dst,xyz,records,src,tint,overlay,light,a);
+                corner(page,dst+WORDS,xyz,records,src+3,tint,overlay,light,b);
+                corner(page,dst+2*WORDS,xyz,records,src+6,tint,overlay,light,c);
+                System.arraycopy(page,dst+2*WORDS,page,dst+3*WORDS,WORDS);
+                dst += 4*WORDS;
+            }
+            used += count*4;
+        }
+    }
+
+    private static void corner(int[] sink, int dst, float[] xyz, int[] record, int at,
+                               int tint, int overlay, int light, int normal) {
+        int p=record[at];
+        sink[dst] = Float.floatToRawIntBits(xyz[p]);
+        sink[dst+1] = Float.floatToRawIntBits(xyz[p+1]);
+        sink[dst+2] = Float.floatToRawIntBits(xyz[p+2]);
+        sink[dst+3] = tint;
+        sink[dst+4] = record[at+1];
+        sink[dst+5] = record[at+2];
+        sink[dst+6] = overlay;
+        sink[dst+7] = light;
+        sink[dst+8] = normal;
+    }
+
     private void put(int i,float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
         page[i]=Float.floatToRawIntBits(x);
         page[i+1]=Float.floatToRawIntBits(y);

@@ -23,6 +23,7 @@ import java.util.*;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class VehicleDestructionVisuals {
     private static final VehicleWreckRig.Cache MESHES=new VehicleWreckRig.Cache();
+    private static final java.util.Map<net.minecraft.client.model.geom.ModelPart,WreckSurface> SURFACES=new java.util.WeakHashMap<>();
     private static final VehicleWreckTerrain TERRAIN=new VehicleWreckTerrain();
     private static final class Scene {
         final VehicleDestructionPayload data;
@@ -116,7 +117,7 @@ public final class VehicleDestructionVisuals {
         while(SCENES.size()>=VehicleDestruction.MAX_SCENES)SCENES.removeFirst();
         SCENES.addLast(new Scene(p,world.getGameTime()));received++;
     }
-    private static void clear(){SCENES.clear();SEEN.clear();MESHES.clear();TERRAIN.begin(null);world=null;}
+    private static void clear(){SCENES.clear();SEEN.clear();MESHES.clear();SURFACES.clear();TERRAIN.begin(null);world=null;}
     @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){if(event.getLevel()==world)clear();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();
@@ -185,7 +186,10 @@ public final class VehicleDestructionVisuals {
                     stack.pushPose();
                     try{
                         VehicleWreckPose.apply(stack,b,camera,partial);
-                        c.mesh().render(stack,out,light,OverlayTexture.NO_OVERLAY,((int)(opacity*255)<<24)|(red<<16)|(green<<8)|blue);
+                        if (!(out instanceof com.mojang.blaze3d.vertex.BufferBuilder)
+                                || !SURFACES.computeIfAbsent(c.mesh(),WreckSurface::bake)
+                                        .draw(stack.last(),out,light,OverlayTexture.NO_OVERLAY,((int)(opacity*255)<<24)|(red<<16)|(green<<8)|blue))
+                            c.mesh().render(stack,out,light,OverlayTexture.NO_OVERLAY,((int)(opacity*255)<<24)|(red<<16)|(green<<8)|blue);
                     }finally{stack.popPose();}
                 }
                 buffers.endBatch(type);

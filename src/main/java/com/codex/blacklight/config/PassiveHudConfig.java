@@ -10,6 +10,7 @@ public final class PassiveHudConfig {
     public static final ModConfigSpec.EnumValue<CameraPreset> CAMERA_PRESET;
     public static final ModConfigSpec.DoubleValue CAMERA_FOV;
     public static final ModConfigSpec.BooleanValue CAMERA_EXECUTION,CAMERA_DEPTH;
+    public static final ModConfigSpec.IntValue SHADER_MOB_SHADOW_DISTANCE;
     static {
         var b = new ModConfigSpec.Builder();
         SHOW_ZONE=b.comment("Show the server-owned infection zone label. Display only.").define("showInfectionZone",true);
@@ -28,6 +29,11 @@ public final class PassiveHudConfig {
         MOTION_BLUR=b.comment("Directional speed and impact blur.").defineInRange("motionBlur",0.75D,0D,1D);
         EXTRA_EFFECTS=b.comment("Strength of ambient and secondary combat effects.").defineInRange("extraEffects",1D,0D,1D);
         DYNAMIC_AUDIO=b.comment("Local wind, sub impacts and reflections.").defineInRange("dynamicAudio",0.75D,0D,1D);
+        SHADER_MOB_SHADOW_DISTANCE=b.comment(
+                "Local mob shadow range in blocks for Iris/Oculus. 0 keeps the pack setting.",
+                "Affects ordinary mobs from all mods. Players, mounts, bosses and large mobs keep their shadows.",
+                "普通生物光影投影距离，单位为格。0 沿用光影包设置。游戏内用 /blshadow 调整。")
+                .defineInRange("shaderMobShadowDistance",0,0,256);
         SPEC = b.build();
     }
     private PassiveHudConfig() {}

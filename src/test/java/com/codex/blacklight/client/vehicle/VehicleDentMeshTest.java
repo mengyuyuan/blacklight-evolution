@@ -31,9 +31,17 @@ class VehicleDentMeshTest {
     }
 
     private static List<V> face(HullImpact kind, boolean chained, Matrix4f base, float depth, float half) {
+        return face(kind,chained,base,depth,half,null);
+    }
+
+    private static List<V> face(HullImpact kind, boolean chained, Matrix4f base, float depth, float half,
+                                com.codex.blacklight.client.renderer.ShaderQuads batch) {
         var out=new Capture();
         var dent=new PlateImpact(kind,33,1.3F).press(PANEL);
-        var mesh=new VehicleDentMesh(out.target,base,List.of(dent),false,null);
+        var pose=new com.mojang.blaze3d.vertex.PoseStack();
+        pose.last().pose().set(base);
+        var mesh=batch==null ? new VehicleDentMesh(out.target,base,List.of(dent),false,null)
+                : new VehicleDentMesh(out.target,pose,List.of(dent),batch);
         var normal=base.transformDirection(0,0,-1,new Vector3f()).normalize();
         for(int i=0; i<4; i++) {
             float u=i==1 || i==2 ? 1:0, v=i>=2 ? 1:0;
@@ -51,6 +59,24 @@ class VehicleDentMeshTest {
             }
         }
         return out.vertices;
+    }
+
+    @Test void aDamagedHullKeepsPositionsNormalsUvsLightAndTintAcrossPages() throws Exception {
+        var expected=new com.codex.blacklight.client.renderer.TestShaderPages();
+        var actual=new com.codex.blacklight.client.renderer.TestShaderPages();
+        var transform=new Matrix4f().translate(1,3,-7).rotateXYZ(.3F,.5F,-.6F);
+        try (var nativeDraw=expected.batch(); var batch=actual.batch()) {
+            for (float depth : new float[]{4,0}) for (var tool : HullImpact.values()) {
+                var vertices=face(tool,false,transform,depth,1.2F);
+                for (var v : vertices)
+                    nativeDraw.vertex(v.x,v.y,v.z,v.color,v.u,v.v,v.overlay,v.light,v.nx,v.ny,v.nz);
+                assertTrue(face(tool,true,transform,depth,1.2F,batch).isEmpty());
+            }
+        }
+        assertTrue(expected.received.size()>1);
+        assertEquals(expected.received.size(),actual.received.size());
+        for (int i=0; i<expected.received.size(); i++)
+            assertArrayEquals(expected.received.get(i),actual.received.get(i));
     }
 
     @Test void realFaceBucklesWithRaisedRimAndLightFollowsTheBentNormals() {

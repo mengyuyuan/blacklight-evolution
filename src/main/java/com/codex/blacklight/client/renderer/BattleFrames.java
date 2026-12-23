@@ -36,9 +36,14 @@ public final class BattleFrames {
         private final com.mojang.blaze3d.vertex.ByteBufferBuilder bytes =
                 new com.mojang.blaze3d.vertex.ByteBufferBuilder(65536);
         private BufferBuilder builder;
-        Group(RenderType type){this.type=type;}
+        private final int[] page;
+        Group(RenderType type) {
+            this.type = type;
+            page = CrowdStream.accepts(type.mode(),type.format()) && CrowdStream.available()
+                    ? new int[1024 * 9] : null;
+        }
         VertexConsumer buffer(){
-            if(builder==null)builder=new BufferBuilder(bytes,type.mode(),type.format());
+            if(builder==null)builder=page==null?new BufferBuilder(bytes,type.mode(),type.format()):new CrowdStream(bytes,page);
             return builder;
         }
         void finish(){

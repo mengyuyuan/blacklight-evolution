@@ -13,6 +13,7 @@ import org.joml.Vector3f;
  * vertex colours, UVs, overlay and per-corner light. Undamaged faces pass through. */
 public final class VehicleDentMesh implements VertexConsumer {
     private final VertexConsumer out;
+    private final com.codex.blacklight.client.renderer.ShaderQuads page;
     private final Matrix4f inverse, pose;
     private final Field[] fields, touching;
     private final HullKinetics.Frame frame;
@@ -61,7 +62,18 @@ public final class VehicleDentMesh implements VertexConsumer {
     }
 
     VehicleDentMesh(VertexConsumer out, Matrix4f base, List<Dent> dents, boolean triangles, HullKinetics.Frame frame) {
+        this(out, base, dents, triangles, frame, null);
+    }
+
+    public VehicleDentMesh(VertexConsumer out, PoseStack stack, List<Dent> dents,
+                           com.codex.blacklight.client.renderer.ShaderQuads page) {
+        this(out, stack.last().pose(), dents, false, HullKinetics.frame(), page);
+    }
+
+    private VehicleDentMesh(VertexConsumer out, Matrix4f base, List<Dent> dents, boolean triangles,
+                            HullKinetics.Frame frame, com.codex.blacklight.client.renderer.ShaderQuads page) {
         this.out = out;
+        this.page = page;
         this.pose = new Matrix4f(base);
         this.inverse = new Matrix4f(base).invert();
         this.triangles = triangles;
@@ -287,6 +299,12 @@ public final class VehicleDentMesh implements VertexConsumer {
     }
 
     private void emit(Vertex v, float nx, float ny, float nz) {
+        // Submit only complete, tessellated vehicle quads. Foreign triangle
+        // meshes and cockpit clippers continue through their own consumers.
+        if (page != null) {
+            page.vertex(v.pos.x,v.pos.y,v.pos.z,v.color,v.u,v.v,v.overlay,v.light,nx,ny,nz);
+            return;
+        }
         out.addVertex(v.pos.x,v.pos.y,v.pos.z,v.color,v.u,v.v,v.overlay,v.light,nx,ny,nz);
     }
 

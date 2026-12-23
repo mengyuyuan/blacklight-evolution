@@ -43,11 +43,39 @@ public final class WeaponCutContact {
         Face(String edge,String bone,Vec3 a,Vec3 b,Vec3 c,Vec3 root,Vec3 tip,List<Vec3> profile){this(edge,bone,a,b,c,root,tip,profile,true);}
         Face(String edge,String bone,Vec3 a,Vec3 b,Vec3 c,Vec3 root,Vec3 tip){this(edge,bone,a,b,c,root,tip,List.of(root,tip));}
     }
-    private record Triangle(String edge,Vec3 a,Vec3 b,Vec3 c,Vec3 root,Vec3 tip,List<Vec3> profile,boolean sharp){
+    record Triangle(String edge,Vec3 a,Vec3 b,Vec3 c,Vec3 root,Vec3 tip,List<Vec3> profile,boolean sharp){
         Vec3 center(){return a.add(b).add(c).scale(1.0/3);}
     }
     private record Frame(double alpha,List<Triangle> faces,List<Vec3> lash) {}
     private record Zone(int bit,AABB box) {}
+    // An actor can translate and turn between samples. Test both endpoints
+    // relative to the moving origin, using a yaw-independent envelope. Reject
+    // only if the six points all lie beyond one common separating plane.
+    record SweepBounds(double radius, double bottom, double top) {
+        static SweepBounds of(AABB local,double scale) {
+            double x=Math.max(Math.abs(local.minX),Math.abs(local.maxX));
+            double z=Math.max(Math.abs(local.minZ),Math.abs(local.maxZ));
+            // Allow for float rotation and the game's trigonometric lookup table.
+            return new SweepBounds(Math.hypot(x,z)*scale*1.001+.002,
+                    local.minY*scale-.002,local.maxY*scale+.002);
+        }
+        private int planes(Vec3 p,Vec3 origin) {
+            double x=p.x-origin.x,y=p.y-origin.y,z=p.z-origin.z;
+            return (x < -radius ? 1 : x > radius ? 2 : 0)
+                    | (y < bottom ? 4 : y > top ? 8 : 0)
+                    | (z < -radius ? 16 : z > radius ? 32 : 0);
+        }
+        boolean outside(Vec3 a,Vec3 b,Vec3 c,Vec3 start,Vec3 d,Vec3 e,Vec3 f,Vec3 end) {
+            int common=planes(a,start)&planes(b,start)&planes(c,start);
+            return common!=0 && (common&planes(d,end)&planes(e,end)&planes(f,end))!=0;
+        }
+    }
+
+    private static final Map<PowerForm,SweepMesh> SWEEP_MESHES=new EnumMap<>(PowerForm.class);
+
+    private static synchronized SweepMesh sweepMesh(PowerForm form) {
+        return SWEEP_MESHES.computeIfAbsent(form, SweepMesh::load);
+    }
     private static final Map<PowerForm,List<Face>> GEOMETRY=new EnumMap<>(PowerForm.class);
     private static final Map<PowerForm,List<Face>> BLUNT_GEOMETRY=new EnumMap<>(PowerForm.class);
     private static final List<Zone> ZONES=List.of(
@@ -102,11 +130,9 @@ public final class WeaponCutContact {
     /** Created once per strike tick, shared across its victims. Nothing here trusts client hit reports. */
     public static Sweep sweep(ServerPlayer player,WeaponMove move,double from,double to,Vec3 oldFeet,float oldYaw,float yaw,WhipCurve whip){
         if(move.quake()||move.groundSpike()||!(move.form==PowerForm.CLAWS||move.form==PowerForm.BLADE||move.form==PowerForm.WHIPFIST))return Sweep.EMPTY;
-        var geometry=new ArrayList<>(geometry(move.form));
+        var geometry=sweepMesh(move.form);
         boolean hook=move.uncharged()==WeaponMove.WHIP_RETURN || move.uncharged()==WeaponMove.WHIP_SWEEP;
-        if(hook)geometry.replaceAll(f->new Face(WHIP_HOOK+"/"+f.edge,f.bone,f.a,f.b,f.c,f.root,f.tip,f.profile,f.sharp));
         if(whip==null && (geometry.isEmpty() || MotionLibrary.find(move.id).isEmpty()))return Sweep.EMPTY;
-        if(move.form==PowerForm.CLAWS||move.form==PowerForm.BLADE)geometry.addAll(bluntGeometry(move.form));
         Kind kind=contactKind(move);
         // Eight intervals per tick plus authored whip reversals. No future/recovery frames.
         var alphas=new TreeSet<Double>();for(int i=0;i<=8;i++)alphas.add(i/8.0);
@@ -117,7 +143,7 @@ public final class WeaponCutContact {
         for(double alpha:alphas){
             double time=from+(to-from)*alpha;
             Vec3 feet=oldFeet.lerp(player.position(),alpha);float facing=oldYaw+net.minecraft.util.Mth.wrapDegrees(yaw-oldYaw)*(float)alpha;
-            var triangles=new ArrayList<Triangle>();
+            List<Triangle> triangles=List.of();
             List<Vec3> lash=List.of();
             if(whip!=null){
                 var points=WhipCurveContact.worldPoints(whip,time,feet,facing,player,pitch,tipTarget);
@@ -128,7 +154,7 @@ public final class WeaponCutContact {
                     Vec3 tip=points.getLast(),axis=tip.subtract(points.get(points.size()-2)).normalize();
                     if(axis.lengthSqr()>.1){
                         var transform=new Matrix4f().rotate(new Quaternionf().rotationTo(new Vector3f(0,1,0),vector(axis)));
-                        for(var face:geometry)triangles.add(offset(transform(face,transform),tip));
+                        triangles=geometry.pose(tip,ignored->transform,null,hook);
                     }
                 }
             }else{
@@ -137,19 +163,12 @@ public final class WeaponCutContact {
                 if(visual.spec()==move&&visual.attackPose()>=0)time=visual.attackPose();
                 var matrices=skeleton.getPoseMatrices(MotionLibrary.pose(move.id,(float)time,false));
                 var world=new Matrix4f().rotateY((float)Math.toRadians(180-facing)).scale(.9375F*player.getScale());
-                Map<String,Matrix4f> transforms=new HashMap<>();
-                for(var face:geometry){
-                    var transform=transforms.computeIfAbsent(face.bone(),bone->new Matrix4f(world).mul(matrices[skeleton.searchJointByName(bone).getId()]));
-                    var shape=WeaponAttackScales.sample(move.id,(float)time,face.bone().endsWith("_L"));
-                    var actual=new Face(face.edge(),face.bone(),surface(face.a(),move.form,face.bone(),shape),
-                            surface(face.b(),move.form,face.bone(),shape),surface(face.c(),move.form,face.bone(),shape),
-                            surface(face.root(),move.form,face.bone(),shape),surface(face.tip(),move.form,face.bone(),shape),
-                            face.profile().stream().map(v->surface(v,move.form,face.bone(),shape)).toList(),face.sharp());
-                    // Damage reach may grow, but an invisible enlargement must never authorize a cut.
-                    triangles.add(offset(transform(actual,transform),feet));
-                }
+                float sampleTime=(float)time;
+                triangles=geometry.pose(feet,
+                        bone->new Matrix4f(world).mul(matrices[skeleton.searchJointByName(bone).getId()]),
+                        bone->WeaponAttackScales.sample(move.id,sampleTime,bone.endsWith("_L")),hook);
             }
-            frames.add(new Frame(alpha,List.copyOf(triangles),lash));
+            frames.add(new Frame(alpha,triangles,lash));
         }
         // The receiver orders blade samples by absolute tick. A brand-new world reports
         // game time 0, so "one tick ago" must never mint a negative sample time: a span at
@@ -334,20 +353,40 @@ public final class WeaponCutContact {
             return trace(attacker,victim,previousPosition,false);
         }
         private Report trace(ServerPlayer attacker,LivingEntity victim,Vec3 previousPosition,boolean sharp){
-            if(kind==Kind.NONE || AnimatedHurtBody.of(victim)==null && !RagdollImpact.supportedBody(victim))return Report.NONE;
+            var animated=AnimatedHurtBody.of(victim);
+            if(kind==Kind.NONE || animated==null && !RagdollImpact.supportedBody(victim))return Report.NONE;
             Map<String,Contact> found=new LinkedHashMap<>();
             double scale=bodyScale(victim);
-            boolean generic=AnimatedHurtBody.of(victim)==null && !RagdollImpact.legacyBody(victim);
+            boolean generic=animated==null && !RagdollImpact.legacyBody(victim);
             var receiverZones=generic?List.of(new Zone(32,victim.getBoundingBox().move(victim.position().scale(-1)))):zones(victim);
+            // Preserve the insertion order of actual hits. A bit is set only
+            // after the original triangle test and the unobstructed ray succeed.
+            var hitBits=new HashMap<String,Integer>();
+            Zone[] padded=new Zone[receiverZones.size()];
+            AABB bounds=null;
+            int all=0;
+            for(int z=0;z<padded.length;z++) {
+                Zone zone=receiverZones.get(z);
+                AABB box=zone.box.inflate(.025);
+                padded[z]=new Zone(zone.bit,box);
+                bounds=bounds==null ? box : bounds.minmax(box);
+                all|=zone.bit;
+            }
+            var envelope=animated==null && bounds!=null && scale>0 ? SweepBounds.of(bounds,scale) : null;
             Map<Double,List<HydraContact.Region>> hydraPoses=new HashMap<>();
-            var open=GoliathLockPart.openOn(AnimatedHurtBody.of(victim));
+            var open=GoliathLockPart.openOn(animated);
             Map<Double,List<HydraContact.Region>> weakPoses=new HashMap<>();
             for(int i=1;i<frames.size();i++){
                 Frame a=frames.get(i-1),b=frames.get(i);
                 if(a.faces().size()!=b.faces().size())continue;
+                Vec3 start=previousPosition.lerp(victim.position(),a.alpha());
+                Vec3 end=previousPosition.lerp(victim.position(),b.alpha());
                 for(int j=0;j<b.faces().size();j++){
                     Triangle first=a.faces().get(j),last=b.faces().get(j);
                     if(last.sharp()!=sharp)continue;
+                    int known=hitBits.getOrDefault(last.edge(),0);
+                    if(known==all || envelope!=null && envelope.outside(first.a,first.b,first.c,start,
+                            last.a,last.b,last.c,end))continue;
                     Vec3 travel=last.center().subtract(first.center()).scale(1/Math.max(.001,b.alpha()-a.alpha()));
                     if(travel.lengthSqr()<.0009)continue;
                     // Subdivide fast tip travel; sample the moving sharp triangles, not a swept AABB.
@@ -379,9 +418,9 @@ public final class WeaponCutContact {
                         }
                         float zoneYaw=generic?180:facing;
                         Vec3 la=local(wa,origin,zoneYaw,scale),lb=local(wb,origin,zoneYaw,scale),lc=local(wc,origin,zoneYaw,scale);
-                        for(var zone:receiverZones){
-                            String key=zone.bit()+":"+last.edge();if(found.containsKey(key)||!triangleBox(la,lb,lc,zone.box().inflate(.025)))continue;
-                            Vec3 localPoint=intersectionCenter(la,lb,lc,zone.box().inflate(.025));
+                        for(var zone:padded){
+                            if((known&zone.bit)!=0||!triangleBox(la,lb,lc,zone.box))continue;
+                            Vec3 localPoint=intersectionCenter(la,lb,lc,zone.box);
                             Vec3 point=localPoint.scale(scale).yRot((float)Math.toRadians(180-zoneYaw)).add(origin);
                             if(!CombatTargeting.clearRay(attacker,attacker.getEyePosition(),point))continue;
                             // A tessellation diagonal is not the long axis of a blade. Use the
@@ -389,8 +428,11 @@ public final class WeaponCutContact {
                             Vec3 edge=first.tip().lerp(last.tip(),t).subtract(first.root().lerp(last.root(),t));
                             Vec3 normal=edge.cross(travel).normalize();
                             if(normal.lengthSqr()<.5)normal=wb.subtract(wa).cross(wc.subtract(wa)).normalize();
-                            found.put(key,new Contact(zone.bit(),last.edge(),point,travel,normal));
+                            found.put(zone.bit()+":"+last.edge(),new Contact(zone.bit(),last.edge(),point,travel,normal));
+                            known|=zone.bit;
+                            hitBits.put(last.edge(),known);
                         }
+                        if(known==all)break;
                     }
                 }
             }
@@ -613,9 +655,6 @@ public final class WeaponCutContact {
         if(!bone.startsWith("Hand_"))return point;
         var p=shape.point(vector(point));return new Vec3(p.x,p.y,p.z);
     }
-    private static Vec3 transform(Vec3 p,Matrix4f matrix){var v=matrix.transformPosition(vector(p));return new Vec3(v.x,v.y,v.z);}
-    private static Triangle transform(Face f,Matrix4f m){return new Triangle(f.edge(),transform(f.a(),m),transform(f.b(),m),transform(f.c(),m),transform(f.root(),m),transform(f.tip(),m),f.profile().stream().map(p->transform(p,m)).toList(),f.sharp());}
-    private static Triangle offset(Triangle t,Vec3 p){return new Triangle(t.edge(),t.a().add(p),t.b().add(p),t.c().add(p),t.root().add(p),t.tip().add(p),t.profile().stream().map(v->v.add(p)).toList(),t.sharp());}
     private static Vec3 reach(ServerPlayer p,Vec3 origin,Vec3 point){var d=point.subtract(origin);return origin.add(d.x*AttackReach.scale(p),d.y,d.z*AttackReach.scale(p));}
     private static Vec3 local(Vec3 p,Vec3 origin,float yaw,double scale){return p.subtract(origin).yRot((float)Math.toRadians(yaw-180)).scale(1/scale);}
     private static Vec3 closest(Vec3 p,AABB b){return new Vec3(Math.clamp(p.x,b.minX,b.maxX),Math.clamp(p.y,b.minY,b.maxY),Math.clamp(p.z,b.minZ,b.maxZ));}

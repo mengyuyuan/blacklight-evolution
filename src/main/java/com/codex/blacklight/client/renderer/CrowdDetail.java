@@ -51,6 +51,7 @@ public final class CrowdDetail {
         private final Vector3f[] local,posed;
         private final int[] indices=new int[24];
         private boolean solid;
+        public boolean opaque(){return solid;}
 
         // A cutout uniform can have holes. Light may pass through those holes
         // to the opposite face, so only filter boxes proven solid by this pack.
@@ -144,7 +145,7 @@ public final class CrowdDetail {
 
     // Only a closed lineage rendered with entityCutout (GPU back-face culling).
     // Do not use the camera's direction for light maps, no-cull skins or portals.
-    static boolean opaqueView(VertexConsumer out,Matrix4f matrix){
+    public static boolean opaqueView(VertexConsumer out,Matrix4f matrix){
         if(FULL||!(out instanceof BufferBuilder)||!BattleFrames.shaderView())return false;
         var view=RenderSystem.getModelViewMatrix();
         // A pure camera rotation preserves dot(normal,position). Other passes must keep all faces.

@@ -24,6 +24,17 @@ public final class BlockThrowSystem {
     /** Only our exact grab event bypasses the vanilla-interaction lock. Other protection listeners still run. */
     public static boolean ownsBreakEvent(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event){return OWN_BREAK.get()==event;}
     private static final HeldObjectIndex<Player,ThrownBlock> HELD = new HeldObjectIndex<>();
+    // The camera, arm pose and HUD all ask about carried terrain. Most frames have
+    // no such entity anywhere. Keep this only as a negative filter: when a block
+    // exists, holder resolution keeps the normal identity and spatial checks.
+    private static volatile java.lang.ref.WeakReference<net.minecraft.world.level.Level> emptyClientLevel =
+            new java.lang.ref.WeakReference<>(null);
+
+    /** Updated only by the client entity tracker. Missing or stale worlds use the normal lookup. */
+    public static void clientBlockInventory(net.minecraft.world.level.Level level,boolean empty){
+        emptyClientLevel=new java.lang.ref.WeakReference<>(empty?level:null);
+    }
+
     private static boolean heldBy(Player p,ThrownBlock block){
         return !p.isRemoved()&&!block.isRemoved()&&block.level()==p.level()&&block.holderId()==p.getId();
     }
@@ -33,8 +44,10 @@ public final class BlockThrowSystem {
         if(p==null)return null;
         var tracked=HELD.get(p,block->heldBy(p,block));
         if(tracked!=null)return tracked;
+        if(p.level().isClientSide() && emptyClientLevel.get()==p.level())return null;
         // Bootstrap only: subsequent lookups follow identity, not an animation-dependent radius.
-        var found=p.level().getEntitiesOfClass(ThrownBlock.class,p.getBoundingBox().inflate(4),e->heldBy(p,e)).stream().findFirst().orElse(null);
+        var nearby=p.level().getEntitiesOfClass(ThrownBlock.class,p.getBoundingBox().inflate(4),e->heldBy(p,e));
+        var found=nearby.isEmpty()?null:nearby.get(0);
         if(found!=null)trackHeld(p,found);
         return found;
     }

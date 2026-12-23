@@ -83,7 +83,67 @@ final class BlackwatchParts {
     void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int color,boolean distant,boolean trimShadow) {
         draw(stack,out,light,overlay,color,distant,trimShadow,false);
     }
+    static java.util.Map<ModelPart,BlackwatchParts> index(BlackwatchParts[] roots) {
+        if (roots == null) return java.util.Map.of();
+        var nodes = new java.util.IdentityHashMap<ModelPart,BlackwatchParts>();
+        for (var root : roots) root.collectNodes(nodes);
+        return nodes;
+    }
+
+    private void collectNodes(java.util.IdentityHashMap<ModelPart,BlackwatchParts> nodes) {
+        nodes.put(part, this);
+        for (var child : children) child.collectNodes(nodes);
+    }
+
+    private static final int BAKED = 1, FAR = 2, TRIM = 4, SUN = 8, OPAQUE = 16, MASS = 32, DENSE = 64, CUTOUT = 128;
+    private org.joml.Quaternionf rotation;
+    private float lastX, lastY, lastZ;
+
+    private void transform(PoseStack stack) {
+        // ModelPart uses exactly this ZYX order. Articulated tracks and wheels
+        // update the quaternion whenever their effective rotations change.
+        stack.translate(part.x/16, part.y/16, part.z/16);
+        if (part.xRot != 0 || part.yRot != 0 || part.zRot != 0) {
+            if (rotation == null || lastX != part.xRot || lastY != part.yRot || lastZ != part.zRot) {
+                if (rotation == null) rotation = new org.joml.Quaternionf();
+                lastX = part.xRot;
+                lastY = part.yRot;
+                lastZ = part.zRot;
+                rotation.rotationZYX(lastZ,lastY,lastX);
+            }
+            stack.mulPose(rotation);
+        }
+        if (part.xScale != 1 || part.yScale != 1 || part.zScale != 1)
+            stack.scale(part.xScale,part.yScale,part.zScale);
+    }
+
     void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int color,boolean distant,boolean trimShadow,boolean sun) {
+        draw(stack,out,light,overlay,color,distant,trimShadow,sun,false);
+    }
+
+    void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int color,boolean distant,boolean trimShadow,boolean sun,boolean covered) {
+        int flags = distant || ShaderQuads.writing(out) || ShaderQuads.plain(out)
+                || out instanceof com.codex.blacklight.client.vehicle.VehicleDentMesh ? BAKED : 0;
+        if (distant) flags |= FAR;
+        if (trimShadow) flags |= TRIM;
+        if (sun) flags |= SUN;
+        if (covered) flags |= OPAQUE;
+        if (trimShadow && com.codex.blacklight.client.renderer.BattleFrames.massed()) flags |= MASS;
+        if (distant && com.codex.blacklight.client.renderer.BattleFrames.dense()) flags |= DENSE;
+        render(stack,out,light,overlay,color,flags);
+    }
+
+    // The vehicle exterior uses entityCutout, whose ordinary world pass
+    // already rejects reverse winding. This does not change the detail tier.
+    void drawHull(PoseStack stack, VertexConsumer out, int light, int overlay, boolean distant, boolean oneSided) {
+        if (oneSided && !distant) render(stack,out,light,overlay,-1,BAKED | CUTOUT);
+        else draw(stack,out,light,overlay,-1,distant,false);
+    }
+
+    private void render(PoseStack stack,VertexConsumer out,int light,int overlay,int color,int flags) {
+        boolean distant = (flags & FAR) != 0, trimShadow = (flags & TRIM) != 0;
+        boolean cull = distant || (flags & CUTOUT) != 0;
+        boolean cached = (flags & BAKED) != 0, covered = (flags & OPAQUE) != 0, sun = (flags & SUN) != 0;
         if(!part.visible||trimShadow&&shadowTrim||distant&&fineTrim||(cubes.length==0&&children.length==0))return;
         // Most fabric and armour panels inherit the parent's transform verbatim.
         boolean moved=!identity(part);
@@ -96,22 +156,31 @@ final class BlackwatchParts {
             stack=local;
         }else if(moved)stack.pushPose();
         try{
-            if(moved)part.translateAndRotate(stack);
+            if(moved)transform(stack);
             if(!part.skipDraw){
                 var pose=stack.last();
-                boolean cached=distant||ShaderQuads.writing(out);
                 for(int i=0;i<cubes.length;i++){
                     if(cached&&closedBoxes[i]!=null){
-                        closedBoxes[i].draw(pose,out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,distant,sun);
+                        closedBoxes[i].draw(pose,out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&closedBoxes[i].opaque(),sun);
                     }else{
                         ShaderQuads.beforeVanilla(out);
                         cubes[i].compile(pose,out,light,overlay,color);
                     }
                 }
             }
-            var visible=trimShadow?(com.codex.blacklight.client.renderer.BattleFrames.massed()?massedChildren:shadowChildren)
-                    :distant&&com.codex.blacklight.client.renderer.BattleFrames.dense()?distantChildren:children;
-            for(var child:visible)child.draw(stack,out,light,overlay,color,distant,trimShadow,sun);
+            var visible=trimShadow?((flags & MASS)!=0?massedChildren:shadowChildren)
+                    :(flags & DENSE)!=0?distantChildren:children;
+            for(var child:visible){
+                var node = child.part;
+                if (!node.visible || trimShadow && child.shadowTrim || distant && child.fineTrim) continue;
+                if (cached && child.children.length == 0 && child.closedBoxes.length == 1
+                        && child.closedBoxes[0] != null && identity(node)) {
+                    if (!node.skipDraw) {
+                        var box = child.closedBoxes[0];
+                        box.draw(stack.last(),out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&box.opaque(),sun);
+                    }
+                } else child.render(stack,out,light,overlay,color,flags);
+            }
         }finally{
             if(borrow){
                 if(stack.clear())reusable=stack;

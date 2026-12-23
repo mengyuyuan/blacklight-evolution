@@ -59,6 +59,12 @@ public final class MilitaryHomeSystem {
         }
     }
     private static String dimension(ServerLevel level){return level.dimension().location().toString();}
+    static boolean matchesDimension(ResourceLocation id, String saved) {
+        String ns = id.getNamespace(), path = id.getPath();
+        int split = ns.length();
+        return saved.length() == split + path.length() + 1 && saved.charAt(split) == ':'
+                && saved.startsWith(ns) && saved.endsWith(path);
+    }
     private static boolean faction(CityMilitaryData.Base base,MilitarySoldier soldier){return base.site.blackwatch()==(soldier.faction()==MilitaryFaction.BLACKWATCH);}
     private static boolean owns(CityMilitaryData.Base base,UUID uuid){for(var id:base.slots)if(uuid.equals(id))return true;return false;}
     private static void migrateOrigin(ServerLevel level,MilitarySoldier soldier){
@@ -89,16 +95,16 @@ public final class MilitaryHomeSystem {
     private static void bind(ServerLevel level,MilitarySoldier soldier,CityMilitaryData.Base base){var tag=soldier.getPersistentData();tag.putString(HOME_BASE_TAG,base.id);tag.putString(HOME_DIMENSION_TAG,dimension(level));}
     static Optional<CityMilitaryData.Base> currentBase(MilitarySoldier soldier){
         if(!(soldier.level() instanceof ServerLevel level))return Optional.empty();var tag=soldier.getPersistentData();
-        if(!dimension(level).equals(tag.getString(HOME_DIMENSION_TAG)))return Optional.empty();
+        if(!matchesDimension(level.dimension().location(),tag.getString(HOME_DIMENSION_TAG)))return Optional.empty();
         var base=CityMilitaryData.get(level).bases.get(tag.getString(HOME_BASE_TAG));
         return base!=null&&faction(base,soldier)?Optional.of(base):Optional.empty();
     }
     private static void update(ServerLevel level,MilitarySoldier soldier,Entry entry,State state,long now){
-        var tag=soldier.getPersistentData();String dim=dimension(level);
-        if(!dim.equals(tag.getString(FIELD_DIMENSION_TAG)))fieldAt(soldier,entry.birth);
+        var tag=soldier.getPersistentData();var dim=level.dimension().location();
+        if(!matchesDimension(dim,tag.getString(FIELD_DIMENSION_TAG)))fieldAt(soldier,entry.birth);
         if(!tag.contains(MODE_TAG))tag.putString(MODE_TAG,"auto");
         if(tag.getString(MODE_TAG).equals("field")){clearHome(soldier);return;}
-        if(!tag.getString(HOME_BASE_TAG).isEmpty()&&!dim.equals(tag.getString(HOME_DIMENSION_TAG))){clearHome(soldier);fieldAt(soldier,soldier.blockPosition());}
+        if(!tag.getString(HOME_BASE_TAG).isEmpty()&&!matchesDimension(dim,tag.getString(HOME_DIMENSION_TAG))){clearHome(soldier);fieldAt(soldier,soldier.blockPosition());}
         var home=currentBase(soldier).orElse(null);
         if(home==null&&!tag.getString(HOME_BASE_TAG).isEmpty()){clearHome(soldier);fieldAt(soldier,soldier.blockPosition());}
         if(home!=null){
@@ -108,7 +114,7 @@ public final class MilitaryHomeSystem {
         if(tag.getString(HOME_BASE_TAG).isEmpty()){
             var origin=CityMilitaryData.get(level).bases.get(tag.getString(CityMilitaryService.BASE_TAG));
             String originDimension=tag.getString(ORIGIN_DIMENSION_TAG);
-            if(origin!=null&&owns(origin,soldier.getUUID())&&faction(origin,soldier)&&(originDimension.isEmpty()||originDimension.equals(dim))&&!origin.health.inactive()){
+            if(origin!=null&&owns(origin,soldier.getUUID())&&faction(origin,soldier)&&(originDimension.isEmpty()||matchesDimension(dim,originDimension))&&!origin.health.inactive()){
                 bind(level,soldier,origin);return;
             }
         }
@@ -129,7 +135,7 @@ public final class MilitaryHomeSystem {
         if(origin.health.inactive()||!owns(origin,soldier.getUUID()))return false;
         var originDimension=tag.getString(ORIGIN_DIMENSION_TAG);if(!originDimension.isEmpty()&&!originDimension.equals(soldier.level().dimension().location().toString()))return false;
         if(tag.getString(HOME_BASE_TAG).isEmpty())return true; // Legacy origin while its delayed migration initializes.
-        return tag.getString(HOME_BASE_TAG).equals(origin.id)&&tag.getString(HOME_DIMENSION_TAG).equals(soldier.level().dimension().location().toString());
+        return tag.getString(HOME_BASE_TAG).equals(origin.id)&&matchesDimension(soldier.level().dimension().location(),tag.getString(HOME_DIMENSION_TAG));
     }
     private static Optional<Vec3> patrolAnchor(MilitarySoldier soldier){
         var home=currentBase(soldier).orElse(null);if(home!=null&&!home.health.inactive()){
@@ -140,7 +146,7 @@ public final class MilitaryHomeSystem {
                     ?Vec3.atBottomCenterOf(BlockPos.of(soldier.getPersistentData().getLong(HOLD_TAG)))
                     :soldier.position());
         }
-        var tag=soldier.getPersistentData();return tag.contains(FIELD_ANCHOR_TAG)&&tag.getString(FIELD_DIMENSION_TAG).equals(soldier.level().dimension().location().toString())?Optional.of(Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FIELD_ANCHOR_TAG)))):Optional.empty();
+        var tag=soldier.getPersistentData();return tag.contains(FIELD_ANCHOR_TAG)&&matchesDimension(soldier.level().dimension().location(),tag.getString(FIELD_DIMENSION_TAG))?Optional.of(Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FIELD_ANCHOR_TAG)))):Optional.empty();
     }
     public static Vec3 territory(MilitarySoldier soldier,Supplier<Vec3> fallback){
         if(ordered(soldier))return fallback.get();var anchor=patrolAnchor(soldier);
@@ -149,7 +155,7 @@ public final class MilitaryHomeSystem {
         // A field patrol always has its saved finite center. A physical relocation can defend
         // its declared departure-to-destination corridor, without moving that corridor after pursuit.
         if(home==null||!home.health.operational()||soldier.position().distanceToSqr(point)<=32*32)return point;
-        var tag=soldier.getPersistentData();if(!tag.contains(FIELD_ANCHOR_TAG)||!tag.getString(FIELD_DIMENSION_TAG).equals(soldier.level().dimension().location().toString()))return point;
+        var tag=soldier.getPersistentData();if(!tag.contains(FIELD_ANCHOR_TAG)||!matchesDimension(soldier.level().dimension().location(),tag.getString(FIELD_DIMENSION_TAG)))return point;
         var departure=Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FIELD_ANCHOR_TAG)));var segment=point.subtract(departure);
         double length=segment.lengthSqr();if(length<1)return point;
         double along=Math.max(0,Math.min(1,soldier.position().subtract(departure).dot(segment)/length));
