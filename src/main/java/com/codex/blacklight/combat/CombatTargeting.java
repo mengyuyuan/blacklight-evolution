@@ -23,7 +23,7 @@ import net.minecraftforge.entity.PartEntity;
 /** Selection is independent of camera pitch when the player explicitly locks a target. */
 @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid="blacklight")
 public final class CombatTargeting {
-    private record TrackedLock(TargetSelection selection, TargetSight sight) {}
+    private record TrackedLock(TargetSelection selection, TargetSight sight, boolean lockedDuringOpening) {}
     private static final Map<ServerPlayer, TrackedLock> LOCKS = new WeakHashMap<>();
     private record LockIntent(TargetLockPayload request, java.util.UUID identity) {}
     private static final Map<ServerPlayer, LockRequestBuffer<LockIntent>> LOCK_REQUESTS = new WeakHashMap<>();
@@ -200,8 +200,13 @@ public final class CombatTargeting {
         var selection=new TargetSelection(entity,region);
         if(ExplicitTarget.enabled(player)&&selection.selectable(player)
                 &&lockVisible(player,selection,viewRange(player))){
-            LOCKS.put(player,new TrackedLock(selection,new TargetSight()));syncLock(player,entity.getId(),region);
+            LOCKS.put(player,new TrackedLock(selection,new TargetSight(),ConsumeLastChance.awaitingFinisher(entity)));syncLock(player,entity.getId(),region);
         }else{LOCKS.remove(player);syncLock(player,-1,-1);}
+    }
+    /** A lock already held when the target staggered is not a new finish order. */
+    static boolean orderedFinisher(ServerPlayer player, TargetSelection selection) {
+        var lock = LOCKS.get(player);
+        return lock != null && lock.selection() == selection && lock.lockedDuringOpening();
     }
     private static void syncLock(ServerPlayer player,int id,int region) {
         if(ModAttachments.getData(player,ModAttachments.TARGET_LOCK_REGION)!=region)ModAttachments.setData(player,ModAttachments.TARGET_LOCK_REGION,region);

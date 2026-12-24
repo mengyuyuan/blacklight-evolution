@@ -58,7 +58,16 @@ public final class GripSceneGameTest {
             ConsumeSystem.request(p);
             h.assertTrue(scene(mob).stage()==ConsumeVisual.CAPTURE,"capture did not start "+type+" "+fixture);
             ConsumeSystem.consume(p);ConsumeSystem.consume(p);
-            tick(p,ConsumeVisual.captureDuration(PowerForm.NONE));
+            // Queued confirmation starts a new clock on real contact, not
+            // at the end of the unassisted pickup clip. Keep the full payoff.
+            int captured = 0;
+            while (scene(mob).stage() == ConsumeVisual.CAPTURE && captured < ConsumeVisual.captureDuration(PowerForm.NONE)) {
+                tick(p,1);
+                captured++;
+                h.assertTrue(mob.isAlive() && p.getHealth() == 10, "reward during capture at " + captured);
+            }
+            h.assertTrue(captured >= 10 && (fixture != 0 || captured == 10),
+                    "grip must wait for contact without adding idle recovery: " + captured);
             var v=scene(mob);int g=v.grip();
             h.assertTrue(v.stage()==ConsumeVisual.CONSUME && g!=0,"missing grip "+type+" "+fixture+" "+v);
             h.assertTrue(ConsumeGrip.heavy(g)==(type==EntityType.COW),"heavy body classification");

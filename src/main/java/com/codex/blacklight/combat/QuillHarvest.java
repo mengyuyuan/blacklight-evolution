@@ -461,8 +461,9 @@ public final class QuillHarvest {
     static TargetSelection focus(ServerPlayer p, double range) {
         var lock=CombatTargeting.lockedSelection(p);
         if(lock==null)return aimedQuill(p,range,-1,true);
-        return !protectedPet(lock.target()) && !ConsumeLastChance.awaitingFinisher(lock.target())
-                && !isExtracting(lock.target()) && lock.visibleWithinRange(p,range)?lock:null;
+        return !protectedPet(lock.target()) && !isExtracting(lock.target())
+                && (!ConsumeLastChance.awaitingFinisher(lock.target()) || CombatTargeting.orderedFinisher(p,lock))
+                && lock.visibleWithinRange(p,range)?lock:null;
     }
     public static void dispatch(ServerPlayer p) {
         long now=p.level().getGameTime();

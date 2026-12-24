@@ -69,6 +69,17 @@ class ReticleAssistTest {
         assertNull(sight(GRAB, 12).match(small.move(0, 0, -3), false));
     }
 
+    @Test void whipCanReachLowBodiesInLaneButCannotBorrowRangeOrTurnSideways() {
+        var whip = sight(WHIP_GRAB, 12);
+        var low = new AABB(-.16, -1.62, 11.84, .16, -1.02, 12.16);
+        var hit = whip.match(low, false);
+        assertNotNull(hit);
+        assertTrue(hit.point().lengthSqr() <= 144);
+        assertNull(whip.match(low.move(0, 0, .6), false));
+        assertNull(whip.match(low.move(.65, 0, -3), true));
+        assertNull(whip.match(low.move(0, 0, -15), false));
+    }
+
     @Test void clipReachesButDoesNotExtendPastTheChosenEndpoint() {
         var ray = sight(DIRECT, 6);
         assertEquals(6, ray.match(body(0, 6.3), false).depth(), 1e-7);
