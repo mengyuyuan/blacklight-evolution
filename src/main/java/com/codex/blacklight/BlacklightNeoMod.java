@@ -1,6 +1,11 @@
 package com.codex.blacklight;
 
 import com.codex.blacklight.command.BlacklightCommands;
+import com.codex.blacklight.config.GameplayBalanceConfig;
+import com.codex.blacklight.config.InfectionEcologyConfig;
+import com.codex.blacklight.config.MigratingServerConfig;
+import com.codex.blacklight.infection.OutbreakConfig;
+import com.codex.blacklight.power.PlayerEvolutionConfig;
 import com.codex.blacklight.combat.ClawCombatSystem;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.network.ModNetwork;
@@ -37,29 +42,26 @@ public final class BlacklightNeoMod {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.firearms.FirearmsWorldConfig.SPEC, "blacklight-firearms-server.toml");
 
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.CrossModCombatConfig.SPEC, "blacklight-combat-server.toml");
-        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.infection.OutbreakConfig.SPEC, "blacklight-outbreak-server.toml");
-        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.power.PlayerEvolutionConfig.SPEC, "blacklight-player-evolution-server.toml");
-        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.GameplayBalanceConfig.SPEC, "blacklight-gameplay-server.toml");
+        var context = net.minecraftforge.fml.ModLoadingContext.get();
+        var server = net.minecraftforge.fml.config.ModConfig.Type.SERVER;
+        var gameplay = new MigratingServerConfig(GameplayBalanceConfig.SPEC, () -> {
+            GameplayBalanceConfig.migrateOutbreakSchedule();
+            GameplayBalanceConfig.migrateDensityDefaults();
+            GameplayBalanceConfig.updateQuillDefaults();
+        });
+        context.registerConfig(server, new MigratingServerConfig(OutbreakConfig.SPEC,
+                OutbreakConfig::migrateDensityDefaults), "blacklight-outbreak-server.toml");
+        context.registerConfig(server, new MigratingServerConfig(PlayerEvolutionConfig.SPEC,
+                PlayerEvolutionConfig::migratePassiveThresholds), "blacklight-player-evolution-server.toml");
+        context.registerConfig(server, gameplay, "blacklight-gameplay-server.toml");
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) -> {
-            var spec = event.getConfig().getSpec();
-            if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig) {
-                if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
-                    com.codex.blacklight.config.GameplayBalanceConfig.migrateOutbreakSchedule();
-                    com.codex.blacklight.config.GameplayBalanceConfig.migrateDensityDefaults();
-                } else if (spec == com.codex.blacklight.infection.OutbreakConfig.SPEC) {
-                    com.codex.blacklight.infection.OutbreakConfig.migrateDensityDefaults();
-                } else if (spec == com.codex.blacklight.config.InfectionEcologyConfig.SPEC) {
-                    com.codex.blacklight.config.InfectionEcologyConfig.migrateDensityDefaults();
-                }
-            }
-            if (spec == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
-                com.codex.blacklight.infection.EvolutionTuning.reload();
+            if (event.getConfig().getSpec() == gameplay) com.codex.blacklight.infection.EvolutionTuning.reload();
         });
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) -> {
-            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
-                com.codex.blacklight.infection.EvolutionTuning.reload();
+            if (event.getConfig().getSpec() == gameplay) com.codex.blacklight.infection.EvolutionTuning.reload();
         });
-        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.InfectionEcologyConfig.SPEC, "blacklight-ecology-server.toml");
+        context.registerConfig(server, new MigratingServerConfig(InfectionEcologyConfig.SPEC,
+                InfectionEcologyConfig::migrateDensityDefaults), "blacklight-ecology-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.MultiplayerConfig.SPEC, "blacklight-multiplayer-server.toml");
         com.codex.blacklight.city.CityBlocks.register(modBus);
         com.codex.blacklight.city.CityWorldgen.register(modBus);

@@ -37,10 +37,6 @@ public final class QuillHarvest {
     private static final Map<ServerPlayer, Long> EMPTY_HINT = new WeakHashMap<>();
     private static final Map<ServerPlayer, Long> NEXT_FORMATION = new WeakHashMap<>();
     private QuillHarvest() {}
-    @SubscribeEvent public static void serverStarted(net.minecraftforge.event.server.ServerStartedEvent event) {
-        updateQuillDefaults();
-    }
-
     public static BlacklightState state(ServerPlayer p) { return ModAttachments.getData(p,ModAttachments.PLAYER_STATE); }
     public static void sync(ServerPlayer p) { ModAttachments.syncData(p,ModAttachments.PLAYER_STATE); }
     public static boolean active(ServerPlayer p) {
