@@ -137,6 +137,22 @@ class ProductionClassBoundaryTest(unittest.TestCase):
 
 
 class GreeneClipVerificationTest(unittest.TestCase):
+    def xz_fixture(self, root):
+        # The collector runs before Gradle on a clean CI worker. Reuse the local
+        # dependency offline when present, and pin the bytes before invoking Java.
+        home = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+        cache = home / 'caches/modules-2/files-2.1/org.tukaani/xz/1.10'
+        for cached in cache.glob('*/xz-1.10.jar'):
+            if release.digest(cached.read_bytes()) == release.XZ_DEPENDENCY_SHA256:
+                return cached
+        from urllib.request import urlopen
+        with urlopen('https://repo.maven.apache.org/maven2/org/tukaani/xz/1.10/xz-1.10.jar', timeout=30) as response:
+            payload = response.read(1024 * 1024)
+        self.assertEqual(release.digest(payload), release.XZ_DEPENDENCY_SHA256)
+        path = root / 'xz-1.10.jar'
+        path.write_bytes(payload)
+        return path
+
     def test_restores_both_jar_clips_and_rejects_a_stale_frame_or_missing_entry(self):
         repo = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as directory:
@@ -148,8 +164,11 @@ class GreeneClipVerificationTest(unittest.TestCase):
             java = str(jdk / 'java') if jdk else shutil.which('java')
             if not javac or not java:
                 self.skipTest('A JDK is required for compressed animation fixtures')
-            subprocess.run([javac, '-encoding', 'UTF-8', '-d', str(classes), str(repo / 'tools/CompactMoltPacker.java'),
-                            str(repo / 'src/main/java/com/codex/blacklight/util/MoltAnimationData.java')], check=True)
+            xz = self.xz_fixture(root)
+            util = repo / 'src/main/java/com/codex/blacklight/util'
+            subprocess.run([javac, '-encoding', 'UTF-8', '-cp', str(xz), '-d', str(classes),
+                            str(repo / 'tools/CompactMoltPacker.java'), str(repo / 'tools/CompactRigPacker.java'),
+                            str(util / 'CompactStreams.java'), str(util / 'MoltAnimationData.java')], check=True)
             prefix = Path('assets/blacklight/greene/molt')
             source = root / 'src/main/resources'
             (source / prefix).mkdir(parents=True)
@@ -160,14 +179,19 @@ class GreeneClipVerificationTest(unittest.TestCase):
             for name, raw in zip(names, (scene, climb)):
                 (source / name).write_bytes(gzip.compress(raw))
             packed = root / 'packed'
-            subprocess.run([java, '-cp', str(classes), 'CompactMoltPacker', str(source), str(packed)], check=True)
+            subprocess.run([java, '-cp', os.pathsep.join(map(str, (classes, xz))), 'CompactMoltPacker', str(source), str(packed)], check=True)
             jar = root / 'fixture.jar'
 
-            def write_jar(entries, include_decoder=True):
+            def write_jar(entries, include_decoder=True, corrupt_library=False):
                 with ZipFile(jar, 'w') as archive:
-                    if include_decoder:
-                        decoder = 'com/codex/blacklight/util/MoltAnimationData.class'
-                        archive.write(classes / decoder, decoder)
+                    path = 'META-INF/jarjar/xz-1.10.jar'
+                    archive.writestr('META-INF/jarjar/metadata.json', json.dumps({'jars': [{
+                        'identifier': {'group': 'org.tukaani', 'artifact': 'xz'},
+                        'version': {'artifactVersion': '1.10'}, 'path': path}]}))
+                    archive.writestr(path, b'corrupt' if corrupt_library else xz.read_bytes())
+                    for decoder in (classes / 'com/codex/blacklight/util').glob('*.class'):
+                        if include_decoder or decoder.name != 'MoltAnimationData.class':
+                            archive.write(decoder, decoder.relative_to(classes).as_posix())
                     for name in entries:
                         archive.write(packed / name, name)
 
@@ -179,6 +203,9 @@ class GreeneClipVerificationTest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, 'Packaged Greene animation differs'):
                         release.verify_compact_molt(root, root / 'build', jar)
                     (source / name).write_bytes(gzip.compress(raw))
+            write_jar(names, corrupt_library=True)
+            with self.assertRaisesRegex(RuntimeError, 'Unexpected XZ library bytes'):
+                release.verify_compact_molt(root, root / 'build', jar)
             write_jar(names, include_decoder=False)
             with self.assertRaisesRegex(RuntimeError, 'Missing shipped Greene animation decoder'):
                 release.verify_compact_molt(root, root / 'build', jar)

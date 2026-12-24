@@ -24,6 +24,9 @@ PROFILE_DATA_NAMES = {
 }
 
 
+XZ_DEPENDENCY_SHA256 = '95c63c1a55b22dd6453890a419cc1a640f790bbf7d8ae82db1e30aefefb08888'
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -203,7 +206,7 @@ def run_visual_verifier(java: str, jar: Path, classes: Path, args: list[str], ti
             name = libraries[0]['path']
             require(name.startswith('META-INF/jarjar/') and '..' not in name.split('/'), 'Invalid XZ library path')
             payload = archive.read(name)
-            require(digest(payload) == '95c63c1a55b22dd6453890a419cc1a640f790bbf7d8ae82db1e30aefefb08888',
+            require(digest(payload) == XZ_DEPENDENCY_SHA256,
                     'Unexpected XZ library bytes')
             library.write_bytes(payload)
         return subprocess.run([java, '-Xmx384m', '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=2',
