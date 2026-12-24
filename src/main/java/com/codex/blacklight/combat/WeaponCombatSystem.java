@@ -333,7 +333,7 @@ public final class WeaponCombatSystem {
      * A rear spawn, a retreating target or new steering input cannot trigger it. */
     private static boolean passedQueuedTarget(ServerPlayer p, Session s, WeaponMove move, LivingEntity target) {
         if (s == null || target == null || s.queuedFrom == null || s.queuedTarget != target || s.locked
-                || s.move.aerial() || move.aerial() || s.charging || target.distanceToSqr(p) > 2.6 * 2.6
+                || s.move.aerial() || move.aerial() || s.charging || !CombatTargeting.inReach(p,target,2.6)
                 || ReticleAssist.revised(s.assistYaw,s.assistPitch,requestedYaw(p,move),p.getXRot())) return false;
         var forward = Vec3.directionFromRotation(0,s.assistYaw);
         return target.position().subtract(s.queuedFrom).dot(forward) > .1
@@ -899,7 +899,14 @@ public final class WeaponCombatSystem {
         if(bounds!=null)standOff=Math.clamp(bounds.maxForward()*.72,.9,standOff);
         double step=Math.min(Math.min(windup?.24:.14,Math.max(0,distance-standOff)),1.65-s.pursuitTravel);
         double dy=s.move.aerial()&&!p.onGround()?Math.clamp(delta.y*.15,-.12,.12):0;
-        var before=p.position();p.move(MoverType.SELF,s.direction.scale(step).add(0,dy,0));
+        if (step == 0 && dy == 0) return;
+        var before=p.position();
+        boolean grounded = p.onGround() && dy == 0;
+        p.move(MoverType.SELF,s.direction.scale(step).add(0,dy,0));
+        // Horizontal pursuit can clear onGround before a buffered combo chooses
+        // its route. Restore it only over actual support, never beyond a ledge.
+        if (grounded && !p.onGround() && p.level().getBlockCollisions(p,
+                p.getBoundingBox().move(0, -.01, 0)).iterator().hasNext()) p.setOnGround(true);
         s.pursuitTravel+=p.position().subtract(before).length();if(!p.position().equals(before))p.hurtMarked=true;
     }
     private static WeaponMove chargedLauncher(WeaponMove move){
