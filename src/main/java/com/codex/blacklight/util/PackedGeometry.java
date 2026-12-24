@@ -2,7 +2,6 @@ package com.codex.blacklight.util;
 
 import java.io.*;
 import java.nio.ByteBuffer;
-import java.util.zip.GZIPInputStream;
 
 /** Reads ordinary gzip exports as well as the lossless byte-plane layout used in distribution jars. */
 public final class PackedGeometry {
@@ -26,8 +25,7 @@ public final class PackedGeometry {
 
     public static byte[] read(InputStream source) throws IOException {
         if (source == null) throw new FileNotFoundException("Missing geometry");
-        try (source; var input = new DataInputStream(new BufferedInputStream(
-                new GZIPInputStream(source, 65536), 65536))) {
+        try (source; var input = CompactStreams.planes(source)) {
             input.mark(4);
             if (input.readInt() != MAGIC) {
                 input.reset();

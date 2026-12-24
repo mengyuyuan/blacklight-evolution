@@ -24,7 +24,7 @@ public final class SourceBossMotion {
     private SourceBossMotion(EncounterKind kind){
         presentationScale=kind==EncounterKind.ELIZABETH_GREENE?GreenePresentation.SCALE:1F;
         String path="/assets/blacklight/models/encounter_"+kind.id+"_source.json";
-        try(var in=Objects.requireNonNull(SourceBossMotion.class.getResourceAsStream(path));
+        try(var in=Objects.requireNonNull(com.codex.blacklight.util.CompactStreams.openRig(SourceBossMotion.class, path));
             var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
             var root=JsonParser.parseReader(reader).getAsJsonObject();var gson=new Gson();
             pixelsPerSourceUnit=root.has("pixelsPerSourceUnit")?root.get("pixelsPerSourceUnit").getAsFloat():Float.NaN;
