@@ -106,7 +106,9 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         if(definition().kind()!=WeaponDefinition.Kind.MISSILE||!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player))return;
         var selected=CombatTargeting.lockedSelection(player);
         if(selected!=null&&selected.target()!=null&&selected.visibleWithinRange(player,definition().range())){
-            Vec3 heading=selected.point(player).subtract(origin).normalize();
+            Vec3 point=selected.point(player);
+            if(!FirearmAim.mayGuide(player,FirearmAim.view(player),origin,point))return;
+            Vec3 heading=point.subtract(origin).normalize();
             if(getDeltaMovement().normalize().dot(heading)>.75)guidedTarget=selected.target().getUUID();
         }
     }

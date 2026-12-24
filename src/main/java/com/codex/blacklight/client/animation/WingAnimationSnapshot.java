@@ -47,5 +47,11 @@ public final class WingAnimationSnapshot {
         }
         return SovereignWingMotion.interpolate(s.previous,s.current,com.codex.blacklight.forge.WingMath.clamp(partial,0,1));
     }
+    /** Never allocate a pose just to play a sound in first person. */
+    public static double recentPhase(Player player) {
+        var snapshot = STATES.get(player);
+        return snapshot != null && Math.abs((long)player.tickCount - snapshot.tick) <= 1
+                ? snapshot.clock.phase() : Double.NaN;
+    }
     private WingAnimationSnapshot(){}
 }

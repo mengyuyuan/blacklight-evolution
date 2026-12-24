@@ -48,7 +48,11 @@ public final class ExplicitTargetLockGameTest {
             var cycle=m.greeneBattle().save();cycle.putBoolean("OpeningPending",false);m.greeneBattle().load(cycle);
             m.setPos(at(0,0,0));m.setNoAi(true);m.setPersistenceRequired();m.restrictTo(base,8);h.getLevel().addFreshEntity(m);entities.add(m);return m;
         }
-        void shot(){player.setYRot(90);player.setXRot(0);var gun=(FirearmItem)player.getMainHandItem().getItem();
+        void shot(){
+            var delta=CombatTargeting.lockedSelection(player).point(player).subtract(player.getEyePosition());
+            player.setYRot(20+(float)Math.toDegrees(Math.atan2(-delta.x,delta.z)));
+            player.setXRot((float)Math.toDegrees(Math.atan2(-delta.y,delta.horizontalDistance())));
+            var gun=(FirearmItem)player.getMainHandItem().getItem();
             h.assertTrue(gun.use(h.getLevel(),player,InteractionHand.MAIN_HAND).getResult().consumesAction(),"real loaded Item.use accepts one shot");
             h.assertTrue(FirearmItem.state(player.getMainHandItem(),0).magazine()==29,"actual lock shot consumes one player round");}
         @Override public void close(){CombatTargeting.requestLock(player,-1);h.getLevel().removePlayerImmediately(player,Entity.RemovalReason.DISCARDED);for(var e:entities)if(e instanceof ServerPlayer extra)h.getLevel().removePlayerImmediately(extra,Entity.RemovalReason.DISCARDED);else e.discard();for(var c:forced)h.getLevel().setChunkForced(c.x,c.z,false);}
@@ -58,6 +62,10 @@ public final class ExplicitTargetLockGameTest {
         try(var f=new Fixture(h,0)){
             var craft=f.craft();h.assertTrue(ExplicitTarget.resolve(craft)==craft&&ExplicitTarget.candidates(f.player,64).contains(craft),"nonliving aircraft survives parent resolution and candidate collection");
             CombatTargeting.requestLock(f.player,craft.getId());h.assertTrue(CombatTargeting.lockedEntity(f.player)==craft&&CombatTargeting.locked(f.player)==null,"server accepts mechanical aircraft without claiming it is a consumable living body");
+            f.player.setYRot(180);f.player.setXRot(0);
+            var free=FirearmAim.direction(f.player,WeaponCatalog.RIFLE);
+            h.assertTrue(free.dot(f.player.getLookAngle())>.99,"turning away keeps the rifle on the user's view");
+            h.assertTrue(CombatTargeting.lockedEntity(f.player)==craft,"manual aim does not destroy lock identity");
             float before=craft.health();f.shot();h.assertTrue(craft.health()<before,"off-axis actual rifle shot reaches the accepted aircraft hull");
             // FakePlayer.startRiding is deliberately disabled by the loader. Use the real player method.
             var profile=new GameProfile(UUID.randomUUID(),"ProtectedCrewQA");var ally=new ServerPlayer(h.getLevel().getServer(),h.getLevel(),profile);

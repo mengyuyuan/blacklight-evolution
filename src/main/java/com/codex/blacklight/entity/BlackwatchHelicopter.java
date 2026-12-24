@@ -139,8 +139,15 @@ public final class BlackwatchHelicopter extends Entity {
     public float gunYaw(){return entityData.get(GUN_YAW);}public float gunPitch(){return entityData.get(GUN_PITCH);}
     public int airShots(){return entityData.get(AIR_SHOTS);}
     public void recordAirShot(){entityData.set(AIR_SHOTS,airShots()+1);}
-    public Vec3 weaponPoint(Vec3 local){return position().add(HelicopterArmament.rotate(local,getYRot(),bank()));}
-    public Vec3 aimPoint(){return weaponPoint(HelicopterArmament.GUN).add(HelicopterArmament.rotate(HelicopterArmament.direction(gunYaw(),gunPitch()),getYRot(),bank()).scale(entityData.get(GUN_RANGE)));}
+    public HelicopterArmament.Frame gunFrame(){
+        return new HelicopterArmament.Frame(position(),getYRot(),bank(),mechanics.nose(1),mechanics.heave(1));
+    }
+    public HelicopterArmament.Aim gunJoint(){return new HelicopterArmament.Aim(gunYaw(),gunPitch());}
+    public Vec3 weaponPoint(Vec3 local){return gunFrame().point(local);}
+    public Vec3 aimPoint(){
+        var frame=gunFrame();
+        return frame.point(HelicopterArmament.GUN).add(frame.barrel(gunJoint()).scale(entityData.get(GUN_RANGE)));
+    }
     public HelicopterArmament.Aim podAim(int side){
         var aim=HelicopterArmament.aim(aimPoint().subtract(weaponPoint(HelicopterArmament.pod(side))),getYRot(),bank());
         // Narrow pod traverse keeps an inward shot outside the cabin; the chin gun has its own wider arc.
@@ -149,14 +156,13 @@ public final class BlackwatchHelicopter extends Entity {
     public void aimWeapon(Vec3 point){aimWeapon(point,false);}
     public void aimWeapon(Vec3 point,boolean manual){
         if(level().isClientSide||!HelicopterFlight.finite(point))return;
-        Vec3 delta=point.subtract(weaponPoint(HelicopterArmament.GUN));
-        var desired=HelicopterArmament.aim(delta,getYRot(),bank());
-        var aim=manual?new HelicopterArmament.Aim(desired.yaw(),Mth.clamp(desired.pitch(),-20,90)):HelicopterArmament.limit(desired);
-        float step=manual?16F:2.5F;
-        float nextGunYaw=Mth.wrapDegrees(Mth.approachDegrees(gunYaw(),aim.yaw(),step));
-        if(Math.abs(Mth.wrapDegrees(nextGunYaw-gunYaw()))>=1.0F)entityData.set(GUN_YAW,nextGunYaw);
-        float nextGunPitch=Mth.approach(gunPitch(),aim.pitch(),step);
-        if(Math.abs(nextGunPitch-gunPitch())>=1.0F)entityData.set(GUN_PITCH,nextGunPitch);
+        var frame=gunFrame();
+        Vec3 delta=point.subtract(frame.point(HelicopterArmament.GUN));
+        if(delta.lengthSqr()<1e-8||!Double.isFinite(delta.lengthSqr()))return;
+        var next=HelicopterArmament.traverse(gunJoint(),frame.bearing(delta),manual);
+        // The old one-degree dead band exceeded the locked-shot gate (~0.26°).
+        if(Math.abs(next.yaw()-gunYaw())>=.025F)entityData.set(GUN_YAW,next.yaw());
+        if(Math.abs(next.pitch()-gunPitch())>=.025F)entityData.set(GUN_PITCH,next.pitch());
         float nextGunRange=(float)Math.min(HelicopterCombat.weaponRange(),delta.length());
         if(Math.abs(nextGunRange-entityData.get(GUN_RANGE))>=0.5F)entityData.set(GUN_RANGE,nextGunRange);
     }
@@ -395,7 +401,7 @@ public final class BlackwatchHelicopter extends Entity {
         if(hand!=net.minecraft.world.InteractionHand.MAIN_HAND||health()<=0||!player.getMainHandItem().isEmpty())return net.minecraft.world.InteractionResult.PASS;
         if(level().isClientSide)return net.minecraft.world.InteractionResult.SUCCESS;
         if(!(player instanceof net.minecraft.server.level.ServerPlayer server)||!level().mayInteract(player,blockPosition()))return net.minecraft.world.InteractionResult.FAIL;
-        if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return pilot.hijack().request(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
+        if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()==this)return pilot.switchSeat(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
         var owner=pilot.owner();
         if(owner!=null&&!owner.equals(player.getUUID())&&getPassengers().stream().noneMatch(e->owner.equals(e.getUUID())))return net.minecraft.world.InteractionResult.FAIL;

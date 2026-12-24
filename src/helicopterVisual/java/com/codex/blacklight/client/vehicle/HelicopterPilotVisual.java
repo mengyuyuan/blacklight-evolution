@@ -1,6 +1,8 @@
 package com.codex.blacklight.client.vehicle;
 
 import com.codex.blacklight.entity.*;
+import com.codex.blacklight.network.VehicleBoardingPayload;
+import com.codex.blacklight.forge.PacketDistributor;
 import com.codex.blacklight.registry.*;
 import com.google.gson.*;
 import java.nio.file.*;
@@ -20,12 +22,17 @@ import net.minecraftforge.client.event.*;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class HelicopterPilotVisual {
     private static Path output;private static boolean initialized,done,requested,verified;private static int ticks,manual;
+    private static final int GRIP_DWELL=12;
+    private static long caughtAt=-1;
+    private static UUID confirmedDriver;
     private static volatile int craftId=-1;private static volatile String error;private static volatile boolean serverVerified;
     private static String frame="";private static double maximumHeight=81;private static float maximumYaw;
     private static final Set<String> captured=new LinkedHashSet<>(),sounds=new TreeSet<>();private static final JsonArray frames=new JsonArray();
     private static final List<UUID> crewIds=new ArrayList<>();private static UUID originalCraft;
     @SubscribeEvent public static void sound(net.minecraftforge.client.event.sound.PlaySoundEvent event){
-        if(initialized&&(event.getName().startsWith("vehicle.helicopter")||event.getName().equals("vehicle.coaxial")||event.getName().equals("vehicle.rocket")))sounds.add(event.getName());
+        if(initialized&&(event.getName().startsWith("vehicle.helicopter")||event.getName().startsWith("vehicle.boarding_")
+                ||event.getName().equals("vehicle.canopy_latch")||event.getName().equals("vehicle.coaxial")
+                ||event.getName().equals("vehicle.rocket")))sounds.add(event.getName());
     }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST) public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent event){
         if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
@@ -60,12 +67,35 @@ public final class HelicopterPilotVisual {
             ticks++;mc.getToasts().clear();mc.mouseHandler.releaseMouse();for(var key:mc.options.keyMappings)key.setDown(false);
             if(ticks>650)throw new IllegalStateException("Player workflow timed out");
             if(!(mc.level.getEntity(craftId) instanceof BlackwatchHelicopter craft))return;
-            if(!requested&&ticks>65){requested=true;mc.gameMode.interact(mc.player,craft,net.minecraft.world.InteractionHand.MAIN_HAND);}
+            if(!requested&&ticks>65){
+                requested=true;
+                PacketDistributor.sendToServer(VehicleBoardingPayload.mount(craft.getUUID()));
+            }
             var hijack=craft.pilot().hijack();frame="";
             if(hijack.active()){
-                int t=hijack.ticks();frame=t>=40&&t<48?"PULL_LATE":t>=65?"ENTRY":t>=55?"EJECT":t>=31?"PULL":t>=12?"LATCH":"";
+                var b=hijack.boarding();
+                int t=hijack.ticks();
+                if(b.awaitingTakeover()){
+                    long now=mc.level.getGameTime();
+                    if(b.canTakeover(now)&&mc.player.getVehicle()==craft&&b.actor(mc.player.getUUID())){
+                        if(craft.pilot().slot(mc.player.getUUID())>=0||craft.pilot().lease(mc.player.getUUID())!=null)
+                            throw new IllegalStateException("Pilot controls granted before confirmation");
+                        if(caughtAt<0)caughtAt=now;
+                        frame="LATCH";
+                        // One use packet after a visible pause, even if the QA window is unfocused.
+                        if(now-caughtAt>=GRIP_DWELL&&confirmedDriver==null){
+                            confirmedDriver=b.driver();
+                            PacketDistributor.sendToServer(VehicleBoardingPayload.takeover(craft.getUUID(),b.began()));
+                        }
+                    }
+                }else{
+                    if(!b.driver().equals(confirmedDriver))throw new IllegalStateException("Unconfirmed cockpit action");
+                    frame=t>=b.extract()+4?"ENTRY":t>=b.extract()?"EJECT":t>=b.release()?"ABSORB":
+                            t>=b.stop()?"PULL_LATE":t>=b.approach()?"PULL":"";
+                }
                 mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             }else if(craft.pilot().slot(mc.player.getUUID())==0&&mc.player.getVehicle()==craft){
+                if(confirmedDriver==null)throw new IllegalStateException("Entered without an exterior grip and use");
                 manual++;mc.options.setCameraType(manual>=125&&manual<=148||manual>=250?CameraType.FIRST_PERSON:CameraType.THIRD_PERSON_BACK);
                 float yaw=manual>=125&&manual<=148||manual>=250?-craft.getYRot():150,pitch=manual>=125&&manual<=148||manual>=250?20:22;
                 mc.player.setYRot(yaw);mc.player.yRotO=yaw;mc.player.setXRot(pitch);mc.player.xRotO=pitch;
@@ -79,16 +109,25 @@ public final class HelicopterPilotVisual {
                     verified=true;var playerId=mc.player.getUUID();server.execute(()->{try{
                         var c=(BlackwatchHelicopter)server.overworld().getEntity(craftId);var p=server.getPlayerList().getPlayer(playerId);
                         if(c==null||!originalCraft.equals(c.getUUID())||p.getVehicle()!=c||c.pilot().slot(p.getUUID())!=0||c.health()!=343||c.combat().rounds()>=240||c.combat().rockets()>=8||Math.abs(c.getY()-81)>.02||!c.safeLanding(c.position()))throw new IllegalStateException("Actual server flight/ammo/landing proof failed: "+(c==null?"missing":c.position()+" hp="+c.health()+" rounds="+c.combat().rounds()+" rockets="+c.combat().rockets()));
-                        for(UUID id:crewIds){var e=server.overworld().getEntity(id);if(e==null||e.isPassenger())throw new IllegalStateException("Original extracted crew missing");}
+                        if(!crewIds.contains(confirmedDriver))throw new IllegalStateException("Unexpected cockpit operator");
+                        for(UUID id:crewIds){
+                            var e=server.overworld().getEntity(id);
+                            if(id.equals(confirmedDriver)){
+                                if(e!=null)throw new IllegalStateException("The marked operator was not consumed");
+                            }else if(e==null||!e.isAlive()||e.isPassenger())throw new IllegalStateException("Original extracted crew missing");
+                        }
                         serverVerified=true;
                     }catch(Exception failure){error=failure.toString();}});
                 }
             }
-            var row=new JsonObject();row.addProperty("tick",ticks);row.addProperty("manualTick",manual);row.addProperty("phase",craft.phase().name());row.addProperty("hijackTick",hijack.ticks());row.addProperty("y",craft.getY());row.addProperty("yaw",craft.getYRot());row.addProperty("rounds",craft.controlData().getInt("Rounds"));row.addProperty("rockets",craft.controlData().getInt("Rockets"));row.addProperty("seat",craft.pilot().slot(mc.player.getUUID()));frames.add(row);
+            var row=new JsonObject();row.addProperty("tick",ticks);row.addProperty("manualTick",manual);row.addProperty("phase",craft.phase().name());row.addProperty("hijackTick",hijack.ticks());
+            row.addProperty("awaitingUse",hijack.active()&&hijack.boarding().awaitingTakeover());
+            row.addProperty("useSent",confirmedDriver!=null);row.addProperty("frame",frame);
+            row.addProperty("y",craft.getY());row.addProperty("yaw",craft.getYRot());row.addProperty("rounds",craft.controlData().getInt("Rounds"));row.addProperty("rockets",craft.controlData().getInt("Rockets"));row.addProperty("seat",craft.pilot().slot(mc.player.getUUID()));frames.add(row);
             if(serverVerified){
-                if(maximumHeight<86||maximumYaw<20||!captured.containsAll(List.of("LATCH","PULL","PULL_LATE","EJECT","ENTRY","SEATED","SEATED_LATE","ASCENT","TURN","THIRD_PERSON","COCKPIT_FIRE","DESCENT","LANDED","COCKPIT_LANDED"))||!sounds.containsAll(List.of("vehicle.helicopter_door","vehicle.helicopter_rotor","vehicle.helicopter_turbine","vehicle.coaxial","vehicle.rocket")))throw new IllegalStateException("Missing native motion/render/audio evidence: "+captured+" / "+sounds+" / height="+maximumHeight+" yaw="+maximumYaw);
+                if(maximumHeight<86||maximumYaw<20||!captured.containsAll(List.of("LATCH","PULL","PULL_LATE","ABSORB","EJECT","ENTRY","SEATED","SEATED_LATE","ASCENT","TURN","THIRD_PERSON","COCKPIT_FIRE","DESCENT","LANDED","COCKPIT_LANDED"))||!sounds.containsAll(List.of("vehicle.boarding_grab","vehicle.canopy_latch","vehicle.boarding_ready","vehicle.helicopter_rotor","vehicle.helicopter_turbine","vehicle.coaxial","vehicle.rocket")))throw new IllegalStateException("Missing native motion/render/audio evidence: "+captured+" / "+sounds+" / height="+maximumHeight+" yaw="+maximumYaw);
                 Files.writeString(output.resolve("frames.json"),new GsonBuilder().setPrettyPrinting().create().toJson(frames));Files.writeString(output.resolve("sounds.json"),new Gson().toJson(sounds));
-                Files.writeString(output.resolve("status.txt"),"PASS: real player interaction, production keyboard packets, timed capture, finite fire and landing; visual review required");done=true;mc.stop();
+                Files.writeString(output.resolve("status.txt"),"PASS: exterior grip and separate use packets, timed capture, finite fire and landing. Review the frames manually.");done=true;mc.stop();
             }
         }catch(Exception failure){done=true;failure.printStackTrace();try{if(output!=null){Files.writeString(output.resolve("status.txt"),"FAIL: "+failure);Files.writeString(output.resolve("frames.json"),new Gson().toJson(frames));}}catch(Exception ignored){}mc.stop();}
     }

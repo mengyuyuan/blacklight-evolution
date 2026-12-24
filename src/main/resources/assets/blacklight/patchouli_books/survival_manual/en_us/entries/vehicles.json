@@ -6,11 +6,20 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Use a vehicle item on wide solid ground, then use the hull empty-handed to board. Move to drive and steer, jump to brake and sneak to dismount. Stop and dismount to apply repair parts or compatible ammunition to the hull."
+      "text": "Place a vehicle on wide, solid ground. Use an empty vehicle with a free hand to board. In Prototype mode, Grab also works. For an enemy tank, grip the hatch and tap Use repeatedly. On trucks and APCs, tap once.$(br2)Move to drive, jump to brake and sneak to leave. Stop and exit for repairs or ammunition."
     },
     {
       "type": "patchouli:text",
       "text": "As gunner or solo driver, aim with the mouse. Hold Sprint for 2×, even while braking. The diamond marks the barrel path. Let it meet the white sight and watch the reload bar. Attack fires the main gun. Use fires the secondary."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Tanks take HE and AP shells. Load machine gun rounds for coaxial fire.$(br2)APCs take autocannon rounds and rockets.$(br2)Stop, get out and use ammo on the hull. Find all five in the Vehicles tab."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:machine_gun_round",
+      "recipe2": "blacklight:rocket_round"
     },
     {
       "type": "patchouli:crafting",

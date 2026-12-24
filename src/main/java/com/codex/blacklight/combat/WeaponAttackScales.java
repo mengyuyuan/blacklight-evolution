@@ -24,9 +24,17 @@ public final class WeaponAttackScales {
         }
         private float scale(float y,float f,float p){return 1+(f-1)*smooth(y/.30F)+(p-f)*smooth((y-.28F)/.12F);}
         private float derivative(float y,float f,float p){return (f-1)*slope(y,.30F)+(p-f)*slope(y-.28F,.12F);}
+        private float along(float y){
+            return y+(fy-1)*integral(y,.30F)+(py-fy)*integral(y-.28F,.12F);
+        }
         public Vector3f point(Vector3f v){
             float y=v.y;
-            return v.set(v.x*scale(y,fx,px),y+(fy-1)*integral(y,.30F)+(py-fy)*integral(y-.28F,.12F),v.z*scale(y,fz,pz));
+            return v.set(v.x*scale(y,fx,px),along(y),v.z*scale(y,fz,pz));
+        }
+        /** Mesh positions and lighting use exactly the same local X/Z scales. */
+        public void pointAndNormalTerms(Vector3f v,float[] terms,int start){
+            normalTerms(v.x,v.y,v.z,terms,start);
+            v.set(v.x*terms[start],along(v.y),v.z*terms[start+2]);
         }
         /** Inverse-transpose Jacobian of point(), preserving lighting and elbow seams. */
         /** Five coefficients of the inverse transpose at a shared mesh point.

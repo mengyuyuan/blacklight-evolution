@@ -149,12 +149,13 @@ public final class QuillOrgan extends Entity {
         if(!fatal && level() instanceof ServerLevel sl && host!=null && sl.getEntity(host) instanceof Mob mob){
             QuillHarvest.markExtracting(mob,sl.getGameTime()+RELEASE_TICK+6L);
         }
-        phase(EXTRACT);sound(InfectedSoundCue.TENSION,leadSound?.42F:.15F,1.25F);
+        phase(EXTRACT);if(leadSound)sound(InfectedSoundCue.TENSION,.48F,1.10F);
     }
     public void liquefy(){
         if(phase()!=ORBIT && phase()!=RETURN)return;
         releaseSlot();
-        phase(LIQUID);sound(InfectedSoundCue.RETRACT,.44F,1.12F);
+        if(phase()==ORBIT)sound(InfectedSoundCue.RETRACT,.38F,1.10F);
+        phase(LIQUID);
     }
     public boolean collect(ServerPlayer p,Mob victim,AssimilationSystem.Yield reward){
         if(collected)return false;
@@ -246,7 +247,7 @@ public final class QuillOrgan extends Entity {
         if(p!=null)entityData.set(ACTOR,p.getId());
         long t=age();
         if(t==PIERCE_TICK){
-            if(p!=null && p.level()==level())ConsumeSounds.phase(p,"quill_extract",position(),leadSound?1F:.42F,leadSound?1F:1.08F);
+            if(p!=null && p.level()==level())ConsumeSounds.quill(p,"quill_extract",position(),leadSound,1F,.975F);
             if(!collected && mob!=null && QuillHarvest.available(p,mob))
                 ConsumeContactDamage.quillPuncture(p,mob);
         }
@@ -254,15 +255,15 @@ public final class QuillOrgan extends Entity {
             var red=new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.52F,.027F,.055F),.72F);
             ((ServerLevel)level()).sendParticles(red,getX(),getY(),getZ(),t==PIERCE_TICK?6:3,.075,.05,.075,.15);
         }
-        if(t==FIRST_DRAW_TICK)sound(InfectedSoundCue.TEAR,leadSound?.64F:.18F,1.18F);
-        if(t==SECOND_DRAW_TICK)sound(InfectedSoundCue.RETRACT,leadSound?.59F:.18F,.91F);
+        // The first tug is in the extraction tail. Only the second draw needs a new voice.
+        if(leadSound&&t==SECOND_DRAW_TICK)sound(InfectedSoundCue.RETRACT,.40F,1.06F);
         if(t<RELEASE_TICK)return;
         if(!collected && (mob==null || !QuillHarvest.finish(p,mob,this))){
             if(mob!=null)QuillHarvest.clearExtracting(mob);
             if(isRemoved())return;
             phase(ROOT);return;
         }
-        if(p!=null && p.level()==level())ConsumeSounds.phase(p,"quill_return",position(),leadSound?.96F:.38F,1F);
+        if(p!=null && p.level()==level())ConsumeSounds.quill(p,"quill_return",position(),leadSound,.96F,1F);
         phase(RETURN);
         if(p!=null)entityData.set(ACTOR,p.getId());
     }
@@ -319,7 +320,7 @@ public final class QuillOrgan extends Entity {
             QuillHarvest.sync(p);
             supply=0;
         }
-        if(phase()==RETURN)ConsumeSounds.phase(p,"quill_merge",end,leadSound?.9F:.38F,1.06F);
+        if(phase()==RETURN)ConsumeSounds.quill(p,"quill_merge",end,leadSound,.94F,1F);
         if(phase()==RETURN && supply<=0){discard();return;}
         if(phase()==REJOIN)sound(InfectedSoundCue.RETRACT,.28F,1.38F);
         phase(ORBIT);
@@ -391,12 +392,11 @@ public final class QuillOrgan extends Entity {
         double progress=Mth.clamp((elapsed-3)/7.0,0,1);
         Vec3 end=shoulder(p).lerp(seam,progress*progress*(3-2*progress));
         setPos(position().lerp(end,Math.min(1,.26+elapsed*.15)));
-        if(elapsed==3)sound(InfectedSoundCue.PIERCE,.64F,.78F);
-        if(elapsed==6)sound(InfectedSoundCue.MEND,.43F,1.14F);
+        if(elapsed==5)sound(InfectedSoundCue.MEND,.42F,1.04F);
         if(elapsed<11)return;
         float fraction=initial>0?supply/(float)initial:1;
         CriticalMassSystem.healFromConsume(p,heal*fraction);
-        ConsumeSounds.phase(p,"quill_merge",seam,.98F,1F);
+        ConsumeSounds.quill(p,"quill_merge",seam,true,.98F,1F);
         discard();
     }
     @Override protected void addAdditionalSaveData(CompoundTag n){

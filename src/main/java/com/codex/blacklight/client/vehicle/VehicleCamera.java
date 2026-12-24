@@ -121,11 +121,20 @@ public final class VehicleCamera {
         if(player==null||mc.level==null||camera.getEntity()!=player||!(player.getVehicle() instanceof MilitaryVehicle vehicle))return false;
         var seat=vehicle.seatOf(player.getUUID());
         if(seat==null)return true; // Wait for synchronized seating instead of letting an action camera claim this frame.
+        boolean sight=armed(vehicle,player)&&!mc.options.getCameraType().isMirrored();
+        var placed=seat(vehicle,seat,partial,sight);
+        stable=sight?placed:null;sightVehicle=vehicle.getUUID();sightTime=vehicle.level().getGameTime();
+        place(camera,placed);
+        VehicleCombatVisuals.camera(camera,vehicle,partial);
+        return true;
+    }
+    /** Preview the same view the next real seat will use, without issuing controls or caching a weapon sight. */
+    static View seat(MilitaryVehicle vehicle,String seat,float partial,boolean sight) {
+        var mc=Minecraft.getInstance();var player=mc.player;
         var type=mc.options.getCameraType();
         var drive=VehicleRoad.forRider(vehicle,partial);
         var origin=vehicle.getPosition(partial);
         float heading=Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot());
-        boolean sight=armed(vehicle,player)&&!type.isMirrored();
         var view=sight?sight(vehicle.definition(),seat,origin,heading,(float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),
                 player.getViewYRot(partial),player.getViewXRot(partial),type.isFirstPerson()):
                 view(vehicle.definition(),seat,type.isFirstPerson()?origin:origin.add(0,drive.visualYOffset(),0),heading,
@@ -148,11 +157,7 @@ public final class VehicleCamera {
             if(len>1e-4)rawTarget=rawTarget.add(away.scale(pullback/len));
         }
         var position=view.enclosed()||type.isFirstPerson()?pivot:clear(pivot,rawTarget,hit);
-        var placed=new View(view.eye(),pivot,position,view.yaw(),view.pitch(),view.enclosed());
-        stable=sight?placed:null;sightVehicle=vehicle.getUUID();sightTime=vehicle.level().getGameTime();
-        place(camera,placed);
-        VehicleCombatVisuals.camera(camera,vehicle,partial);
-        return true;
+        return new View(view.eye(),pivot,position,view.yaw(),view.pitch(),view.enclosed());
     }
     public static void place(Camera camera,View view) {
         var access=(PrototypeCameraAccess)camera;

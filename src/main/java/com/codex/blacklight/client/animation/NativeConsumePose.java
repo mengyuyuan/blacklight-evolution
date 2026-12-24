@@ -11,14 +11,61 @@ import com.codex.blacklight.animation.BlacklightPose;
 public final class NativeConsumePose {
     private NativeConsumePose() {}
     private static final java.util.Map<LivingEntity,CarryBlend> CARRY_BLEND=new java.util.WeakHashMap<>();
-    private static final class CarryBlend {String key="";long changed;BlacklightPose from,last;}
+    private static final class CarryBlend {
+        String key="";
+        long changed, seen=Long.MIN_VALUE;
+        int stage,owner;
+        long started;
+        BlacklightPose from,last;
+    }
+    private static final java.util.Map<LivingEntity,CarryBlend> ACTOR_BLEND=new java.util.WeakHashMap<>();
+    private static float ease(float t) {
+        t=net.minecraft.util.Mth.clamp(t,0,1);
+        return t*t*(3-2*t);
+    }
+    // Hold locomotion and the victim's paired capture/consume sample. Never
+    // interpolate from an offscreen scene or from a previous carrier.
     private static BlacklightPose blendCarry(LivingEntity entity,ConsumeVisual visual,String key,BlacklightPose pose,float partial){
-        if(!ConsumeVisual.holding(visual.stage()) && visual.stage()!=ConsumeVisual.THROW){CARRY_BLEND.remove(entity);return pose;}
+        int stage=visual.stage();
+        boolean victim=entity.getId()!=visual.consumerId();
+        if(!ConsumeVisual.holding(stage) && stage!=ConsumeVisual.THROW
+                && !(victim && (stage==ConsumeVisual.CAPTURE || stage==ConsumeVisual.CONSUME || stage==ConsumeVisual.AIR_THROW))){
+            CARRY_BLEND.remove(entity);return pose;
+        }
         var blend=CARRY_BLEND.computeIfAbsent(entity,ignored->new CarryBlend());
+        long now=entity.level().getGameTime();
         String identity=visual.consumerId()+":"+visual.started()+":"+key;
-        if(!blend.key.equals(identity)){blend.key=identity;blend.changed=entity.level().getGameTime();blend.from=blend.last;}
-        if(blend.from!=null)pose=BlacklightPose.interpolatePose(blend.from,pose,net.minecraft.util.Mth.clamp((entity.level().getGameTime()-blend.changed+partial)/3F,0,1));
-        blend.last=pose.copy();return pose;
+        if(!blend.key.equals(identity)){
+            blend.key=identity;blend.changed=now;
+            blend.from=blend.seen>=now-2 && blend.owner==visual.consumerId()?blend.last:null;
+        }
+        if(blend.from!=null){
+            if(now-blend.changed>=3)blend.from=null;
+            else pose=BlacklightPose.interpolatePose(blend.from,pose,ease((now-blend.changed+partial)/3F));
+        }
+        blend.seen=now;blend.owner=visual.consumerId();blend.last=pose.copy();
+        return pose;
+    }
+
+    /** Blend from the actual last presented actor pose across adjacent scenes.
+     * This keeps the shoulder in motion across consume -> grab -> consume. */
+    private static BlacklightPose handoff(LivingEntity actor,ConsumeVisual visual,BlacklightPose normal,float weight) {
+        int stage=visual.stage();
+        if(stage!=ConsumeVisual.CAPTURE && stage!=ConsumeVisual.CONSUME && !ConsumeVisual.carrying(stage)){
+            ACTOR_BLEND.remove(actor);return normal;
+        }
+        var state=ACTOR_BLEND.computeIfAbsent(actor,ignored->new CarryBlend());
+        long now=actor.level().getGameTime();
+        if(state.stage!=stage || state.started!=visual.started()){
+            state.from=state.seen>=now-2?state.last:null;
+            state.stage=stage;state.started=visual.started();
+        }
+        if(weight>=1)state.from=null;
+        state.seen=now;
+        // The renderer owns a new pose for every sample. Keep its final fitted
+        // joints instead of allocating a second copy for each render pass.
+        state.last=normal;
+        return state.from!=null?state.from:normal;
     }
     /** First-person wounds use the same pose even when the actor mesh is culled. */
     public static BlacklightPose mountedActor(LivingEntity actor, LivingEntity victim, ConsumeVisual scene, float partial) {
@@ -139,8 +186,9 @@ public final class NativeConsumePose {
         }
         float enter=PhaseEntryBlend.CONSUME_ACTOR.weight(entity,visual.started(),visual.stage(),partial,4F);
         var from = stage == ConsumeVisual.HUNTER_CONSUME && enter < 1
-                ? BracedConsumePose.lastGrip(entity, victims.get(0), visual, pose) : pose;
-        pose.getJointTransformData().putAll(BlacklightPose.interpolatePose(from,sample,enter).getJointTransformData());
+                ? BracedConsumePose.lastGrip(entity, victims.get(0), visual, pose) : handoff(entity,visual,pose,enter);
+        pose.getJointTransformData().putAll(BlacklightPose.interpolatePose(from,sample,
+                ConsumeSequence.mountedStage(stage)?enter:ease(enter)).getJointTransformData());
         if(stage==ConsumeVisual.MOUNT_CONSUME&&ConsumeSequence.bruteMount(victims.get(0)))fitBruteRider(entity,victims.get(0),visual,pose,partial,true);
         else if(stage==ConsumeVisual.MOUNT_CONSUME)com.codex.blacklight.client.renderer.MountedBodyFit.apply(entity,victims.get(0),visual,pose,partial,facing(entity,visual.facing(),partial));
         return true;

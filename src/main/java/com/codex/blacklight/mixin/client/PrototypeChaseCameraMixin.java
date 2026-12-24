@@ -18,7 +18,8 @@ public abstract class PrototypeChaseCameraMixin {
         boolean opening=com.codex.blacklight.client.camera.OpeningAwakeningCamera.update();
         boolean executing=com.codex.blacklight.client.camera.GoddessExecutionCamera.update(entity);
         boolean preserveUserOrbit=executing && com.codex.blacklight.client.camera.GoddessExecutionCamera.finalHead();
-        boolean boarding=com.codex.blacklight.client.vehicle.BoardingPose.attacking(entity);
+        boolean boarding=com.codex.blacklight.client.vehicle.BoardingView.prepare((Camera)(Object)this,entity,partial,
+                opening||cinematic||executing);
         boolean hideHost = opening && !com.codex.blacklight.client.camera.OpeningAwakeningCamera.detachPlayer();
         original.call(level,entity,!hideHost && (opening||cinematic||executing||boarding||detached),
                 opening||cinematic||boarding||executing&&!preserveUserOrbit?false:reverse,partial);

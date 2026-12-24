@@ -291,6 +291,9 @@ public enum WeaponMove {
     public int comboLinkTick(){
         WeaponMove next=nextAttack()!=null?nextAttack():nextSpecial();
         if(next==null)return duration;
+        // Keep the complete attack window and the actual contact hold. The next
+        // blow may begin before the trailing airborne recovery sinks below its target.
+        if(airCombo())return Math.min(duration,end+(this==AIR_AUTO3?3:2));
         int sourceTick=SourceComboTiming.linkTick(id,localMotion);
         if(sourceTick>=0){
             // Trim only recovery between grounded ordinary combo hits. Same-owner combos

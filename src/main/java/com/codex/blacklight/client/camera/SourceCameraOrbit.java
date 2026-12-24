@@ -16,12 +16,12 @@ final class SourceCameraOrbit {
     record Pose(float yaw,float pitch) {}
     private double yaw,pitch,inputYaw,inputPitch,age,launchY,smallTurnAge,lastTurn;
     private String mode="";
-    private boolean manual;
+    private boolean manual, holdingGroundYaw;
     private Vec3 ideal;
 
     void reset(float yaw,float pitch) {
         this.yaw=yaw;this.pitch=pitch;inputYaw=inputPitch=age=smallTurnAge=lastTurn=0;
-        mode="";manual=false;ideal=null;
+        mode="";manual=holdingGroundYaw=false;ideal=null;
     }
     void input(double dx,double dy) {
         if(Double.isFinite(dx)&&Double.isFinite(dy)){inputYaw+=dx*.15;inputPitch+=dy*.15;}
@@ -33,6 +33,22 @@ final class SourceCameraOrbit {
         this.yaw=yaw;this.pitch=Mth.clamp(pitch,-80,80);manual=true;
     }
     void position(Vec3 position){ideal=position;}
+    // The previous camera position trails lateral movement. Turning towards
+    // that offset also turns the basis of the next movement tick.
+    boolean holdGroundYaw(String state, boolean grounded, boolean locked,
+                          float forward, float left, float visibleYaw) {
+        boolean lateral = Math.abs(left) > 1E-5F;
+        boolean idle = !lateral && Math.abs(forward) <= 1E-5F;
+        // On release the camera anchor and run animation are still settling.
+        // Preserve the heading through that pause until forward travel resumes.
+        boolean hold = grounded && !locked && !manual() && state.startsWith("Ground")
+                && (lateral || forward < -1E-5F || idle && holdingGroundYaw);
+        // Absorb any outstanding look-ahead once, before its offset is zeroed.
+        if (hold && !holdingGroundYaw && Float.isFinite(visibleYaw)) yaw = visibleYaw;
+        holdingGroundYaw = hold;
+        return hold;
+    }
+
     Pose update(LocalPlayer player,String state,Vec3 anchor,double distance,double elevation,
                 net.minecraft.world.entity.Entity target,float partial,double dt) {
         String next=state.startsWith("Ground")?"Ground":state.startsWith("Jump")?"Jump":
@@ -63,7 +79,7 @@ final class SourceCameraOrbit {
                     // A fast backwards step can cross the previous camera point.
                     // Never turn that geometric crossing into a 180-degree snap.
                     double delta=Mth.wrapDegrees(wantedYaw-yaw);
-                    if(Math.abs(delta)<90)yaw=SourceCameraMath.angle(yaw,wantedYaw,120,dt,12);
+                    if(!holdingGroundYaw&&Math.abs(delta)<90)yaw=SourceCameraMath.angle(yaw,wantedYaw,120,dt,12);
                     if(speed>=1)pitch=SourceCameraMath.approach(pitch,elevation,60,dt,2);
                 }
             }
@@ -104,39 +120,12 @@ final class SourceCameraOrbit {
                 }
             }
             case "Target" -> {
-                if(target!=null) {
-                    // Consume mouse input once here, before target framing. Previously
-                    // this branch discarded it, making a valid lock impossible to orbit.
-                    if(input){
-                        yaw=Mth.wrapDegrees(yaw+inputYaw);
-                        pitch=Mth.clamp(pitch+inputPitch,-80,80);
-                        wantedYaw=yaw;wantedPitch=pitch;
-                    }
-                    Vec3 center=target instanceof LivingEntity living&&com.codex.blacklight.combat.CombatTargeting.multipart(living)
-                            ?com.codex.blacklight.client.ClientTargetLock.focusPoint(target,partial)
-                            :target.position().add(0,target.getBbHeight()*.5,0);
-                    Vec3 delta=center.subtract(anchor);
-                    if(delta.horizontalDistanceSqr()>.01) {
-                        // Constrain the orbit to the actor/target viewing cone,
-                        // not to the target's health or a new focus candidate.
-                        double targetYaw=yaw(delta);
-                        double halfFov=SourceCameraViewport.horizontalHalfFov();
-                        double separation=delta.horizontalDistance();
-                        double slack=Math.toDegrees(Math.asin(Mth.clamp(distance*Math.sin(Math.toRadians(halfFov))/separation,-1,1)))+halfFov;
-                        // Automatic framing stays within the source cone. A mouse-
-                        // chosen orbit remains manual until leaving this mode; do not
-                        // immediately pull it back to the side after the next frame.
-                        if(!manual){
-                            wantedYaw=targetYaw+Mth.clamp(Mth.wrapDegrees(wantedYaw-targetYaw),-slack,slack);
-                            yaw=SourceCameraMath.angle(yaw,wantedYaw,300,dt,10);
-                        }
-                    }
-                    if(!manual)pitch=SourceCameraMath.approach(pitch,Mth.clamp(wantedPitch,-60,80),300,dt,10);
-                    // Input is consumed only here; target cycling has its own action.
-                    inputYaw=inputPitch=0;
+                if(target!=null&&!input&&com.codex.blacklight.client.ClientTargetLock.followCamera()){
+                    var focus=com.codex.blacklight.client.ClientTargetLock.renderedFocus(target,partial);
+                    var pose=SourceTargetFramer.follow(yaw,pitch,focus.subtract(anchor),dt);
+                    yaw=pose.yaw();pitch=pose.pitch();
                 }
-                // If a target disappears between tick and render, fall through to
-                // ordinary mouse application instead of holding a dead camera lock.
+                // An input delta always takes effect once, in the common tail.
             }
             case "Grapple" -> {
                 if(!manual) {

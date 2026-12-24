@@ -23,7 +23,8 @@ import net.minecraftforge.entity.PartEntity;
 /** Selection is independent of camera pitch when the player explicitly locks a target. */
 @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid="blacklight")
 public final class CombatTargeting {
-    private static final Map<ServerPlayer, TargetSelection> LOCKS = new WeakHashMap<>();
+    private record TrackedLock(TargetSelection selection, TargetSight sight) {}
+    private static final Map<ServerPlayer, TrackedLock> LOCKS = new WeakHashMap<>();
     private record LockIntent(TargetLockPayload request, java.util.UUID identity) {}
     private static final Map<ServerPlayer, LockRequestBuffer<LockIntent>> LOCK_REQUESTS = new WeakHashMap<>();
     private static final Map<net.minecraft.world.level.Level, java.util.Set<LivingEntity>> MULTIPARTS = new WeakHashMap<>();
@@ -62,7 +63,15 @@ public final class CombatTargeting {
     @net.minecraftforge.eventbus.api.SubscribeEvent public static void leave(net.minecraftforge.event.entity.EntityLeaveLevelEvent event){
         if(event.getLevel().isClientSide())return;
         if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUESTS.remove(p);}
-        else LOCKS.values().removeIf(sel->sel.target()==event.getEntity());
+        // A departing player can also be someone else's target. Clear observers'
+        // attachments here even if nobody attacks or queries the lost target again.
+        if (!LOCKS.isEmpty()) {
+            LOCKS.entrySet().removeIf(entry -> {
+                if (entry.getValue().selection().target() != event.getEntity()) return false;
+                if (ModAttachments.available(entry.getKey())) syncLock(entry.getKey(), -1, -1);
+                return true;
+            });
+        }
         if(event.getEntity() instanceof LivingEntity living){
             var set=MULTIPARTS.get(event.getLevel());if(set!=null)set.remove(living);
         }
@@ -74,7 +83,7 @@ public final class CombatTargeting {
         if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level){
             MULTIPARTS.remove(level);
             LOCK_REQUESTS.keySet().removeIf(p->p.level()==level);
-            LOCKS.entrySet().removeIf(entry->entry.getKey().level()==level||entry.getValue().target().level()==level);
+            LOCKS.entrySet().removeIf(entry->entry.getKey().level()==level||entry.getValue().selection().target().level()==level);
         }
     }
     @net.minecraftforge.eventbus.api.SubscribeEvent public static void stop(net.minecraftforge.event.server.ServerStoppingEvent event){
@@ -93,14 +102,47 @@ public final class CombatTargeting {
     public static Entity lockedEntity(ServerPlayer player) {
         var selection=lockedSelection(player);return selection==null?null:selection.target();
     }
+    /** Intent survives a brief obstruction, but cannot authorize an attack through it. */
     public static TargetSelection lockedSelection(ServerPlayer player) {
-        var selection=LOCKS.get(player);
-        if(!ExplicitTarget.enabled(player)||selection==null||!selection.selectable(player)
-                ||!(selection.distanceSquared(player)<=viewRange(player)*viewRange(player)
-                || !selection.regional()&&selection.target() instanceof LivingEntity&&BulletdiveSteering.retainAltitudeLock(player.position(),player.onGround(),selection.target().position(),viewRange(player)))){
-            LOCKS.remove(player);syncLock(player,-1,-1);return null;
-        }
-        return selection;
+        var lock = LOCKS.get(player);
+        if (lock == null) return null;
+        var selection = lock.selection();
+        if (ExplicitTarget.enabled(player) && selection.selectable(player)
+                && withinLockRange(player,selection,viewRange(player))) return selection;
+        LOCKS.remove(player);
+        syncLock(player,-1,-1);
+        return null;
+    }
+
+    /** Preserve the high-altitude dive's horizontal range, never weapon reach. */
+    public static boolean withinLockRange(Player player, TargetSelection selection, double range) {
+        // Range never recasts a visibility ray. The aircraft may still be retained
+        // during brief cover, even though it cannot guide the HUD or any weapon.
+        if(selection.target() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)
+            return com.codex.blacklight.military.aircraft.AirframeSight.inRange(player.getEyePosition(),craft,range);
+        return selection.distanceSquared(player) <= range*range+1e-6
+                || !selection.regional() && selection.target() instanceof LivingEntity
+                && BulletdiveSteering.retainAltitudeLock(player.position(),player.onGround(),selection.target().position(),range);
+    }
+
+    public static boolean lockVisible(Player player, TargetSelection selection, double range) {
+        if(selection.target() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)
+            return selection.selectable(player)
+                    && com.codex.blacklight.military.aircraft.AirframeSight.visible(player,craft,range)!=null;
+        if (selection.visibleWithinRange(player,range)) return true;
+        return !selection.regional() && selection.target() instanceof LivingEntity living
+                && altitudeAcquirable(player,living,range);
+    }
+
+    /** A fresh line-of-sight check for callers that need a live weapon target. */
+    public static TargetSelection visibleLock(ServerPlayer player) {
+        var selection=lockedSelection(player);
+        return selection!=null && selection.visibleWithinRange(player,viewRange(player)) ? selection : null;
+    }
+
+    public static Entity diveTarget(ServerPlayer player) {
+        var selection=lockedSelection(player);
+        return selection!=null && lockVisible(player,selection,viewRange(player)) ? selection.target() : null;
     }
     /** Capture identity before deferral so entity-ID reuse cannot redirect a pending lock. */
     public static void requestClientLock(ServerPlayer player, TargetLockPayload request) {
@@ -116,8 +158,18 @@ public final class CombatTargeting {
     public static void flushLocks(net.minecraftforge.event.TickEvent.PlayerTickEvent event) {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) return;
         var buffer = LOCK_REQUESTS.get(player);
-        if (buffer != null && ModAttachments.available(player)) {
-            settleRequest(player, buffer.poll(player.level().getGameTime()));
+        if (buffer == null && !LOCKS.containsKey(player) || !ModAttachments.available(player)) return;
+        long now = player.level().getGameTime();
+        if (buffer != null) settleRequest(player, buffer.poll(now));
+        var lock = LOCKS.get(player);
+        if (lock == null) return;
+        var current = lockedSelection(player);
+        if (current == null) return;
+        boolean visible = lockVisible(player,current,viewRange(player));
+        boolean aircraft = current.target() instanceof com.codex.blacklight.entity.BlackwatchHelicopter;
+        if (!lock.sight().retain(visible,aircraft,now)) {
+            LOCKS.remove(player);
+            syncLock(player,-1,-1);
         }
     }
 
@@ -129,7 +181,8 @@ public final class CombatTargeting {
             applySelection(player, target != null && target.getUUID().equals(intent.identity())
                     ? ExplicitTarget.resolve(target) : null, request.region());
         }
-        var selected = LOCKS.get(player);
+        var accepted = LOCKS.get(player);
+        var selected = accepted == null ? null : accepted.selection();
         PacketDistributor.sendToPlayer(player, new TargetLockAckPayload(request.requestId(),
                 selected == null ? -1 : selected.target().getId(), selected == null ? -1 : selected.region()));
     }
@@ -146,9 +199,8 @@ public final class CombatTargeting {
     private static void applySelection(ServerPlayer player, Entity entity, int region) {
         var selection=new TargetSelection(entity,region);
         if(ExplicitTarget.enabled(player)&&selection.selectable(player)
-                &&(selection.visibleWithinRange(player,viewRange(player))
-                    || !selection.regional()&&entity instanceof LivingEntity living&&altitudeAcquirable(player,living,viewRange(player)))){
-            LOCKS.put(player,selection);syncLock(player,entity.getId(),region);
+                &&lockVisible(player,selection,viewRange(player))){
+            LOCKS.put(player,new TrackedLock(selection,new TargetSight()));syncLock(player,entity.getId(),region);
         }else{LOCKS.remove(player);syncLock(player,-1,-1);}
     }
     private static void syncLock(ServerPlayer player,int id,int region) {
@@ -298,15 +350,7 @@ public final class CombatTargeting {
         if(target==null||target.level()!=player.level()||player.onGround()||!selectable(player,target))return false;
         Vec3 eye=player.getEyePosition(),centre=target.getBoundingBox().getCenter();
         return BulletdiveSteering.retainAltitudeLock(player.position(),false,target.position(),range)
-                &&Math.hypot(eye.x-centre.x,eye.z-centre.z)<=range&&exposedFromAbove(player,eye,target);
-    }
-    /** Trees, roofs and other cover within 16 blocks above the target do not block a dive lock
-     * (Bulletdive breaks through). A target sealed deep underground stays unlockable. */
-    private static boolean exposedFromAbove(Player player,Vec3 eye,LivingEntity target){
-        Vec3 point=lockPoint(player,target);
-        if(clearRay(player,eye,point))return true;
-        double cover=Math.min(eye.y,target.getBoundingBox().maxY+16);
-        return cover>point.y&&clearRay(player,eye,new Vec3(point.x,cover,point.z));
+                &&Math.hypot(eye.x-centre.x,eye.z-centre.z)<=range&&visible(player,target);
     }
     public static boolean visibleWithinRange(Player player,LivingEntity target,double range) {
         var selected=selectionFor(player,target);if(selected!=null&&selected.regional())return selected.visibleWithinRange(player,range);

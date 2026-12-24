@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.model;
 
 import com.codex.blacklight.animation.SovereignWingMotion;
+import com.codex.blacklight.client.renderer.ShaderQuads;
 import com.google.gson.*;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
@@ -15,7 +16,7 @@ import java.util.*;
 /** Cached skinned surfaces; file IO and vertex construction never occur in the render loop. */
 public final class SovereignWingModel implements WingSurface {
     private static final net.minecraft.resources.ResourceLocation COLOR_TEX=new net.minecraft.resources.ResourceLocation("blacklight","textures/sovereign_wings.png");
-    private static final net.minecraft.resources.ResourceLocation GLOW_TEX=new net.minecraft.resources.ResourceLocation("blacklight","textures/sovereign_wings_emissive.png");
+    static final net.minecraft.resources.ResourceLocation GLOW_TEX=new net.minecraft.resources.ResourceLocation("blacklight","textures/sovereign_wings_emissive.png");
     private record Vertex(float x,float y,float z,float u,float v,float nx,float ny,float nz,Bone a,Bone b,float blend,byte rootSide){}
     private static final class Bone {
         final Quaternionf[] folded={new Quaternionf(),new Quaternionf()};
@@ -27,7 +28,44 @@ public final class SovereignWingModel implements WingSurface {
     private final Map<String,Bone> bones=new LinkedHashMap<>();
     private final Map<String,List<Vector3f>> roots=new HashMap<>();
     private final List<Vertex> mesh=new ArrayList<>();
-    private float[] prepared, viewPrepared;
+    private float[] viewPrepared;
+    private float capScale;
+    private record Point(float x,float y,float z,Bone a,Bone b,float blend,byte root) {}
+    private record Direction(float x,float y,float z,Bone a,Bone b,float blend) {}
+    private Point[] points;
+    private Direction[] directions;
+    private int[] corners, luminous, packed;
+    private WingGlow mask;
+    private boolean packedReady;
+
+    /** A membrane shares positions at the seams. Face normals and UVs stay independent. */
+    private void indexMesh() {
+        var positions=new HashMap<Point,Integer>();
+        var normals=new HashMap<Direction,Integer>();
+        var pos=new ArrayList<Point>();
+        var dir=new ArrayList<Direction>();
+        corners=new int[mesh.size()*4];
+        int at=0;
+        for(var v:mesh){
+            var point=new Point(v.x,v.y,v.z,v.a,v.blend>0?v.b:null,v.blend,v.rootSide);
+            var direction=new Direction(v.nx,v.ny,v.nz,v.a,v.blend>0?v.b:null,v.blend);
+            Integer a=positions.putIfAbsent(point,pos.size());
+            if(a==null){a=pos.size();pos.add(point);}
+            Integer b=normals.putIfAbsent(direction,dir.size());
+            if(b==null){b=dir.size();dir.add(direction);}
+            corners[at++]=a*6;corners[at++]=b;
+            corners[at++]=Float.floatToRawIntBits(v.u);corners[at++]=Float.floatToRawIntBits(v.v);
+        }
+        points=pos.toArray(Point[]::new);
+        directions=dir.toArray(Direction[]::new);
+        packed=new int[directions.length];
+        viewPrepared=new float[Math.max(points.length,directions.length)*6];
+        mesh.clear();
+    }
+
+    public static void reloadGlow(net.minecraft.server.packs.resources.ResourceManager manager) {
+        WingGlow.reload(manager);
+    }
     private Vector3f leftRootBase, rightRootBase;
     private Bone mountBone, leftRootBone, rightRootBone;
     private final float[][] shadowBoxes=new float[3][];
@@ -109,8 +147,8 @@ public final class SovereignWingModel implements WingSurface {
                         mesh.add(new Vertex(point.x,point.y,point.z,(u0+(u1-u0)*fu)/256,(v1-(v1-v0)*fv)/256,n.x,n.y,n.z,first,second,blend,sideRoot));}
                 }
             }
-            prepared=new float[mesh.size()*6];viewPrepared=new float[prepared.length];
             buildShadowBoxes();
+            indexMesh();
         }catch(Exception ex){throw new IllegalStateException("Could not load Sovereign Wings",ex);}
     }
     private void buildShadowBoxes(){
@@ -193,21 +231,7 @@ public final class SovereignWingModel implements WingSurface {
                 tmpMat.translation(base).scale(growth).translate(-base.x,-base.y,-base.z).mul(bone.skin,bone.skin);
             }
         }
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
-        var p=scratchP;var other=scratchOther;var n=scratchN;int at=0;
-        float capScale=Math.min(1,deployment*4);
-        for(var v:mesh){
-            v.a.skin.transformPosition(v.x,v.y,v.z,p);
-            if(v.rootSide!=0){
-                var base=v.rootSide==1?leftRootBase:rightRootBase;
-                p.sub(base).mul(capScale).add(base);
-            }
-            if(v.blend>0){v.b.skin.transformPosition(v.x,v.y,v.z,other);p.lerp(other,v.blend);}
-            v.a.skin.transformDirection(v.nx,v.ny,v.nz,n);
-            if(v.blend>0){v.b.skin.transformDirection(v.nx,v.ny,v.nz,other);n.lerp(other,v.blend);}
-            n.normalize();prepared[at++]=p.x;prepared[at++]=p.y;prepared[at++]=p.z;
-            prepared[at++]=n.x;prepared[at++]=n.y;prepared[at++]=n.z;
-        }
+        capScale=Math.min(1,deployment*4);
     }
     /** Posed endpoints let the wake originate on the actual mesh, even while banking. */
     public Vector3f tip(String side,int number){
@@ -226,20 +250,59 @@ public final class SovereignWingModel implements WingSurface {
     /** Same camera-space surface for both passes; do not allocate vectors per emitted vertex. */
     public void prepareRender(PoseStack stack){
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
-        var pose=stack.last();var p=scratchP;var n=scratchN;
-        for(int at=0;at<prepared.length;at+=6){
-            pose.pose().transformPosition(prepared[at],prepared[at+1],prepared[at+2],p);
-            pose.normal().transform(prepared[at+3],prepared[at+4],prepared[at+5],n);
-            viewPrepared[at]=p.x;viewPrepared[at+1]=p.y;viewPrepared[at+2]=p.z;
-            viewPrepared[at+3]=n.x;viewPrepared[at+4]=n.y;viewPrepared[at+5]=n.z;
+        packedReady=false;
+        var pose=stack.last();
+        var p=scratchP;var n=scratchN;var other=scratchOther;
+        int at=0;
+        // Apply the actor frame after blending, while the skinned point is still
+        // in scratch. Positions and lighting have independent seam counts.
+        for(var v:points){
+            v.a.skin.transformPosition(v.x,v.y,v.z,p);
+            if(v.root!=0){
+                var base=v.root==1?leftRootBase:rightRootBase;
+                p.sub(base).mul(capScale).add(base);
+            }
+            if(v.blend>0){v.b.skin.transformPosition(v.x,v.y,v.z,other);p.lerp(other,v.blend);}
+            pose.pose().transformPosition(p);
+            viewPrepared[at]=p.x;viewPrepared[at+1]=p.y;viewPrepared[at+2]=p.z;at+=6;
+        }
+        at=3;
+        for(var v:directions){
+            v.a.skin.transformDirection(v.x,v.y,v.z,n);
+            if(v.blend>0){v.b.skin.transformDirection(v.x,v.y,v.z,other);n.lerp(other,v.blend);}
+            pose.normal().transform(n.normalize());
+            viewPrepared[at]=n.x;viewPrepared[at+1]=n.y;viewPrepared[at+2]=n.z;at+=6;
         }
     }
     public void render(PoseStack stack,VertexConsumer output,int light){
-        int at=0;
-        for(var v:mesh){
-            output.vertex(viewPrepared[at],viewPrepared[at+1],viewPrepared[at+2],1,1,1,1,v.u,v.v,
-                    OverlayTexture.NO_OVERLAY,light,viewPrepared[at+3],viewPrepared[at+4],viewPrepared[at+5]);at+=6;
+        submit(output,light,corners);
+    }
+    private void submit(VertexConsumer output,int light,int[] indices){
+        try(var batch=ShaderQuads.beginModel(output)){
+            if(batch!=null){
+                if(!packedReady){
+                    for(int i=0,j=3;i<packed.length;i++,j+=6)
+                        packed[i]=ShaderQuads.normal(viewPrepared[j],viewPrepared[j+1],viewPrepared[j+2]);
+                    packedReady=true;
+                }
+                batch.skin(viewPrepared,packed,indices,-1,OverlayTexture.NO_OVERLAY,light);
+                return;
+            }
         }
+        for(int i=0;i<indices.length;i+=4){
+            int p=indices[i],n=indices[i+1]*6+3;
+            output.vertex(viewPrepared[p],viewPrepared[p+1],viewPrepared[p+2],1,1,1,1,
+                    Float.intBitsToFloat(indices[i+2]),Float.intBitsToFloat(indices[i+3]),
+                    OverlayTexture.NO_OVERLAY,light,viewPrepared[n],viewPrepared[n+1],viewPrepared[n+2]);
+        }
+    }
+    private int[] glowCorners(){
+        var active=WingGlow.active;
+        if(mask!=active){
+            luminous=active.select(corners);
+            mask=active;
+        }
+        return luminous;
     }
     @Override public void draw(PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light){
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
@@ -271,6 +334,8 @@ public final class SovereignWingModel implements WingSurface {
             return;
         }
         render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(COLOR_TEX)),light);
-        render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.eyes(GLOW_TEX)),net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+        var glow=glowCorners();
+        if(glow.length!=0)
+            submit(buffers.getBuffer(net.minecraft.client.renderer.RenderType.eyes(GLOW_TEX)),net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,glow);
     }
 }

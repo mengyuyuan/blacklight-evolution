@@ -10,6 +10,13 @@ public record CombatImpactPayload(double x,double y,double z,float radius,boolea
     // Only a server-authored, directed ground pulse can use the wider visual range.
     // This bound never feeds back into the terrain or combat calculation.
     public static final float MAX_DIVE_WAVE=64;
+    // A directionless floor decal has no extra movement impulse. Its owner
+    // already resolves the weapon sound at the actual surface on the server.
+    // This uses the existing vector and leaves dive waves and the wire format alone.
+    public static CombatImpactPayload weaponDecal(double x,double y,double z,float radius) {
+        return new CombatImpactPayload(x,y,z,radius,true,false,0,0,0);
+    }
+    public boolean movementImpulse(){return ground && !slash && (dx!=0 || dy!=0 || dz!=0);}
     public static CombatImpactPayload dive(double x,double y,double z,int radius,double fall) {
         float intensity=(float)(.4+.6*Math.sqrt(Math.min(1,Math.max(0,fall)/320)));
         return new CombatImpactPayload(x,y,z,Math.max(4.5F,1.12F*radius+1),true,false,intensity,1,0);

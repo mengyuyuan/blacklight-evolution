@@ -99,15 +99,20 @@ public final class FirearmsCombat {
                                 com.codex.blacklight.infection.WorldOutbreakSystem.stage(level));
                     if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,owner,start,end,damage,4)){
                         var source=owner.damageSources().mobProjectile(owner,owner);
+                        boolean damaged;
                         var body=com.codex.blacklight.combat.AnimatedHurtBody.of(target);
                         if(body!=null){
                             var contact=com.codex.blacklight.combat.HydraHurtContact.ray(body.hurtRegions(0),start,rayEnd,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
-                            if(contact!=null)body.hurtAt(source,damage,contact);
-                        }else AutomaticFire.hit(hit.getEntity(),source,definition,damage);
+                            damaged=contact!=null&&body.hurtAt(source,damage,contact);
+                        }else damaged=AutomaticFire.hit(hit.getEntity(),source,definition,damage);
+                        if(damaged)com.codex.blacklight.combat.ContactAudio.bulletBody(owner,definition,target,end);
                     }
                 }
             }
-            if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos()))FirearmBlockDamage.bullet(owner,definition,wall);
+            if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos())){
+                com.codex.blacklight.combat.ContactAudio.bulletBlock(owner,definition,wall,direction);
+                FirearmBlockDamage.bullet(owner,definition,wall);
+            }
             visualEnd=end;
             if (hit != null) impact = hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter
                     || com.codex.blacklight.combat.ExternalHull.matches(hit.getEntity()) ? 3 : 2;

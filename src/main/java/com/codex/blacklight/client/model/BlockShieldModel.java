@@ -1,5 +1,6 @@
 package com.codex.blacklight.client.model;
 
+import com.codex.blacklight.client.renderer.ShaderQuads;
 import com.codex.blacklight.client.renderer.ShieldShardEffects;
 import com.codex.blacklight.client.renderer.VisionPowerRenderer;
 import com.codex.blacklight.power.*;
@@ -16,6 +17,13 @@ import java.util.*;
 
 /** Source-oriented forearm grip and authored, physically missing damage cells. */
 public final class BlockShieldModel {
+    // Per-model scratch. One projection per referenced corner, including moving
+    // parry bands. Mirroring reverses the winding and the UV order together.
+    private final Vector3f[] screen=new Vector3f[8];
+    private final Vector3f screenNormal=new Vector3f();
+    {
+        for(int i=0;i<screen.length;i++)screen[i]=new Vector3f();
+    }
     public static final net.minecraft.resources.ResourceLocation SKIN =
             new net.minecraft.resources.ResourceLocation("blacklight","textures/entity/weapons_mc.png");
     private static final net.minecraft.resources.ResourceLocation GLOW =
@@ -211,6 +219,110 @@ public final class BlockShieldModel {
         int stage;
         State(UtilityState data) { hit = data.hitAt(); hp = data.shield(); stage = data.damageStage(); }
     }
+    // At rest adjacent plates share positions but not necessarily normals or UVs.
+    // Keep both winding orders, and preserve each damage stage's exact holes.
+    static final class FixedShell {
+        final Vector3f[] points, normals;
+        final int[][] base, glow;
+        final float[] xyz;
+        final int[] packed;
+        private static int index(Map<Vector3f,Integer> map,Vector3f value) {
+            int count=map.size();
+            Integer old=map.putIfAbsent(value,count);
+            return old==null?count:old;
+        }
+        FixedShell(List<Part> parts,int[][] faces,int stage){
+            int count=0,lit=0;
+            for(var part:parts)if(part.maxStage>=stage){
+                int n=Integer.bitCount(part.mask&((1<<faces.length)-1))*16;
+                count+=n;
+                if(part.vein)lit+=n;
+            }
+            var pos=new LinkedHashMap<Vector3f,Integer>();
+            var dir=new LinkedHashMap<Vector3f,Integer>();
+            base=new int[2][count];
+            glow=new int[2][lit];
+            int at=0,light=0;
+            for(var part:parts){
+                if(part.maxStage<stage)continue;
+                for(int f=0;f<faces.length;f++){
+                    if((part.mask&(1<<f))==0)continue;
+                    int n=index(dir,part.normals[f]);
+                    for(int v=0;v<4;v++){
+                        int p=index(pos,part.points[faces[f][v]])*3;
+                        int u=Float.floatToRawIntBits(part.uv[v==1||v==2?2:0]);
+                        int t=Float.floatToRawIntBits(part.uv[v<2?1:3]);
+                        for(int side=0;side<2;side++){
+                            int dst=at+(side==0?v:3-v)*4;
+                            var corners=base[side];
+                            corners[dst]=p; corners[dst+1]=n;
+                            corners[dst+2]=u; corners[dst+3]=t;
+                        }
+                    }
+                    if(part.vein){
+                        for(int side=0;side<2;side++)System.arraycopy(base[side],at,glow[side],light,16);
+                        light+=16;
+                    }
+                    at+=16;
+                }
+            }
+            points=pos.keySet().toArray(Vector3f[]::new);
+            normals=dir.keySet().toArray(Vector3f[]::new);
+            xyz=new float[points.length*3];packed=new int[normals.length];
+        }
+        void project(PoseStack.Pose pose,float sign,Vector3f scratch){
+            int j=0;
+            for(var p:points){
+                pose.pose().transformPosition(p.x*sign,p.y,p.z,scratch);
+                xyz[j++]=scratch.x;xyz[j++]=scratch.y;xyz[j++]=scratch.z;
+            }
+            j=0;
+            for(var n:normals){
+                pose.normal().transform(n.x*sign,n.y,n.z,scratch);
+                packed[j++]=ShaderQuads.normal(scratch.x,scratch.y,scratch.z);
+            }
+        }
+    }
+    // A first-person guard can sit mostly below the screen. Reject a quad only
+    // when all four corners are beyond the same clip plane, with overscan for
+    // camera jitter. Crossing the eye plane, GUI and shadow views stay intact.
+    static final class HandClip {
+        private final org.joml.Matrix4f clip=new org.joml.Matrix4f();
+        private byte[] sides=new byte[0];
+        int[] visible=new int[0];
+
+        boolean project(float[] xyz,org.joml.Matrix4f projection,org.joml.Matrix4f view){
+            if(projection.m23()!=-1F||projection.m33()!=0F||!projection.isFinite()||!view.isFinite())return false;
+            clip.set(projection).mul(view);
+            if(sides.length<xyz.length)sides=new byte[xyz.length];
+            for(int i=0;i<xyz.length;i+=3){
+                float x=xyz[i],y=xyz[i+1],z=xyz[i+2];
+                float w=clip.m03()*x+clip.m13()*y+clip.m23()*z+clip.m33();
+                if(!(w>.001F)){sides[i]=0;continue;}
+                float u=clip.m00()*x+clip.m10()*y+clip.m20()*z+clip.m30();
+                float v=clip.m01()*x+clip.m11()*y+clip.m21()*z+clip.m31();
+                float edge=1.12F*w+.001F;
+                sides[i]=(byte)((u < -edge?1:u > edge?2:0) | (v < -edge?4:v > edge?8:0));
+            }
+            return true;
+        }
+        int select(int[] source){
+            if(visible.length<source.length)visible=new int[source.length];
+            int out=0;
+            for(int i=0;i<source.length;i+=16){
+                if((sides[source[i]]&sides[source[i+4]]&sides[source[i+8]]&sides[source[i+12]])!=0)continue;
+                System.arraycopy(source,i,visible,out,16);
+                out+=16;
+            }
+            return out;
+        }
+    }
+    private final HandClip handClip=new HandClip();
+    private final FixedShell[] fixed=new FixedShell[3];
+    FixedShell fixedShell(int stage){
+        if(fixed[stage]==null)fixed[stage]=new FixedShell(parts,faces,stage);
+        return fixed[stage];
+    }
     private final List<Part> parts = new ArrayList<>();
     private final Map<AbstractClientPlayer,State> leftStates = new WeakHashMap<>();
     private final Map<AbstractClientPlayer,State> rightStates = new WeakHashMap<>();
@@ -373,42 +485,91 @@ public final class BlockShieldModel {
         float surge=parry?emphasis*Math.min(1F,.38F*response.settle()+.52F*response.thrust()
                 +.39F*response.compression()+.18F*response.vibration()):0F;
         int firstHorn=parts.size()-THORNS*CELLS;
+        FixedShell projectedShell=null;
+        boolean clipHand=false;
         for(int pass=0;pass<(effects?2:1);pass++){
             boolean emission=pass==1;
             var out=buffers.getBuffer(emission?RenderType.entityTranslucentEmissive(GLOW):RenderType.entityCutoutNoCull(SKIN));
-            var batch=emission?veins:parts;
-            boolean animate=parry&&thornLayout&&!emission;
-            for(int partIndex=0;partIndex<batch.size();partIndex++) {
-                Part p=batch.get(partIndex);
-                if(p.maxStage<stage)continue;
-                float strength=p.attachment&&active&&utility.broken()?1:shell;
-                if(strength<=.001F)continue;
-                int packed=emission?LightTexture.FULL_BRIGHT:light;
-                boolean thorn=animate&&partIndex>=firstHorn;
-                if(thorn)poseBand(p,partIndex-firstHorn);
-                int tint=emission?pulseTint:0xFFFFFFFF;
-                float tremor=0;
-                if(parry&&p.vein){
-                    float flow=.5F+.5F*(float)Math.sin(response.age()*1.87F
-                            -p.points[0].dot(up)*6F-p.points[0].dot(right)*4F);
-                    if(emission)tint=(Math.min(255,circulation+(int)((113+59*flow)*surge))<<24)|0xFFFFFF;
-                    tremor=emphasis*(.0027F*response.vibration()+.002F*response.thrust());
+            try(var page=ShaderQuads.beginModel(out)){
+                if(page!=null && !parry && shell==1F && stage>=0 && stage<fixed.length){
+                    if(projectedShell==null){
+                        projectedShell=fixedShell(stage);
+                        projectedShell.project(pose,xSign,screenNormal);
+                        clipHand=effects && com.codex.blacklight.client.renderer.StandalonePlayerRendering.nativeHandPass()
+                                && handClip.project(projectedShell.xyz,
+                                        com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),
+                                        com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix());
+                    }
+                    int[] index=(emission?projectedShell.glow:projectedShell.base)[mirror?1:0];
+                    int length=clipHand?handClip.select(index):index.length;
+                    page.skin(projectedShell.xyz,projectedShell.packed,clipHand?handClip.visible:index,length,emission?pulseTint:-1,
+                            OverlayTexture.NO_OVERLAY,emission?LightTexture.FULL_BRIGHT:light);
+                    continue;
                 }
-                for(int f=0;f<faces.length;f++) {
-                    if ((p.mask & (1<<f))==0)continue;
-                    var n=thorn?surfaceNormal(f,p.normals[f]):p.normals[f];
-                    for(int stepV=0;stepV<4;stepV++) {
-                        int v=mirror?3-stepV:stepV;
-                        int index=faces[f][v];
-                        var q=thorn?skin[index]:p.points[index];
-                        float grow=1;
-                        if(strength<1) {
-                            float phase=Math.max(0,(strength-p.delay[index])/(1-p.delay[index]));
-                            grow=phase*phase*(3-2*phase);
+                var batch=emission?veins:parts;
+                boolean animate=parry&&thornLayout&&!emission;
+                for(int partIndex=0;partIndex<batch.size();partIndex++) {
+                    Part p=batch.get(partIndex);
+                    if(p.maxStage<stage)continue;
+                    float strength=p.attachment&&active&&utility.broken()?1:shell;
+                    if(strength<=.001F)continue;
+                    int packed=emission?LightTexture.FULL_BRIGHT:light;
+                    boolean thorn=animate&&partIndex>=firstHorn;
+                    if(thorn)poseBand(p,partIndex-firstHorn);
+                    int tint=emission?pulseTint:0xFFFFFFFF;
+                    float tremor=0;
+                    if(parry&&p.vein){
+                        float flow=.5F+.5F*(float)Math.sin(response.age()*1.87F
+                                -p.points[0].dot(up)*6F-p.points[0].dot(right)*4F);
+                        if(emission)tint=(Math.min(255,circulation+(int)((113+59*flow)*surge))<<24)|0xFFFFFF;
+                        tremor=emphasis*(.0027F*response.vibration()+.002F*response.thrust());
+                    }
+                    if(page!=null){
+                        // Every shell and vein tint is white RGB with varying alpha.
+                        var coords=thorn?skin:p.points;
+                        int projected=0;
+                        for(int f=0;f<faces.length;f++){
+                            if((p.mask&(1<<f))==0)continue;
+                            var face=faces[f];
+                            for(int index:face){
+                                int bit=1<<index;
+                                if((projected&bit)!=0)continue;
+                                projected|=bit;
+                                var q=coords[index];
+                                float grow=1;
+                                if(strength<1){
+                                    float phase=Math.max(0,(strength-p.delay[index])/(1-p.delay[index]));
+                                    grow=phase*phase*(3-2*phase);
+                                }
+                                pose.pose().transformPosition((q.x*grow+front.x*tremor)*xSign,
+                                        q.y*grow+front.y*tremor,q.z*grow+front.z*tremor,screen[index]);
+                            }
+                            var n=thorn?surfaceNormal(f,p.normals[f]):p.normals[f];
+                            pose.normal().transform(n.x*xSign,n.y,n.z,screenNormal);
+                            int normal=ShaderQuads.normal(screenNormal.x,screenNormal.y,screenNormal.z);
+                            float u0=p.uv[0],u1=p.uv[2],t0=p.uv[mirror?3:1],t1=p.uv[mirror?1:3];
+                            page.quad(screen[face[mirror?3:0]],screen[face[mirror?2:1]],
+                                    screen[face[mirror?1:2]],screen[face[mirror?0:3]],
+                                    tint,OverlayTexture.NO_OVERLAY,packed,normal,u0,t0,u1,t0,u1,t1,u0,t1);
                         }
-                        float u=p.uv[(v==1||v==2)?2:0],t=p.uv[v<2?1:3];
-                        out.vertex((pose).pose(),(q.x*grow+front.x*tremor)*xSign,q.y*grow+front.y*tremor,q.z*grow+front.z*tremor).color(tint)
-                                .uv(u,t).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(packed).normal((pose).normal(),n.x*xSign,n.y,n.z).endVertex();
+                        continue;
+                    }
+                    for(int f=0;f<faces.length;f++) {
+                        if ((p.mask & (1<<f))==0)continue;
+                        var n=thorn?surfaceNormal(f,p.normals[f]):p.normals[f];
+                        for(int stepV=0;stepV<4;stepV++) {
+                            int v=mirror?3-stepV:stepV;
+                            int index=faces[f][v];
+                            var q=thorn?skin[index]:p.points[index];
+                            float grow=1;
+                            if(strength<1) {
+                                float phase=Math.max(0,(strength-p.delay[index])/(1-p.delay[index]));
+                                grow=phase*phase*(3-2*phase);
+                            }
+                            float u=p.uv[(v==1||v==2)?2:0],t=p.uv[v<2?1:3];
+                            out.vertex((pose).pose(),(q.x*grow+front.x*tremor)*xSign,q.y*grow+front.y*tremor,q.z*grow+front.z*tremor).color(tint)
+                                    .uv(u,t).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(packed).normal((pose).normal(),n.x*xSign,n.y,n.z).endVertex();
+                        }
                     }
                 }
             }

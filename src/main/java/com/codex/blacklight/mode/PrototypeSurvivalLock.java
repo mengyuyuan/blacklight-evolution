@@ -52,9 +52,12 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onItemPickup(net.minecraftforge.event.entity.player.EntityItemPickupEvent event) {
-        if(isLocked(event.getEntity())&&!com.codex.blacklight.registry.ModAttachments.getData(
-                event.getEntity(),com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).prototypeItemPickup())
+        var player = event.getEntity();
+        if (!isLocked(player)) return;
+        var settings = ModAttachments.getData(player, ModAttachments.SKILL_SETTINGS);
+        if (!settings.allowsPrototypePickup(event.getItem().getItem().getItem() instanceof net.minecraft.world.item.BlockItem)) {
             event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

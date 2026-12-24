@@ -31,6 +31,7 @@ public final class CombatTravelGameTest {
                 int cx=net.minecraft.util.Mth.floor(origin.x)>>4,cz=net.minecraft.util.Mth.floor(origin.z)>>4;
                 for(int x=cx-1;x<=cx+1;x++)for(int z=cz-1;z<=cz+4;z++)h.getLevel().getChunk(x,z);
                 var mob=victim(h,origin.add(0,0,distance));float hp=mob.getHealth();
+                if(air && special && form!=PowerForm.WHIPFIST)CombatTargeting.requestLock(p,mob.getId());
                 WeaponCombatSystem.request(p,special);var move=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).spec();
                 // RC45: ordinary aerial attacks and whip heavy attacks remain local.
                 if(air&&(!special||form==PowerForm.WHIPFIST)) {
@@ -111,7 +112,7 @@ public final class CombatTravelGameTest {
     private static void check_nearestVisibleTargetAndExplicitLockAreSeparate(GameTestHelper h){
         var p=MovingCombatGameTest.player(h,PowerForm.NONE);p.setPos(h.absoluteVec(new Vec3(3,180,3)));p.setOnGround(false);
         var near=victim(h,p.position().add(2,0,8));var far=victim(h,p.position().add(0,0,22));var behind=victim(h,p.position().add(0,0,-2));
-        WeaponCombatSystem.request(p,true);h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).targetId()==near.getId(),"nearest in front wins over crosshair-center farther target and closer rear target");WeaponCombatSystem.cancel(p);
+        WeaponCombatSystem.request(p,true);h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).targetId()<0,"unlocked special must not chase either distant target or the closer rear target");WeaponCombatSystem.cancel(p);
         CombatTargeting.requestLock(p,far.getId());
         WeaponCombatSystem.request(p,true);h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).targetId()==far.getId(),"manual lock must win");WeaponCombatSystem.cancel(p);CombatTargeting.requestLock(p,-1);
         near.discard();far.discard();behind.discard();h.succeed();

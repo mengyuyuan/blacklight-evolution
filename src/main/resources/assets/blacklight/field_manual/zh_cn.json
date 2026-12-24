@@ -664,11 +664,11 @@
       ],
       [
         "维修与炮弹",
-        "停稳再补给。下车后携带 {blacklight:vehicle_repair_parts}或匹配的弹药靠近车辆，按 {key.use} 操作。\n机炮弹、穿甲弹与高爆弹的用途不同，先检查车辆与座位。"
+        "停稳再补给。下车后携带 {blacklight:vehicle_repair_parts}或匹配的弹药靠近车辆，按 {key.use} 操作。\n坦克主炮用高爆弹或穿甲弹，同轴机枪用 {blacklight:machine_gun_round}。铁锭、铜锭、火药各 1 份可合成 16 发。\n装甲战斗车用自动炮弹和 {blacklight:rocket_round}。铁锭 2、铜锭 1、火药 1 可合成 8 发自动炮弹。"
       ],
       [
         "劫车与武装直升机",
-        "· 劫持载具　切到原型体模式，空出主手。贴近由士兵驾驶的军车或直升机，对准车身、机翼或机尾按 {key.blacklight.grab} 或 {key.use}。\n· 空中悬挂　刚抓住直升机时按住 {key.use} 可停留约 2 秒。松开继续攀爬，破舱前点按 {key.jump} 可向外蹬离。\n· 破舱接管　金色提示出现时点按 {key.attack} 发力，每次提示可按一次。发力增强动作和撞击反馈，接管时机不变。按 {key.sneak} 脱离。附近驻军会反击。\n· 角色会自动连拔三次，掀开坦克舱盖后钻入。关盖后听到舱内吞噬声，即将接管。直升机先吞噬飞行员，再进驾驶席。卡车和装甲车甩出驾驶员。坐稳后才能驾驶，地面车辆保留原有损伤和弹药。\n· 驾驭直升机：确保头顶旋翼净空，飞行控制为：前飞后退、左右转向、跳跃键爬升、冲刺键俯降、潜行下机。副驾驶座有人时接管机炮/导弹。\n· 城市跨度可延伸至深圳外围及洛杉矶，但主线血毒泵站始终位于福田。"
+        "· 攀附载具　切到原型体模式，空出主手。贴近敌方载具，对准车身、驾驶舱、机翼或机尾，点按 {key.blacklight.grab} 攀附，无需长按。空车可直接入座。地面或空中都可用 {key.use} 重击敌车。\n· 敌方坦克　攀上炮塔，双手扣紧舱盖后，连续点按 {key.use} 蓄力。每次松开再按，长按无法继续发力。拉开舱盖后会钻入车内。关盖后，舱内吞噬声表示驾驶员已被吸收。\n· 其他载具　出现「已抓稳」后，5 秒内点按一次 {key.use}。金色提示时可点按 {key.attack} 加强打击。直升机先吞噬飞行员，再进入驾驶席。卡车和装甲车会甩出驾驶员。\n· 先攀附再按键，提前按住需松开再按。等待时按 {key.jump} 跳离或 {key.sneak} 脱离，超时自动松手。附近驻军会反击。坐稳后才能驾驶，地面车辆保留原有损伤和弹药。\n· 直升机入座后，确保旋翼上方净空。{key.jump} 上升，按住 {key.sneak} 下降，点按 {key.blacklight.firearm_reload} 离机。副驾驶座有人时由其操纵武器。\n· 城市跨度可延伸至深圳外围及洛杉矶，但主线血毒泵站始终位于福田。"
       ]
     ],
     "links": [
@@ -748,12 +748,14 @@
       [
         "military_truck_chassis",
         "military_apc_chassis",
-        "military_tank_chassis"
+        "military_tank_chassis",
+        "machine_gun_round"
       ],
       [
         "blackwatch_truck_chassis",
         "blackwatch_apc_chassis",
-        "blackwatch_tank_chassis"
+        "blackwatch_tank_chassis",
+        "rocket_round"
       ],
       [
         "vehicle_repair_parts",

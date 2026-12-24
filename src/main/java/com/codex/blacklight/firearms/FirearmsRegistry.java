@@ -15,7 +15,14 @@ public final class FirearmsRegistry {
     private static final Map<String,Supplier<? extends FirearmItem>> WEAPONS=new LinkedHashMap<>();
     static {
         for(var d:WeaponCatalog.ALL){
-            if(!AMMO.containsKey(d.ammoId())){String id=d.ammoId();AMMO.put(id,registerItem(id,Item::new,new Item.Properties()));}
+            if(!AMMO.containsKey(d.ammoId())){
+                String id=d.ammoId();
+                java.util.function.Function<Item.Properties,Item> factory=switch(id){
+                    case "machine_gun_round","rocket_round" -> p->new com.codex.blacklight.military.vehicle.VehicleRegistry.SupplyItem(p,id);
+                    default -> Item::new;
+                };
+                AMMO.put(id,registerItem(id,factory,new Item.Properties()));
+            }
             WEAPONS.put(d.id(),registerItem(d.id(),props->new FirearmItem(props,d),new Item.Properties().stacksTo(1)));
         }
         TABS.register("military_weapons",()->CreativeModeTab.builder().title(Component.translatable("itemGroup.blacklight.military_weapons"))

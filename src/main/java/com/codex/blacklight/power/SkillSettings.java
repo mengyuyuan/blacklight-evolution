@@ -7,7 +7,10 @@ import net.minecraft.network.FriendlyByteBuf;
 
 /** Personal preferences, with strict DFU 6 decoding and defaults for older saves. */
 public record SkillSettings(boolean bulletdiveBlockBreaking,boolean shieldBorerBlockBreaking,
-        boolean prototypeItemPickup,int wingSpeedPercent,boolean precisionWings) {
+        boolean prototypeItemPickup,int wingSpeedPercent,boolean precisionWings,boolean prototypeBlockPickup) {
+    public SkillSettings(boolean bullet,boolean shield,boolean pickup,int speed,boolean precision){
+        this(bullet,shield,pickup,speed,precision,false);
+    }
     public SkillSettings {wingSpeedPercent=Math.max(10,Math.min(100,wingSpeedPercent));}
     public SkillSettings(boolean bullet,boolean shield,boolean pickup,int speed){this(bullet,shield,pickup,speed,false);}
     public SkillSettings(boolean bullet,boolean shield,boolean pickup){this(bullet,shield,pickup,100,false);}
@@ -29,7 +32,8 @@ public record SkillSettings(boolean bulletdiveBlockBreaking,boolean shieldBorerB
                         read(ops,input,"precision_wings",false).flatMap(precision->{
                             T speed=input.get("wing_speed_percent");
                             return (speed==null?DataResult.success(100):Codec.intRange(10,100).parse(ops,speed))
-                                    .map(percent->new SkillSettings(bullet,shield,pickup,percent,precision));
+                                    .flatMap(percent->read(ops,input,"prototype_block_pickup",false)
+                                            .map(blocks->new SkillSettings(bullet,shield,pickup,percent,precision,blocks)));
                         }))));
         }
         @Override public <T> com.mojang.serialization.RecordBuilder<T> encode(SkillSettings value,
@@ -38,20 +42,29 @@ public record SkillSettings(boolean bulletdiveBlockBreaking,boolean shieldBorerB
                     .add("shield_borer_block_breaking",ops.createBoolean(value.shieldBorerBlockBreaking()))
                     .add("prototype_item_pickup",ops.createBoolean(value.prototypeItemPickup()))
                     .add("wing_speed_percent",ops.createInt(value.wingSpeedPercent()))
-                    .add("precision_wings",ops.createBoolean(value.precisionWings()));
+                    .add("precision_wings",ops.createBoolean(value.precisionWings()))
+                    .add("prototype_block_pickup",ops.createBoolean(value.prototypeBlockPickup()));
         }
         @Override public <T> java.util.stream.Stream<T> keys(com.mojang.serialization.DynamicOps<T> ops){
             return java.util.stream.Stream.of("bulletdive_block_breaking","shield_borer_block_breaking",
-                    "prototype_item_pickup","wing_speed_percent","precision_wings").map(ops::createString);
+                    "prototype_item_pickup","wing_speed_percent","precision_wings","prototype_block_pickup").map(ops::createString);
         }
     }.codec();
     public static final StreamCodec<FriendlyByteBuf,SkillSettings> STREAM_CODEC=StreamCodec.of(
         (b,s)->{b.writeBoolean(s.bulletdiveBlockBreaking());b.writeBoolean(s.shieldBorerBlockBreaking());
-            b.writeBoolean(s.prototypeItemPickup());b.writeVarInt(s.wingSpeedPercent());b.writeBoolean(s.precisionWings());},
-        b->new SkillSettings(b.readBoolean(),b.readBoolean(),b.readBoolean(),b.readVarInt(),b.readBoolean()));
-    public SkillSettings withWingSpeed(int percent){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,prototypeItemPickup,percent,precisionWings);}
-    public SkillSettings withBulletdive(boolean enabled){return new SkillSettings(enabled,shieldBorerBlockBreaking,prototypeItemPickup,wingSpeedPercent,precisionWings);}
-    public SkillSettings withShieldBorer(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,enabled,prototypeItemPickup,wingSpeedPercent,precisionWings);}
-    public SkillSettings withPrototypeItemPickup(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,enabled,wingSpeedPercent,precisionWings);}
-    public SkillSettings withPrecisionWings(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,prototypeItemPickup,wingSpeedPercent,enabled);}
+            b.writeBoolean(s.prototypeItemPickup());b.writeVarInt(s.wingSpeedPercent());b.writeBoolean(s.precisionWings());b.writeBoolean(s.prototypeBlockPickup());},
+        b->new SkillSettings(b.readBoolean(),b.readBoolean(),b.readBoolean(),b.readVarInt(),b.readBoolean(),b.readBoolean()));
+    /** The block filter is independent of the master switch. It never deletes drops. */
+    public boolean allowsPrototypePickup(boolean blockItem) {
+        return prototypeItemPickup && (!blockItem || prototypeBlockPickup);
+    }
+    public SkillSettings withPrototypeBlockPickup(boolean enabled) {
+        return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,prototypeItemPickup,
+                wingSpeedPercent,precisionWings,enabled);
+    }
+    public SkillSettings withWingSpeed(int percent){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,prototypeItemPickup,percent,precisionWings,prototypeBlockPickup);}
+    public SkillSettings withBulletdive(boolean enabled){return new SkillSettings(enabled,shieldBorerBlockBreaking,prototypeItemPickup,wingSpeedPercent,precisionWings,prototypeBlockPickup);}
+    public SkillSettings withShieldBorer(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,enabled,prototypeItemPickup,wingSpeedPercent,precisionWings,prototypeBlockPickup);}
+    public SkillSettings withPrototypeItemPickup(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,enabled,wingSpeedPercent,precisionWings,prototypeBlockPickup);}
+    public SkillSettings withPrecisionWings(boolean enabled){return new SkillSettings(bulletdiveBlockBreaking,shieldBorerBlockBreaking,prototypeItemPickup,wingSpeedPercent,enabled,prototypeBlockPickup);}
 }

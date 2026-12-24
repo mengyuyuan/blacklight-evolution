@@ -94,7 +94,7 @@ public final class UpgradeScreen extends Screen {
             case BIOLOGY -> {for(var u:CombatSkill.values())if(u.adaptivePassive())entries.add(new Entry(u.id(),u.epCost(),u.requires()==null?null:u.requires().id(),false));for(var u:GrowthUpgrade.values())entries.add(new Entry(u.id,u.cost,u.requires()==null?null:u.requires().id,false));}
             case ORGANS -> {for(var core:com.codex.blacklight.infection.TissueCore.values())if(core.legacy())entries.add(new Entry(core.id,0,null,false));}
             case EVOLUTION -> {for(var a:EvolutionAttribute.values())entries.add(new Entry(a.id,0,null,false));}
-            case SETTINGS -> {for(String id:List.of("outbreak_tuning","sky_effects","bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","infection_zones","health_hud","wing_speed","wing_appearance","outfit","cinematic_combat","cinematic_strength","camera_preset","camera_shake","camera_fov","camera_execution","camera_depth","motion_blur","extra_effects","dynamic_audio"))entries.add(new Entry(id,0,null,true));}
+            case SETTINGS -> {for(String id:List.of("outbreak_tuning","sky_effects","bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","prototype_block_pickup","infection_zones","health_hud","wing_speed","wing_appearance","outfit","cinematic_combat","cinematic_strength","camera_preset","camera_shake","camera_fov","camera_execution","camera_depth","motion_blur","extra_effects","dynamic_audio"))entries.add(new Entry(id,0,null,true));}
             default -> {}
         }
         tierEntries.clear();for(var e:entries)tierEntries.put(e.id,e);
@@ -217,6 +217,7 @@ public final class UpgradeScreen extends Screen {
             var setting=switch(e.id){
                 case "shield_borer_blocks" -> SkillSettingsPayload.Setting.SHIELD_BORER_BLOCKS;
                 case "prototype_item_pickup" -> SkillSettingsPayload.Setting.PROTOTYPE_ITEM_PICKUP;
+                case "prototype_block_pickup" -> SkillSettingsPayload.Setting.PROTOTYPE_BLOCK_PICKUP;
                 default -> SkillSettingsPayload.Setting.BULLETDIVE_BLOCKS;
             };
             PacketDistributor.sendToServer(new SkillSettingsPayload(setting,!settingEnabled(e.id)));return;
@@ -243,6 +244,7 @@ public final class UpgradeScreen extends Screen {
         return switch(id){
             case "shield_borer_blocks" -> settings.shieldBorerBlockBreaking();
             case "prototype_item_pickup" -> settings.prototypeItemPickup();
+            case "prototype_block_pickup" -> settings.prototypeBlockPickup();
             default -> settings.bulletdiveBlockBreaking();
         };
     }

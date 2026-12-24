@@ -57,6 +57,12 @@ public final class ClawCombatSystem {
         if(request==ClawActionPayload.Action.TERRAIN_GRAB_KEEPALIVE){TerrainGrabSelection.keepAlive(player);return;}
         if(request==ClawActionPayload.Action.TERRAIN_GRAB_RELEASE){TerrainGrabSelection.release(player);return;}
         if(request==ClawActionPayload.Action.TERRAIN_GRAB_CANCEL){TerrainGrabSelection.cancel(player);return;}
+        // Never reinterpret a creature confirmation as a block drop or a story input.
+        if (request == ClawActionPayload.Action.GRIP_CONFIRM) {
+            ConsumeSystem.confirmConsume(player);
+            return;
+        }
+        boolean followUp = request == ClawActionPayload.Action.FOLLOWUP_GRAB;
         var heldBlock=BlockThrowSystem.held(player);
         if(heldBlock!=null){
             if(!BlockThrowSystem.canUse(player)){heldBlock.drop();return;}
@@ -75,17 +81,18 @@ public final class ClawCombatSystem {
             ConsumeSystem.confirmConsume(player);
             return;
         }
-        if (request == ClawActionPayload.Action.GRAB) {
+        if (request == ClawActionPayload.Action.GRAB || followUp) {
             long now = player.level().getGameTime();
             Long last = GRAB_REQUEST_AT.get(player);
             // An immediate second press can cancel an acquisition. Once the body
             // is held, keep the original debounce for grab/throw input overlap.
             if (last != null && now >= last && now - last < 4) {
-                ConsumeSystem.cancelPendingCapture(player);
+                if (!followUp) ConsumeSystem.cancelPendingCapture(player);
                 return;
             }
             GRAB_REQUEST_AT.put(player, now);
-            ConsumeSystem.request(player);
+            if (followUp) ConsumeSystem.requestFollowUp(player);
+            else ConsumeSystem.request(player);
             return;
         }
         if (request == ClawActionPayload.Action.THROW) { ConsumeSystem.throwTarget(player); return; }
@@ -337,13 +344,14 @@ public final class ClawCombatSystem {
                 alreadyHit.add(target);
                 if (hurtWithClaws(player,target,sweep,clawDamage(player,state,16F))) {
                     if(!CombatTargeting.anchoredBody(target))target.push(combat.dashX() * 0.9D, 0.3D, combat.dashZ() * 0.9D);
-                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null, PowerForm.CLAWS);
+                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, alreadyHit.size()==1, null, PowerForm.CLAWS);
                 }
             }
             hitHulls(player,sweep,clawDamage(player,state,16F),alreadyHit,Integer.MAX_VALUE);
             // The slash trail and impact feedback fire on the first sweep tick, in
             // sync with the visible hit, instead of waiting for the dash to end.
             if (firstSweep) {
+                if(alreadyHit.isEmpty())ContactAudio.bareClaws(player,new Vec3(combat.dashX(),0,combat.dashZ()),1.26);
                 ClawPhysicalEffects.onDashingSliceImpact(player,
                         new Vec3(combat.dashX(), 0.0D, combat.dashZ()), alreadyHit.size());
             }
@@ -374,12 +382,16 @@ public final class ClawCombatSystem {
                     if (hurtWithClaws(player,target,sweep,clawDamage(player,state,9F))) {
                         if(!CombatTargeting.anchoredBody(target))target.push(forward.x * 0.48D, 0.14D, forward.z * 0.48D);
                         hitCount++;
-                        if(hitCount==1)com.codex.blacklight.registry.ModWeaponSounds.play(player,
-                                com.codex.blacklight.power.PowerForm.CLAWS,"hit",target.getBoundingBox().getCenter(),.88F,1.04F);
+                        if(hitCount==1){
+                            var point=target.getBoundingBox().getCenter();
+                            if(!ContactAudio.shell(player,PowerForm.CLAWS,point,PlayerHitEffects.hardContactSound(target,point),false,.88F,1.04F))
+                                com.codex.blacklight.registry.ModWeaponSounds.play(player,PowerForm.CLAWS,"hit",point,.88F,1.04F);
+                        }
                         ClawPhysicalEffects.onComboTargetHit(player, target, false);
                     }
                 }
                 hitCount+=hitHulls(player,sweep,clawDamage(player,state,9F),new HashSet<>(),3-hitCount);
+                if(hitCount==0)ContactAudio.bareClaws(player,forward,1.8);
                 ClawPhysicalEffects.onComboImpact(player,
                         ClawCombatState.Action.AUTO_2, forward, hitCount);
             }
@@ -474,6 +486,7 @@ public final class ClawCombatSystem {
             }
         }
         hitCount+=hitHulls(player,sweep,damage,new HashSet<>(),maxTargets-targets.size());
+        if(hitCount==0)ContactAudio.bareClaws(player,forward,reach);
         ClawPhysicalEffects.onComboImpact(player, action, forward, hitCount);
     }
 

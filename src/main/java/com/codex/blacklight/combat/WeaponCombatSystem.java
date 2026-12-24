@@ -27,7 +27,7 @@ public final class WeaponCombatSystem {
     private static final Map<ServerPlayer,Chain> CHAINS=new WeakHashMap<>();
     private record Buttons(WeaponButtons keys,int updated){boolean held(WeaponMove.Input input){return keys.held(input);}}
     private static final Map<ServerPlayer,Buttons> BUTTONS=new WeakHashMap<>();
-    private static final Map<ServerPlayer,Integer> AIR_HITS=new WeakHashMap<>();
+    private static final Map<ServerPlayer,AirComboControl.Series> AIR_HITS=new WeakHashMap<>();
     private record LastContact(UUID owner,long time){}
     private static final Map<LivingEntity,LastContact> LAST_CONTACT=new WeakHashMap<>();
     private static long nextCutStroke;
@@ -49,14 +49,15 @@ public final class WeaponCombatSystem {
         final BossHitWindow bossHits = new BossHitWindow();
         final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;
         int soundedStroke=-1;
+        final StrokeSound surfaceSound=new StrokeSound();
         boolean charging,released,queuedHeld,tookOff,lifted,impactEffect,groundEffect,locked;
         WeaponMove.Input input,queued,early;boolean earlyHeld,fullyCharged;int landed=-1,contact=-1,flight=-1,travelStarted,travelBudget,stuckTicks;boolean pounceCommitted,traveling;float chargePower;double travelSpeed;Vec3 lastTargetPosition;
         Vec3 hammerFloor;
         Vec3 targetStep=Vec3.ZERO;
         int jumpAt=-1,evadeAt=-1,beat;
         long confirmedAt;
-        boolean evadeAir,confirmed;
-        float evadeYaw;
+        boolean evadeAir,confirmed,airLink;
+        float evadeYaw, assistYaw, assistPitch;
         Vec3 previousFeet;LivingEntity target,queuedTarget;Entity mechanicalTarget;final Map<UUID,List<AABB>> previousTargets=new HashMap<>();
         double peakY;
         boolean fullChargeSignaled;
@@ -224,8 +225,10 @@ public final class WeaponCombatSystem {
         if(move==null)return;
         if(!move.accepts(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getActivePower()))return;
         if(move.airCombo()){
-            if(AIR_HITS.getOrDefault(p,0)>=4)return;
-            AIR_HITS.merge(p,1,Integer::sum);
+            var budget=AirComboControl.Series.start(AIR_HITS.get(p),p.tickCount,
+                    com.codex.blacklight.movement.WingFlightSystem.flying(p),move==WeaponMove.AIR_AUTO1,!ACTIVE.containsKey(p));
+            if(budget==null)return;
+            AIR_HITS.put(p,budget);
         }
         boolean charge=held&&LocalWeaponMotion.find(move.id).flatMap(LocalWeaponMotion.Definition::charge).isPresent();
         start(p,move,charge,input,0);
@@ -234,15 +237,19 @@ public final class WeaponCombatSystem {
     }
     private static void start(ServerPlayer p,WeaponMove move,boolean charging,WeaponMove.Input input,float clipOffset){
         var selected=CombatTargeting.lockedEntity(p);
-        var mechanical=ExplicitTarget.mechanical(selected)&&ExplicitTarget.visibleWithinRange(p,selected,CombatTargeting.viewRange(p))?selected:null;
-        var target=ExplicitTarget.mechanical(selected)?null:acquireTarget(p,move);
-        float heading=requestedYaw(p,move);
+        boolean hull=ExplicitTarget.mechanical(selected);
+        var mechanical=hull&&ExplicitTarget.visibleWithinRange(p,selected,lockedRange(p,move))?selected:null;
+        var target=hull?null:acquireTarget(p,move);
+        float requested=requestedYaw(p,move), heading=requested;
         if(mechanical!=null){
             var delta=ExplicitTarget.point(p,mechanical).subtract(p.position());heading=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         }
         if(target!=null) {
             var delta=CombatTargeting.aimPoint(p,p.position(),target).subtract(p.position());
-            heading=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+            if(delta.horizontalDistanceSqr()>.001){
+                float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+                heading=selected==target?desired:ReticleAssist.correction(requested,desired);
+            }
         }
         double clawSlideSpeed=0;
         if (charging && move==WeaponMove.CLAW_SPRINT && p.onGround()) {
@@ -275,9 +282,20 @@ public final class WeaponCombatSystem {
         s.entrySlideSpeed=entrySlide;
         s.sprintBlade=move==WeaponMove.BLADE_RUSH && p.isSprinting();
         s.target=target;s.mechanicalTarget=mechanical;
-        s.locked=s.mechanicalTarget!=null||target!=null&&CombatTargeting.locked(p)==target;rememberTargets(p,s);
+        s.locked=selected!=null;
+        s.airLink=!s.locked && target!=null && move.airCombo() && previous!=null
+                && previous.move.nextAttack()==move && previous.target==target && previous.hit.contains(target.getUUID());
+        s.assistYaw=requested;s.assistPitch=p.getXRot();
+        rememberTargets(p,s);
         s.lastTargetPosition=target==null?null:target.position();
-        s.traveling=CombatMotion.canApproach(move)&&!charging&&s.focus()!=null&&travelDistance(p,s.focus())>Math.max(AttackReach.reach(p,move)+1.65,CombatMotion.standOff(move)+1.1);
+        s.traveling=s.locked&&CombatMotion.canApproach(move)&&!charging&&s.focus()!=null&&travelDistance(p,s.focus())>Math.max(AttackReach.reach(p,move)+1.65,CombatMotion.standOff(move)+1.1);
+        if(s.traveling && move.aerial())
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_chase",p.getEyePosition(),.51F,1F);
+        if(move.airCombo() && com.codex.blacklight.movement.WingFlightSystem.flying(p)){
+            // Absorb old boost momentum before the first predicted travel tick.
+            p.setDeltaMovement(AirComboControl.limit(p.getDeltaMovement(),.21));
+            p.hurtMarked=true;
+        }
         s.travelStarted=p.tickCount;s.travelBudget=CombatMotion.travelBudget(s.focus()==null?0:travelDistance(p,s.focus()),CombatMotion.speed(move,0));
         com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).begin(ClawCombatState.Action.TRANSFORM);
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(move.ordinal(),p.level().getGameTime()-Math.round(clipOffset*20),s.yaw,charging,clipOffset,s.targetId(),s.traveling?CombatMotion.travelPose(move):-1));
@@ -293,45 +311,40 @@ public final class WeaponCombatSystem {
     }
     private static float requestedYaw(ServerPlayer p,WeaponMove move){
         var input=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).wallInput();
-        return directionalInput(p,move)?CombatPursuit.inputYaw(com.codex.blacklight.movement.TraversalSteering.cameraYaw(p),input.forward(),input.sideways()):p.getYRot();
+        return directionalInput(p,move)?CombatPursuit.inputYaw(com.codex.blacklight.movement.TraversalSteering.cameraYaw(p),input.forward(),input.sideways()):com.codex.blacklight.movement.TraversalSteering.cameraYaw(p);
     }
-    private static double inputAimScore(ServerPlayer p,WeaponMove move,LivingEntity target){
-        if(!directionalInput(p,move))return CombatTargeting.aimScore(p,target);
-        var delta=CombatTargeting.aimPoint(p,p.position(),target).subtract(p.position()).multiply(1,0,1);
-        return delta.lengthSqr()<.0001?1:Vec3.directionFromRotation(0,requestedYaw(p,move)).dot(delta.normalize());
+    private static double localRange(ServerPlayer p,WeaponMove move){
+        return AttackReach.reach(p,move)+1.65;
+    }
+    /** Locking a vehicle does not turn an ordinary strike into a cross-map pursuit.
+     * Use the same reach when an attack starts and while it tracks a moving target. */
+    private static double lockedRange(ServerPlayer p,WeaponMove move){
+        if(CombatMotion.canApproach(move)||move.straightWhip())return CombatTargeting.viewRange(p);
+        if(move==WeaponMove.MUSCLE_RUSH||move==WeaponMove.BLADE_RUSH){
+            double advance=move==WeaponMove.MUSCLE_RUSH?12*.87:(p.isSprinting()?17.5:10)*.87;
+            return AttackReach.reach(p,move)+advance;
+        }
+        return localRange(p,move);
     }
     private static LivingEntity acquireTarget(ServerPlayer p,WeaponMove move){
-        // Ground swings only assist within their contact reach plus the bounded
-        // local step. Locking a distant actor must not turn a punch into autorun.
-        double range=CombatMotion.canApproach(move)?CombatTargeting.viewRange(p):AttackReach.reach(p,move)+1.65;
-        java.util.function.Predicate<LivingEntity> eligible=v->CombatTargeting.selectable(p,v)
-                &&CombatTargeting.inReach(p,v,range)&&CombatTargeting.visible(p,v);
-        var locked=CombatTargeting.locked(p);
-        if(locked!=null) {
-            // The HUD may retain a visible limb beyond striking distance. Aim the distant
-            // stab at that limb; the cable length, block clip and skin still bound damage.
-            if(move.straightWhip() && CombatTargeting.visibleWithinRange(p,locked,CombatTargeting.viewRange(p)))return locked;
-            // An explicitly aimed dash can select the body it is about to reach. Contacts still use local hitboxes.
-            if(move==WeaponMove.MUSCLE_RUSH || move==WeaponMove.BLADE_RUSH) {
-                double advance=move==WeaponMove.MUSCLE_RUSH?12*.87:(p.isSprinting()?17.5:10)*.87;
-                if(CombatTargeting.selectable(p,locked) && CombatTargeting.inReach(p,locked,AttackReach.reach(p,move)+advance)
-                        && CombatTargeting.visible(p,locked)) return locked;
-            }
-            return eligible.test(locked)?locked:null;
+        var selection=CombatTargeting.lockedSelection(p);
+        if(selection!=null){
+            if(!(selection.target() instanceof LivingEntity locked))return null;
+            return selection.visibleWithinRange(p,lockedRange(p,move))?locked:null;
         }
+        double range=localRange(p,move);
         var active=ACTIVE.get(p);
-        // Releasing a held press retains its victim. New presses / combo steps
-        // use the user's nearest-in-front policy, not an invented native score.
-        if(active!=null&&active.charging&&active.target!=null&&eligible.test(active.target)
-                &&(!directionalInput(p,move)||inputAimScore(p,move,active.target)>.5))return active.target;
-        // A buffered press chooses when it is entered, before the preceding
-        // motion can carry the player past that victim.
-        if(active!=null&&active.queuedTarget!=null&&eligible.test(active.queuedTarget)
-                &&(!directionalInput(p,move)||inputAimScore(p,move,active.queuedTarget)>.5))return active.queuedTarget;
-        return CombatTargeting.candidates(p,p.getBoundingBox().inflate(range),eligible).stream()
-                .filter(v->!v.isInvisibleTo(p)&&inputAimScore(p,move,v)>.5)
-                .min(Comparator.comparingDouble((LivingEntity v)->CombatTargeting.distanceSquared(p.getEyePosition(),v))
-                        .thenComparingDouble(v->-inputAimScore(p,move,v)).thenComparingInt(Entity::getId)).orElse(null);
+        if(active!=null&&active.charging&&active.locked)return null;
+        if(active!=null && !active.locked && move.airCombo() && active.move.nextAttack()==move
+                && active.target!=null && active.hit.contains(active.target.getUUID())
+                && keepsAirLink(p,active) && CombatTargeting.selectable(p,active.target)
+                && CombatTargeting.visibleWithinRange(p,active.target,range))
+            return active.target;
+        var prior=active==null?null:active.charging?active.target:active.queuedTarget;
+        var sight=ReticleAssist.melee(p,requestedYaw(p,move),range);
+        var choice=sight.first(p,prior==null?-1:prior.getId(),v->CombatTargeting.selectable(p,v));
+        // A lost buffered target does not authorize a soft snap to a different body.
+        return choice==null||prior!=null&&choice.target()!=prior&&!choice.match().direct()?null:choice.target();
     }
     /** Both logical sides arrest the whip strike before travel applies gravity.
      * No persistent noGravity flag can leak into the next action/life. */
@@ -379,9 +392,14 @@ public final class WeaponCombatSystem {
         if(s.hitstop>0&&tickHitstop(p,s))return;
         int t=p.tickCount-s.started;
         if(s.landed<0)s.peakY=Math.max(s.peakY,p.getY());
+        // A lost assist should leave a swing in progress. Only a committed approach
+        // needs to halt translation when the lock is cleared or the actor teleports.
+        if(s.focus()!=null && ((s.locked && CombatTargeting.lockedEntity(p)!=s.focus())
+                || s.target!=null && s.lastTargetPosition!=null
+                        && s.target.position().distanceToSqr(s.lastTargetPosition)>64)){
+            clearFocus(p,s);
+        }
         if(s.target!=null){
-            // A teleport is not ordinary target motion; do not chase stale IDs.
-            if(s.lastTargetPosition!=null&&s.target.position().distanceToSqr(s.lastTargetPosition)>64){cancel(p);return;}
             s.targetStep=s.lastTargetPosition==null?Vec3.ZERO:s.target.position().subtract(s.lastTargetPosition);
             s.lastTargetPosition=s.target.position();
         }
@@ -399,7 +417,9 @@ public final class WeaponCombatSystem {
                 s.entrySlideSpeed*=.56;
             }else s.entrySlideSpeed=0;
         }
-        if(s.move.aerial()&&!CombatMotion.stationaryWhip(s.move)&&s.move!=WeaponMove.CLAW_POUNCE
+        if(s.move.airCombo() && !p.onGround()){
+            tickAirCombo(p,s,t);
+        }else if(s.move.aerial()&&!CombatMotion.stationaryWhip(s.move)&&s.move!=WeaponMove.CLAW_POUNCE
                 &&!p.onGround()&&!s.move.landingAttack()&&t<s.move.end
                 &&(s.charging||airTargetAvailable(p,s))
                 &&!(CombatMotion.freeFlight(s.move)&&s.focus()==null&&!s.charging)){
@@ -608,13 +628,15 @@ public final class WeaponCombatSystem {
                 strike(p,s,t);
                 if(currentSession(p,s)&&!s.impactEffect&&(s.move==WeaponMove.TENDRIL_BLACK_HOLE||s.move==WeaponMove.TENDRIL_AIR_WEB)&&t>=s.move.end-1){
                     s.impactEffect=true;
-                    var eye=p.getEyePosition();var look=p.getLookAngle();
+                    var eye=p.getEyePosition();var look=ReticleAssist.look(p);
                     var rayEnd=eye.add(look.scale(s.move.reach));
                     var blockHit=p.level().clip(new net.minecraft.world.level.ClipContext(eye,rayEnd,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
                     var center=blockHit.getType()==HitResult.Type.BLOCK?webImpact(blockHit,eye):eye.add(look.scale(Math.min(5.0,s.move.reach*.72)));
                     com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(),p,center);
-                    if(blockHit.getType()==HitResult.Type.BLOCK)
-                        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.86F,.97F);
+                    if(blockHit.getType()==HitResult.Type.BLOCK){
+                        ContactAudio.terrain(p,s.form,blockHit,look,1,.9,1,false);
+                        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.55F,.97F);
+                    }
                     com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.85F));
                 }
             }
@@ -660,6 +682,10 @@ public final class WeaponCombatSystem {
         var travelInput=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).wallInput();
         if(recovery&&s.queued==null&&s.early==null&&(!s.move.aerial()||s.move.airCombo())
                 &&(travelInput.forward()!=0||travelInput.sideways()!=0)){
+            if(s.move.airCombo() && s.move.nextAttack()!=null){
+                if(t<linkTick(p,s))return;
+                finishMove(p,s,t,finishTick(p,s));return;
+            }
             if(s.move.aerial()||!s.move.basicCombo()){cancel(p);return;}
             // Walking releases the animation, not the link. Keep the input buffer
             // until a fresh press on the next tick cannot skip the link gate.
@@ -743,32 +769,79 @@ public final class WeaponCombatSystem {
         com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),yaw,old.charging(),old.clipOffset(),
                 s.targetId(),old.travelPose(),old.attackPose()));
     }
+    private static void clearFocus(ServerPlayer p,Session s){
+        s.mechanicalTarget=null;s.target=null;s.targetStep=Vec3.ZERO;s.lastTargetPosition=null;
+        syncHeading(p,s,s.yaw);
+    }
+    private static boolean keepsAirLink(ServerPlayer p,Session s){
+        if(s.target==null || s.target.isRemoved() || !s.target.isAlive() || CombatTargeting.multipart(s.target)
+                || Math.abs(p.getXRot()-s.assistPitch)>20)return false;
+        float yaw=requestedYaw(p,s.move);
+        return Math.abs(net.minecraft.util.Mth.wrapDegrees(yaw-s.assistYaw))<15
+                && AirComboControl.linked(s.target.position().subtract(p.position()),Vec3.directionFromRotation(0,yaw));
+    }
     private static void steerPreparation(ServerPlayer p,Session s,int tick){
-        if(s.mechanicalTarget!=null){
-            if(preparing(s,tick)&&ExplicitTarget.visibleWithinRange(p,s.mechanicalTarget,CombatTargeting.viewRange(p))){
-                var delta=ExplicitTarget.point(p,s.mechanicalTarget).subtract(p.position());
-                syncHeading(p,s,CombatPursuit.turnToward(s.yaw,(float)Math.toDegrees(Math.atan2(-delta.x,delta.z)),(float)CombatMotion.turn(s.move,true)));
+        // pursue() immediately below the caller resolves hull visibility and turns once.
+        if(s.mechanicalTarget!=null)return;
+        if(s.move.airCombo() && s.target!=null && !s.locked
+                && (s.airLink || s.hit.contains(s.target.getUUID())) && keepsAirLink(p,s))return;
+        boolean preparing=preparing(s,tick);
+        float requested=requestedYaw(p,s.move);
+        if(!s.locked && (preparing || s.move.aerial())){
+            // Only rescan after new steering input, never every tick of a held key.
+            boolean revised=ReticleAssist.revised(s.assistYaw,s.assistPitch,requested,p.getXRot());
+            if(revised && preparing && !s.move.aerial() && CombatTargeting.lockedEntity(p)==null){
+                s.assistYaw=requested;s.assistPitch=p.getXRot();
+                var target=acquireTarget(p,s.move);
+                if(target!=s.target){
+                    s.target=target;s.targetStep=Vec3.ZERO;s.lastTargetPosition=target==null?null:target.position();
+                    syncHeading(p,s,s.yaw);
+                }
+            }else if(s.target!=null && ReticleAssist.melee(p,requested,localRange(p,s.move)).match(s.target,true)==null){
+                clearFocus(p,s);
             }
-            return;
         }
-        if(s.move.aerial()||!preparing(s,tick)||!CombatMotion.usesDirectionalInput(s.move))return;
-        // New directional intent may replace auto-assist, but not an explicit lock.
-        if(!s.locked&&directionalInput(p,s.move)){
-            var target=acquireTarget(p,s.move);
-            if(target!=s.target){
-                s.target=target;s.targetStep=Vec3.ZERO;s.lastTargetPosition=target==null?null:target.position();
-                syncHeading(p,s,s.yaw);
-            }
-            s.locked=target!=null&&CombatTargeting.locked(p)==target;
-        }
+        if(s.move.aerial()||!preparing||!CombatMotion.usesDirectionalInput(s.move))return;
         if(s.target==null){
             float next=CombatPursuit.turnToward(s.yaw,requestedYaw(p,s.move),(float)CombatMotion.turn(s.move,true));
             if(Math.abs(net.minecraft.util.Mth.wrapDegrees(next-s.yaw))>.01)syncHeading(p,s,next);
         }
     }
+    private static void tickAirCombo(ServerPlayer p,Session s,int tick){
+        // pursue() already validated sight and facing. Apply one bounded velocity, never
+        // a direct move followed by a second lunge during the same server tick.
+        boolean flight=com.codex.blacklight.movement.WingFlightSystem.flying(p);
+        boolean tracking=s.focus()!=null && tick<s.move.end && s.hit.isEmpty() && !s.confirmed;
+        Vec3 next;
+        // A buffered follow-up can track the vertical displacement of this exact
+        // contact during recovery. Horizontal pursuit ends on the first impact.
+        boolean lift=!tracking && s.target!=null && s.move.nextAttack()!=null
+                && (s.queued==WeaponMove.Input.ATTACK || s.early==WeaponMove.Input.ATTACK)
+                && s.hit.contains(s.target.getUUID()) && keepsAirLink(p,s) && airTargetAvailable(p,s);
+        if(tracking||lift){
+            Vec3 delta=s.aimPoint(p).subtract(p.position());
+            if(lift)delta=new Vec3(0,delta.y,0);
+            // A selected vehicle mount or a multipart organ is a point on its skin.
+            if(s.mechanicalTarget!=null || s.target!=null&&CombatTargeting.multipart(s.target))
+                delta=delta.add(0,-p.getBbHeight()*.54,0);
+            next=AirComboControl.advance(delta,s.direction,s.pursuitTravel,
+                    CombatMotion.speed(s.move,s.chargePower),s.move.start-tick);
+            s.pursuitTravel+=next.length();
+        }else{
+            if(!flight && (!s.confirmed || tick>s.move.end+2))return;
+            if(flight && s.focus()==null)return; // The shared wing brake owns an empty swing.
+            next=AirComboControl.release(p.getDeltaMovement(),flight,s.move==WeaponMove.AIR_AUTO4);
+        }
+        p.setDeltaMovement(next);
+        if(flight)p.resetFallDistance();
+        p.hurtMarked=true;
+    }
     private static void pursue(ServerPlayer p,Session s,int tick){
-        if(!airTargetAvailable(p,s)
-                ||tick>=s.move.end&&!s.move.landingAttack())return;
+        if(s.focus()==null||tick>=s.move.end&&!s.move.landingAttack())return;
+        if(!airTargetAvailable(p,s)){
+            clearFocus(p,s);
+            return;
+        }
         boolean windup=preparing(s,tick);
         if(!windup&&!s.move.aerial()){
             var local=LocalWeaponMotion.find(s.move.id);
@@ -792,11 +865,12 @@ public final class WeaponCombatSystem {
                 &&s.target!=null&&!(s.target instanceof Player)&&!CombatTargeting.multipart(s.target)
                 &&s.hit.isEmpty()&&delta.dot(s.direction)>0)
             desired+=CombatCadence.closeLead(delta,s.targetStep,s.move.start-tick);
+        if(!s.locked)desired=ReticleAssist.correction(windup?requestedYaw(p,s.move):s.assistYaw,desired);
         float next=CombatPursuit.turnToward(s.yaw,desired,(float)CombatMotion.turn(s.move,windup));
         if(Math.abs(next-s.yaw)>.01){
             syncHeading(p,s,next);
         }
-        if(s.charging||whip||s.move.landingAttack()||aerialPursuit||s.move.quake()||s.move.rush()||s.pursuitTravel>=1.65||delta.multiply(1,0,1).normalize().dot(s.direction)<.8)return;
+        if(s.move.airCombo()||s.charging||whip||s.move.landingAttack()||aerialPursuit||s.move.quake()||s.move.rush()||s.pursuitTravel>=1.65||delta.multiply(1,0,1).normalize().dot(s.direction)<.8)return;
         double standOff=Math.max(.9,AttackReach.reach(p,s.move)*.62);
         var bounds=s.move.contactBounds(Math.max(tick,s.move.start));
         if(bounds!=null)standOff=com.codex.blacklight.util.MathCompat.clamp(bounds.maxForward()*.72,.9,standOff);
@@ -813,11 +887,10 @@ public final class WeaponCombatSystem {
         };
     }
     private static boolean hasLaunchTarget(ServerPlayer p){
-        var locked=CombatTargeting.locked(p);
-        if(locked!=null)return CombatTargeting.inReach(p,locked,3)&&CombatTargeting.visible(p,locked);
-        var direction=Vec3.directionFromRotation(0,p.getYRot());
-        return CombatTargeting.candidates(p,p.getBoundingBox().inflate(3),v->CombatTargeting.selectable(p,v)).stream()
-                .anyMatch(v->CombatTargeting.inReach(p,v,3)&&direction.dot(CombatTargeting.aimPoint(p,p.position(),v).subtract(p.position()).normalize())>.5&&CombatTargeting.visible(p,v));
+        var lock=CombatTargeting.lockedSelection(p);
+        if(lock!=null)return lock.target() instanceof LivingEntity && lock.visibleWithinRange(p,3);
+        var sight=ReticleAssist.melee(p,com.codex.blacklight.movement.TraversalSteering.cameraYaw(p),3);
+        return sight.first(p,-1,v->CombatTargeting.selectable(p,v))!=null;
     }
     public static Vec3 strikeDirection(WeaponMove move,float yaw,double tick){
         double progress=move.contactProgress(tick);
@@ -830,7 +903,8 @@ public final class WeaponCombatSystem {
     }
     private static void strike(ServerPlayer p,Session s,int tick,boolean preciseOnly){
         boolean diving=s.move.divingStrike() && s.landed<0;
-        if(!preciseOnly && !diving && !HullImpact.brace(s.move))CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts);
+        if(!preciseOnly)s.surfaceSound.begin(s.move.cutIndex(tick));
+        if(!preciseOnly && !diving && !HullImpact.brace(s.move))CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts,s.surfaceSound);
         if(!currentSession(p,s))return;
         boolean bodyFlight=diving || s.mobilityStarted>=0&&!p.onGround()&&(CombatMotion.freeFlight(s.move)||s.move==WeaponMove.HAMMER_RAM);
         // Movement packets can briefly clear onGround after the finisher's fist hits a block.
@@ -913,7 +987,7 @@ public final class WeaponCombatSystem {
             if(!currentSession(p,s))return;
         }
         if (!preciseOnly && !diving && !s.hammerOnPlate && HullImpact.brace(s.move)) {
-            CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts);
+            CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts,s.surfaceSound);
             if (!currentSession(p,s)) return;
         }
         if (!s.pendingCuts.isEmpty()) {
@@ -1078,6 +1152,21 @@ public final class WeaponCombatSystem {
                 && tick >= s.move.start + 1 && s.hit.isEmpty()) {
             launchRangedBlackHole(p, s);
         }
+        if(!preciseOnly&&currentSession(p,s)&&!diving){
+            boolean other=!s.hit.isEmpty()||s.hammerOnPlate||s.groundEffect
+                    ||s.move==WeaponMove.TENDRIL_BLACK_HOLE||s.move==WeaponMove.TENDRIL_AIR_WEB;
+            s.surfaceSound.resolve(p,s.move,s.form,tick,s.yaw,p.position().subtract(previousFeet),cutting,other,s.heldCharge);
+        }
+    }
+
+    static boolean audibleFloor(ServerPlayer player,WeaponMove move){
+        if(!HullImpact.brace(move))return true;
+        var session=ACTIVE.get(player);
+        if(session==null||session.move!=move)return true;
+        if(!session.hit.isEmpty()||session.hammerOnPlate||session.surfaceSound.wall())return false;
+        // A recovery fallback may still drive the existing particles. It isn't a new audible hit.
+        var lowest=move.contactBounds(move.groundImpactTick());
+        return lowest!=null&&lowest.minUp()<=.18;
     }
 
     private static boolean confirmContact(ServerPlayer p, Session s) {
@@ -1123,29 +1212,25 @@ public final class WeaponCombatSystem {
 
     private static void launchRangedBlackHole(ServerPlayer p, Session s) {
         Vec3 eye = p.getEyePosition();
-        Vec3 look = p.getLookAngle().normalize();
+        Vec3 look = ReticleAssist.look(p);
         double range = com.codex.blacklight.power.HellerWeaponRules.BLACK_HOLE_CAST_RANGE;
+        var lock=CombatTargeting.lockedSelection(p);
+        if(lock!=null && lock.visibleWithinRange(p,range)){
+            var aimed=lock.point(p).subtract(eye).normalize();
+            if(aimed.dot(look)>.82)look=aimed;
+        }
         var clip = p.level().clip(new net.minecraft.world.level.ClipContext(eye, eye.add(look.scale(range)),
                 net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, p));
         Vec3 blockEnd = clip.getLocation();
         double maxDist = eye.distanceTo(blockEnd);
 
-        LivingEntity best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (LivingEntity cand : CombatTargeting.candidates(p, p.getBoundingBox().expandTowards(look.scale(maxDist)).inflate(2.5),
-                v -> ExplicitTarget.exposed(v) && CombatTargeting.damageable(p, v))) {
-            Vec3 center = cand.getBoundingBox().getCenter();
-            Vec3 rel = center.subtract(eye);
-            double along = rel.dot(look);
-            if (along < 0.5 || along > maxDist + 0.8) continue;
-            double perpSq = rel.subtract(look.scale(along)).lengthSqr();
-            if (perpSq <= 2.2 * 2.2 && along < bestDist && p.level().clip(new net.minecraft.world.level.ClipContext(
-                    eye,center,net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE,p)).getType()==HitResult.Type.MISS) {
-                best = cand;
-                bestDist = along;
-            }
-        }
+        // An actual ray/skin intersection wins over the nearby flanks of a crowd.
+        // A retained lock behind cover disables magnetic pickup for this cast.
+        var ray=new ReticleAssist.Ray(eye,look,maxDist,
+                lock!=null||s.locked?ReticleAssist.Profile.DIRECT:ReticleAssist.Profile.RANGED);
+        var picked=ray.first(p,-1,v->CombatTargeting.selectable(p,v));
+        LivingEntity best=picked==null?null:picked.target();
+        double bestDist=picked!=null&&picked.match().direct()?picked.match().depth():Double.MAX_VALUE;
 
         Entity plate = null;
         Vec3 contact = null;
@@ -1169,7 +1254,7 @@ public final class WeaponCombatSystem {
         s.impactEffect = true;
         Vec3 impactPos;
         if (best != null && best.isAlive()) {
-            impactPos = best.getBoundingBox().getCenter();
+            impactPos = CombatTargeting.multipart(best)?picked.match().point():best.getBoundingBox().getCenter();
             float dmg = com.codex.blacklight.power.CombatScale.weaponContact(best, s.move.contactDamage(p, s.form, s.heldCharge));
             float guardBefore=shieldPoints(best);
             if (BossSkillDamage.applies(best) && !s.bossHits.claim(best.getUUID())) return;
@@ -1182,10 +1267,11 @@ public final class WeaponCombatSystem {
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHole(p.serverLevel(), p, best);
         } else {
             impactPos = clip.getType()==HitResult.Type.BLOCK ? webImpact(clip,eye) : eye.add(look.scale(Math.min(8.5,range)));
+            if (clip.getType()==HitResult.Type.BLOCK)ContactAudio.terrain(p,s.form,clip,look,1,.9,1,false);
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(), p, impactPos);
         }
         if (!s.hit.isEmpty() || (best==null && clip.getType()==HitResult.Type.BLOCK))
-            com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, .86F, .96F);
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, best==null?.55F:.86F, .96F);
         com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 0.92F));
     }
     /** Refine one accepted hit without repeating server damage, launch, hitstop, sound or rewards. */
@@ -1228,9 +1314,13 @@ public final class WeaponCombatSystem {
         }
     }
     private static boolean airTargetAvailable(ServerPlayer p,Session s){
-        if(s.mechanicalTarget!=null)return ExplicitTarget.visibleWithinRange(p,s.mechanicalTarget,CombatTargeting.viewRange(p));
+        if(s.focus()==null)return false;
+        if(s.locked){
+            var lock=CombatTargeting.lockedSelection(p);
+            return lock!=null && lock.target()==s.focus() && lock.visibleWithinRange(p,lockedRange(p,s.move));
+        }
         return CombatTargeting.selectable(p,s.target)
-                &&CombatTargeting.inReach(p,s.target,CombatTargeting.viewRange(p))&&CombatTargeting.visible(p,s.target);
+                && CombatTargeting.visibleWithinRange(p,s.target,localRange(p,s.move));
     }
     /** A missed attack still travels. Its finite propulsion clock is independent
      * of enemy acquisition and holds the actual striking pose, not anticipation. */
@@ -1276,7 +1366,9 @@ public final class WeaponCombatSystem {
         double standOff=CombatMotion.standOff(s.move);
         float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         s.yaw=CombatPursuit.turn(s.yaw,s.yaw,desired,(float)Math.max(CombatMotion.turn(s.move,true),12),180);
-        s.direction=Vec3.directionFromRotation(0,s.yaw);p.setYRot(s.yaw);p.setYHeadRot(s.yaw);p.yBodyRot=s.yaw;
+        s.direction=Vec3.directionFromRotation(0,s.yaw);
+        // The action owns the body. Steering the pursuit must not overwrite the player's view.
+        p.yBodyRot=s.yaw;
         boolean arrived=pounce?delta.lengthSqr()<=3.2*3.2:delta.horizontalDistance()<=standOff+.3&&(!airborne||Math.abs(delta.y+height)<.75);
         if(arrived){
             s.traveling=false;s.clipOffset=LocalWeaponMotion.find(s.move.id).flatMap(LocalWeaponMotion.Definition::charge)
@@ -1295,7 +1387,9 @@ public final class WeaponCombatSystem {
         if(horizontal.lengthSqr()>.001&&horizontal.normalize().dot(s.direction)<.8)horizontal=horizontal.scale(.25);
         double dy=airborne?com.codex.blacklight.util.MathCompat.clamp((delta.y+height)*.4,-s.travelSpeed,s.travelSpeed):p.getDeltaMovement().y;
         if(!airborne&&delta.y>1.2){cancel(p);return;}
-        p.setDeltaMovement(horizontal.x,dy,horizontal.z);p.fallDistance=0;p.hurtMarked=true;
+        Vec3 approach=new Vec3(horizontal.x,dy,horizontal.z);
+        p.setDeltaMovement(airborne?AirComboControl.limit(approach,s.travelSpeed):approach);
+        p.fallDistance=0;p.hurtMarked=true;
         var old=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL);
         if(Math.abs(old.yaw()-s.yaw)>.2){
             com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),old.targetId(),old.travelPose()));
