@@ -10,22 +10,32 @@ public final class BlockThrowAim {
   Vec3 direction=aim.subtract(p.getEyePosition()).normalize();
   if(direction.lengthSqr()<.5)direction=p.getLookAngle();
   if(assist){
-   var locked=CombatTargeting.lockedEntity(p);
-   if(ExplicitTarget.mechanical(locked)){
-    if(ExplicitTarget.visibleWithinRange(p,locked,96)){
-     var shot=BlockThrowBallistics.solve(origin,ExplicitTarget.point(p,locked),locked.getDeltaMovement(),speed);
-     if(shot!=null&&clear(p,origin,shot))return new Result(shot.velocity(),locked.getId());
+   var selection=CombatTargeting.lockedSelection(p);
+   if(selection!=null){
+    var locked=selection.target();
+    if(selection.visibleWithinRange(p,96)){
+     if(locked instanceof LivingEntity living){
+      var result=target(p,origin,living,speed);
+      if(result!=null)return result;
+     }else if(ExplicitTarget.mechanical(locked)){
+      var shot=BlockThrowBallistics.solve(origin,selection.point(p),locked.getDeltaMovement(),speed);
+      if(shot!=null&&clear(p,origin,shot))return new Result(shot.velocity(),locked.getId());
+     }
     }
-    // A blocked or unreachable locked hull must not redirect the throw into a nearby mob.
+    // The existing lock owns the intent even if its trajectory is currently blocked.
     return unassisted(origin,aim,direction,speed);
    }
-   var result=locked instanceof LivingEntity living?target(p,origin,living,speed):null;
-   if(result!=null)return result;
-   final Vec3 view=direction;
-   var candidates=CombatTargeting.candidates(p,p.getBoundingBox().inflate(96),e->CombatTargeting.selectable(p,e)&&CombatTargeting.visibleWithinRange(p,e,96)
-    &&CombatTargeting.lockPoint(p,e).subtract(p.getEyePosition()).normalize().dot(view)>.9659);
-   candidates.sort(java.util.Comparator.comparingDouble((LivingEntity e)->-view.dot(CombatTargeting.lockPoint(p,e).subtract(p.getEyePosition()).normalize())*8+Math.sqrt(CombatTargeting.distanceSquared(p.getEyePosition(),e))/96.0).thenComparingInt(LivingEntity::getId));
-   for(int i=0;i<Math.min(8,candidates.size());i++){result=target(p,origin,candidates.get(i),speed);if(result!=null)return result;}
+   var held=BlockThrowSystem.held(p);
+   int preferred=held==null?-1:held.aimTarget();
+   double range=Math.min(96,p.getEyePosition().distanceTo(aim));
+   var sight=new ReticleAssist.Ray(p.getEyePosition(),direction,range,ReticleAssist.Profile.RANGED);
+   var best=sight.first(p,preferred,e->CombatTargeting.selectable(p,e));
+   if(best!=null && (preferred<0 || preferred==best.target().getId() || best.match().direct())){
+    // Solve a single physical arc for the indicated body. An obstruction must
+    // never make the throw jump across a crowd looking for a reachable victim.
+    var result=target(p,origin,best.target(),speed);
+    if(result!=null)return result;
+   }
   }
   return unassisted(origin,aim,direction,speed);
  }

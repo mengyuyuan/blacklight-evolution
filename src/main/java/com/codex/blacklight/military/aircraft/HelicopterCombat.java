@@ -17,7 +17,7 @@ public final class HelicopterCombat {
     private static final double WEAPON_RANGE=Math.max(VehicleWeaponDefinition.require("helicopter_30mm").weapon().range(),
             Math.max(VehicleWeaponDefinition.require("helicopter_hellfire").weapon().range(),VehicleWeaponDefinition.require("helicopter_70mm").weapon().range()));
     // Longer player sights must not expand autonomous world scans or the mission leash.
-    private static final double OBSERVATION_RANGE=175+HelicopterArmament.GUN.length()+1.2;
+    private static final double OBSERVATION_RANGE=175+HelicopterArmament.GUN.length()+HelicopterArmament.BARREL_LENGTH;
     public static double weaponRange(){return WEAPON_RANGE;}
     private final BlackwatchHelicopter craft;
     private boolean enabled;
@@ -207,14 +207,18 @@ public final class HelicopterCombat {
     }
     private boolean manualFire(net.minecraft.server.level.ServerPlayer player,boolean rocket,TargetSelection lock,Vec3 point){
         var level=player.serverLevel();var definition=VehicleWeaponDefinition.require(rocket?"helicopter_hellfire":"helicopter_30mm").weapon();int side=rockets%2==0?-1:1;
-        var aim=rocket?craft.podAim(side):new HelicopterArmament.Aim(craft.gunYaw(),craft.gunPitch());
-        Vec3 direction=HelicopterArmament.rotate(HelicopterArmament.direction(aim.yaw(),aim.pitch()),craft.getYRot(),craft.bank());
+        var frame=craft.gunFrame();
+        var aim=rocket?craft.podAim(side):craft.gunJoint();
+        Vec3 direction=rocket?HelicopterArmament.rotate(HelicopterArmament.direction(aim.yaw(),aim.pitch()),craft.getYRot(),craft.bank()):frame.barrel(aim);
         Vec3 breech=craft.weaponPoint(rocket?HelicopterHellfireRack.mount(side):HelicopterArmament.GUN);
-        Vec3 muzzle=rocket?craft.hellfireLaunchPoint(side,(8-rockets)/2%4):breech.add(direction.scale(1.2));
+        Vec3 muzzle=rocket?craft.hellfireLaunchPoint(side,(8-rockets)/2%4):breech.add(direction.scale(HelicopterArmament.BARREL_LENGTH));
         if(!VehicleDamageBridge.loaded(level,breech,muzzle)||level.clip(new ClipContext(breech,muzzle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return false;
-        if(!rocket&&lock!=null){
+        if(!rocket){
+            // A free-look ray must clear exactly the same stops as a lock.
+            // Suppressed shots do not consume a round or start the cooldown.
             var toTarget=point.subtract(breech);
-            if(toTarget.lengthSqr()>definition.range()*definition.range()||direction.dot(toTarget.normalize())<.99999)return false;
+            if(frame.sight(aim,toTarget)!=HelicopterArmament.Sight.READY)return false;
+            if(lock!=null&&toTarget.lengthSqr()>definition.range()*definition.range())return false;
         }
         if(rocket){
             Vec3 end=HelicopterShotPath.loadedEnd(level,muzzle,muzzle.add(direction.scale(definition.range())));
@@ -262,7 +266,11 @@ public final class HelicopterCombat {
                 else if(target!=null&&!FirearmsCombat.protectedTarget(player,target)
                         &&(!(target instanceof net.minecraft.world.entity.player.Player other)||level.getServer().isPvpAllowed()&&player.canHarmPlayer(other)))
                     hurtGunContact(player,hit.getEntity(),target,muzzle,end,definition.damage());
-            }else if(wall.getType()==HitResult.Type.BLOCK){impact=1;normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());FirearmBlockDamage.bullet(player,definition,wall);}
+            }else if(wall.getType()==HitResult.Type.BLOCK){
+                impact=1;normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());
+                com.codex.blacklight.combat.ContactAudio.bulletBlock(player,definition,wall,direction);
+                FirearmBlockDamage.bullet(player,definition,wall);
+            }
             GunplayEffects.shot(player,craft,definition,muzzle,end,impact,normal);
         }
         craft.recordAirShot();return true;
@@ -275,14 +283,18 @@ public final class HelicopterCombat {
         var actor=operator();var definition=VehicleWeaponDefinition.require(rocket?"helicopter_hellfire":"helicopter_30mm").weapon();
         int side=rocketShots%2==0?-1:1;
         Vec3 pivot=rocket?HelicopterHellfireRack.mount(side):HelicopterArmament.GUN;
-        var aim=rocket?craft.podAim(side):new HelicopterArmament.Aim(craft.gunYaw(),craft.gunPitch());
-        Vec3 direction=HelicopterArmament.rotate(HelicopterArmament.direction(aim.yaw(),aim.pitch()),craft.getYRot(),craft.bank());
-        Vec3 breech=craft.weaponPoint(pivot),muzzle=rocket?craft.hellfireLaunchPoint(side,rocketShots/2%4):breech.add(direction.scale(1.2));
+        var frame=craft.gunFrame();
+        var aim=rocket?craft.podAim(side):craft.gunJoint();
+        Vec3 direction=rocket?HelicopterArmament.rotate(HelicopterArmament.direction(aim.yaw(),aim.pitch()),craft.getYRot(),craft.bank()):frame.barrel(aim);
+        Vec3 breech=craft.weaponPoint(pivot),muzzle=rocket?craft.hellfireLaunchPoint(side,rocketShots/2%4):breech.add(direction.scale(HelicopterArmament.BARREL_LENGTH));
+        if(!rocket&&!HelicopterArmament.inside(aim))return false;
         Vec3 targetPoint=targetPoint(target),delta=targetPoint.subtract(muzzle);
         // MC muzzle safety/range is an additional constraint, in blocks, not
         // the native actor-local XZ envelope (ordinary60 / strafe100 above).
         if(delta.length()>definition.range()||delta.length()< (rocket?14:8)||!rocket&&direction.dot(delta.normalize())<.9995)return false;
         if(rocket)direction=HelicopterHellfireRack.launchDirection(delta,craft.getYRot(),craft.bank(),false);
+        if(!rocket&&(!VehicleDamageBridge.loaded(level,breech,muzzle)
+                ||level.clip(new ClipContext(breech,muzzle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()!=HitResult.Type.MISS))return false;
         if(!HelicopterShotPath.loaded(level,breech,targetPoint)
                 ||level.clip(new ClipContext(breech,targetPoint,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()!=HitResult.Type.MISS)return false;
         // Guided launch heading is distinct from the observation ray used to
@@ -357,7 +369,10 @@ public final class HelicopterCombat {
             damaged=contact!=null&&body.hurtAt(source,damage,contact);
         }else damaged=com.codex.blacklight.firearms.AutomaticFire.hit(first,source,
                 VehicleWeaponDefinition.require("helicopter_30mm").weapon(),damage);
-        if(damaged)VehicleOrdnanceProjectile.impactImpulse(victim,to.subtract(from),.65);
+        if(damaged){
+            com.codex.blacklight.combat.ContactAudio.bulletBody(actor,VehicleWeaponDefinition.require("helicopter_30mm").weapon(),victim,to);
+            VehicleOrdnanceProjectile.impactImpulse(victim,to.subtract(from),.65);
+        }
     }
     private static HydraHurtContact.Contact gunBodyContact(AnimatedHurtBody body,Vec3 from,Vec3 to){
         return HydraHurtContact.ray(body.hurtRegions(0),from,to,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);

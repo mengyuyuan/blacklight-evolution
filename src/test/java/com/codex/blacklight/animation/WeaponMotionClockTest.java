@@ -8,6 +8,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Real bundled clips exercise the shared body/camera phase clock. */
 class WeaponMotionClockTest {
+    @Test void preservesMotionAliasesAndResourceKeyBounds() {
+        assertEquals("legacy_claw_groundspike",MotionLibrary.canonical("ground_spike"));
+        assertEquals("basic_jump_charge",MotionLibrary.canonical("charged_jump"));
+        var longest="a_32".repeat(20);
+        assertEquals(longest,MotionLibrary.canonical(longest));
+        for(String invalid:new String[]{"",longest+"a","a-b","ABC","a/b","a:b","a\n","é",null})
+            assertThrows(IllegalArgumentException.class,()->MotionLibrary.canonical(invalid));
+    }
+
     @Test void groundedPursuitUsesLocomotionUntilStrike() {
         var move=WeaponMove.BLADE_CUT;
         var pursuing=new WeaponVisual(move.ordinal(),100,0,false,0,12,.4F,-1);

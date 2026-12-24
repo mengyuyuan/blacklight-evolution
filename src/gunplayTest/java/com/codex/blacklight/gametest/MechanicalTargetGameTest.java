@@ -55,10 +55,21 @@ public final class MechanicalTargetGameTest {
                     "crossing an active section preserves the same hull lock");
             var thrown=BlockThrowAim.solve(p,p.getEyePosition(),civilian.getBoundingBox().getCenter(),true,2);
             h.assertTrue(thrown.target()==tank.getId()&&thrown.velocity().x>0,"a locked moving hull gets a leading throw even with a mob under the crosshair");
-            tank.setPos(parked);tank.setDeltaMovement(Vec3.ZERO);
-            p.setYRot(90);float before=tank.health();rifle.use(l,p,InteractionHand.MAIN_HAND);
-            h.assertTrue(tank.health()<before,"actual right-click rifle takes tank health with off-axis accepted lock");
+            // Keep the hull twelve blocks away: the free ray must miss, so a hit
+            // proves aim assistance without requiring a 90-degree snap.
+            tank.setDeltaMovement(Vec3.ZERO);
+            p.setYRot(90);float before=tank.health();
+            FirearmsCombat.firePlayer(p,WeaponCatalog.RIFLE,1);
+            h.assertTrue(tank.health()==before&&CombatTargeting.lockedEntity(p)==tank,
+                    "looking sideways fires freely without deleting the tank lock");
+            p.setYRot(24);
+            var eye=p.getEyePosition();
+            h.assertTrue(com.codex.blacklight.military.vehicle.VehicleDamageBridge.nearest(
+                    l,p,null,eye,eye.add(p.getLookAngle().scale(20)))==null,"unassisted sight line misses the hull");
+            rifle.use(l,p,InteractionHand.MAIN_HAND);
+            h.assertTrue(tank.health()<before,"actual right-click rifle takes tank health inside the assistance cone");
             h.assertTrue(FirearmItem.state(stack,0).magazine()==29,"lock shot consumes one actual round");
+            tank.setPos(parked);
             p.getCooldowns().removeCooldown(rifle);for(int y=0;y<5;y++)l.setBlock(base.offset(0,y,1),Blocks.STONE.defaultBlockState(),3);
             before=tank.health();p.setYRot(0);FirearmsCombat.fire(p,WeaponCatalog.RIFLE,new Vec3(0,0,1),1);
             h.assertTrue(tank.health()==before,"real wall blocks vehicle damage");

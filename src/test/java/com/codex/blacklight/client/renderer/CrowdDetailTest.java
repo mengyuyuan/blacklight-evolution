@@ -75,6 +75,25 @@ class CrowdDetailTest {
         assertFalse(TissueBoxMesh.tiny(Float.NaN,1,1,1));
         assertFalse(TissueBoxMesh.tiny(1,1,1,1));
     }
+    @Test void mixedNativeBoneFallsBackWithoutWritingPartialGeometry(){
+        var bone=new GeoBone(null,"body",false,0D,false,false);
+        var points=new GeoVertex[]{new GeoVertex(0,0,0),new GeoVertex(1,0,0),new GeoVertex(1,1,0),new GeoVertex(0,1,0)};
+        var faces=new GeoQuad[6];
+        for(int i=0;i<6;i++)faces[i]=new GeoQuad(points,new org.joml.Vector3f(0,0,1),Direction.SOUTH);
+        bone.getCubes().add(new GeoCube(faces,Vec3.ZERO,Vec3.ZERO,new Vec3(16,16,16),0,false));
+        var stack=new PoseStack();
+        var actual=new ArrayList<Object[]>();
+        var solid=RigidGeoParts.bake(bone,null);
+        assertTrue(solid.draw(stack.last(),capture(actual),12,1,1,1,1,false,false));
+        assertEquals(24,actual.size());
+        actual.clear();
+        // A flat fin after a solid cube must send the entire bone back to GeckoLib.
+        bone.getCubes().add(new GeoCube(faces,Vec3.ZERO,Vec3.ZERO,new Vec3(16,16,0),0,false));
+        var mixed=RigidGeoParts.bake(bone,null);
+        assertFalse(mixed.draw(stack.last(),capture(actual),12,1,1,1,1,false,false));
+        assertTrue(actual.isEmpty());
+    }
+
     @Test void sharedRigidCornersAreReposedForEveryPass(){
         var bone=new GeoBone(null,"test",false,0D,false,false);
         var points=new GeoVertex[]{new GeoVertex(0,0,0),new GeoVertex(1,0,0),new GeoVertex(1,1,0),new GeoVertex(0,1,0)};

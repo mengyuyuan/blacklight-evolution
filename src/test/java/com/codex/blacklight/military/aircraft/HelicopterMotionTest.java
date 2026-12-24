@@ -30,7 +30,9 @@ class HelicopterMotionTest {
         m.tick(1,false,false,179,3,0,0);
         assertTrue(m.barrel(1)>.3 && m.recoil()>0);
         m.tick(1,false,false,-179,4,0,0);
-        assertEquals(180,m.yaw(.5f),1e-5);
+        assertEquals(HelicopterArmament.TRAVERSE,m.yaw(0),1e-5);
+        assertEquals(0,m.yaw(.5f),1e-5,"A chin joint must not interpolate through the cabin");
+        assertEquals(-HelicopterArmament.TRAVERSE,m.yaw(1),1e-5);
         for(int i=0;i<52;i++)m.tick(0,false,true,0,0,0,0);
         assertEquals(m.barrel(0),m.barrel(1),.0001);
         assertEquals(0,m.recoil());

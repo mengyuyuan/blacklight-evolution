@@ -313,11 +313,14 @@ public final class BackspineCombat {
         if(selection!=null){
             aim=selection.point(p);
         }else{
-            Vec3 eye=p.getEyePosition(),wall=p.pick(64,1,false).getLocation();
-            var sight=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(p.level(),p,eye,wall,
-                    new net.minecraft.world.phys.AABB(eye,wall).inflate(1),candidate->candidate!=p
-                    && candidate.isPickable() && !candidate.isSpectator() && !p.isAlliedTo(candidate) && !QuillHarvest.protectedPet(candidate));
-            aim=sight==null?wall:sight.getLocation();
+            // Unassisted shots use the camera, including external third-person views.
+            // No second expanded entity query can reattach a stale or rejected target.
+            var eye=p.getEyePosition();
+            var forward=eye.add(ReticleAssist.look(p).scale(64));
+            var end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(p.serverLevel(),eye,forward);
+            aim=eye.distanceToSqr(end)<1e-6?forward:p.level().clip(new net.minecraft.world.level.ClipContext(eye,end,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,p)).getLocation();
         }
         // A quadruped's box midpoint can lie between its legs. When the lock supplies
         // that generic midpoint, raise the quill toward the body. Keep explicit part locks exact.

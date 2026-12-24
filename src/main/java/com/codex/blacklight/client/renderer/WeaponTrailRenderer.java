@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -65,7 +64,7 @@ public final class WeaponTrailRenderer {
         captureWorld(p,slot,a,b);
     }
     private static Vector3f grown(AbstractClientPlayer p,Vector3f point,boolean left){
-        return WeaponScaleRenderer.sample(p,net.minecraft.client.Minecraft.getInstance().getFrameTime())[left?1:0].point(point);
+        return WeaponScaleRenderer.hand(p,net.minecraft.client.Minecraft.getInstance().getFrameTime(),left).point(point);
     }
     private static void captureBlade(AbstractClientPlayer p,PoseStack stack,int slot,float x,float y,float z,float tx,float ty,float tz){
         var root=com.codex.blacklight.client.model.BladeShape.point(x,y,z);
@@ -125,6 +124,7 @@ public final class WeaponTrailRenderer {
         double now=(double)mc.level.getGameTime()+e.getPartialTick();
         // Transparent ribbon edges must not write depth into the next arc.
         var type=ImpactSprayMaterial.type();var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();VertexConsumer out=null;
+        ShaderQuads page=null;
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();
         try{
             TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
@@ -152,7 +152,7 @@ public final class WeaponTrailRenderer {
                         double nextEnergy=d==null?energy:energy(c,d,camera);
                         double end=d==null?energy:.5*(energy+nextEnergy);
                         if(sampleNow-c.time<trailLife(c.form)&&Math.max(energy,end)>.005&&c.tip.distanceToSqr(b.tip)>1e-7){
-                            if(out==null)out=buffers.getBuffer(type);
+                            if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                             drawArc(out,stack,a,b,c,d,sampleNow,camera,energy,end);
                         }
                         if(d==null)break;
@@ -161,7 +161,7 @@ public final class WeaponTrailRenderer {
                     }
                 }
             }
-        }finally{stack.popPose();if(out!=null)buffers.endBatch(type);}
+        }finally{stack.popPose();if(page!=null)page.close();if(out!=null)buffers.endBatch(type);}
     }
     private static double energy(Sample a,Sample b,Vec3 camera){
         // Thin and dim the wake as it crosses the lens. Retain the rest of the arc.
@@ -255,7 +255,6 @@ public final class WeaponTrailRenderer {
         vertex(out,stack,o1,rgb);vertex(out,stack,m1,b<<24|rgb);
     }
     private static void vertex(com.mojang.blaze3d.vertex.VertexConsumer out,PoseStack stack,Vec3 point,int color){
-        out.vertex((stack.last()).pose(),(float)point.x,(float)point.y,(float)point.z).color(color).uv(.5F,.5F)
-                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal((stack.last()).normal(),0,1,0).endVertex();
+        ShaderQuads.effect(out,stack.last(),(float)point.x,(float)point.y,(float)point.z,color,0xf000f0,0,1,0);
     }
 }

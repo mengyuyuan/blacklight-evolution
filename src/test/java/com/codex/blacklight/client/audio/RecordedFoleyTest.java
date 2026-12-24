@@ -59,36 +59,36 @@ class RecordedFoleyTest {
     @Test void recordedGroupsHaveDistinctSpatialTakesAndMatchingSubtitles() throws Exception {
         var loops = Set.of("vehicle.truck_engine", "vehicle.apc_engine", "vehicle.tank_engine",
                 "vehicle.wheels", "vehicle.tracks", "vehicle.helicopter_rotor", "vehicle.helicopter_turbine",
-                "vehicle.helicopter_jet", "vehicle.uav_rotor");
+                "vehicle.helicopter_jet", "vehicle.uav_rotor", "vehicle.uav_seeing", "feel.wind",
+                "greene.projectile_biomass_loop", "greene.projectile_fire_loop", "hydra.death_debris");
         var en = json("lang/en_us.json");
         var zh = json("lang/zh_cn.json");
         var digest = MessageDigest.getInstance("SHA-256");
         var paths = new HashSet<String>();
         var hashes = new HashSet<String>();
-        int groups = 0;
+        int groups = 0, singles = 0, localized = 0, stereo = 0;
         for (var pair : json("sounds.json").entrySet()) {
             var key = pair.getKey();
             var id = new ResourceLocation("blacklight", key);
-            boolean loop = loops.contains(key);
-            if (loop) {
-                assertFalse(CueShuffle.supports(id), key);
-            } else {
-                if (!CueShuffle.supports(id) || key.equals("consume.body_land")
-                        || key.equals("infection.resonance") || key.equals("infection.resonance_charge")) continue;
-                groups++;
-            }
             var event = pair.getValue().getAsJsonObject();
             var takes = event.getAsJsonArray("sounds");
-            if (loop) assertEquals(1, takes.size(), key);
-            else assertTrue(takes.size() >= 3 && takes.size() <= 5, key);
+            assertTrue(takes.size() >= 1 && takes.size() <= 5, key);
+            if (loops.contains(key)) assertEquals(1, takes.size(), key);
+            assertEquals(takes.size() > 1, CueShuffle.supports(id), key);
+            if (takes.size() > 1) groups++;
+            else singles++;
             if (event.has("subtitle")) {
                 var sub = event.get("subtitle").getAsString();
                 assertTrue(en.has(sub) && zh.has(sub), sub);
+                assertFalse(en.get(sub).getAsString().isBlank(), sub);
+                assertFalse(zh.get(sub).getAsString().isBlank(), sub);
+                localized++;
             } else {
-                assertTrue(loop || key.startsWith("feel."), key);
+                assertTrue(loops.contains(key) || key.startsWith("feel."), key);
             }
             for (var file : takes) {
-                var entry = file.getAsJsonObject();
+                var entry = file.isJsonPrimitive() ? new JsonObject() : file.getAsJsonObject();
+                if (file.isJsonPrimitive()) entry.add("name", file);
                 assertFalse(entry.has("type") || entry.has("weight"), key);
                 assertFalse(entry.has("stream") && entry.get("stream").getAsBoolean(), key);
                 var name = entry.get("name").getAsString();
@@ -102,18 +102,21 @@ class RecordedFoleyTest {
                     int first = 27 + Byte.toUnsignedInt(bytes[26]);
                     assertEquals(1, bytes[first]);
                     assertEquals("vorbis", new String(bytes, first + 1, 6, StandardCharsets.US_ASCII));
-                    assertEquals(1, bytes[first + 11], "OpenAL needs mono for positioning " + path);
+                    boolean bed = key.startsWith("sky.") && !key.equals("sky.stage_4");
+                    if (bed) stereo++;
+                    assertEquals(bed ? 2 : 1, bytes[first + 11], "Spatial channel count " + path);
                     int rate = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(first + 12);
+                    assertEquals(44100, rate, path);
                     if (name.matches("blacklight:weapons/blade_swing_[123]")) {
-                        assertEquals(44100, rate, path);
                         assertTrue(entry.get("volume").getAsFloat() <= .6F, path);
-                    } else {
-                        assertTrue(rate == 24000 || rate == 32000, path);
                     }
                 }
             }
         }
-        assertEquals(214, groups);
-        assertEquals(855 + loops.size(), paths.size());
+        assertEquals(345, groups);
+        assertEquals(38, singles);
+        assertEquals(372, localized);
+        assertEquals(10, stereo);
+        assertEquals(1292, paths.size());
     }
 }

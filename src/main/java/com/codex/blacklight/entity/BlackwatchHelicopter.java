@@ -4,6 +4,7 @@ import com.codex.blacklight.military.aircraft.HelicopterFlight;
 import com.codex.blacklight.military.aircraft.HelicopterArmament;
 import com.codex.blacklight.military.aircraft.HelicopterCombat;
 import com.codex.blacklight.military.vehicle.VehicleKinematics;
+import com.codex.blacklight.military.aircraft.HelicopterMovementClearance;
 import com.codex.blacklight.military.vehicle.VehicleSounds;
 import com.codex.blacklight.military.vehicle.VehicleDeformation;
 import com.codex.blacklight.military.aircraft.HelicopterSkinContact;
@@ -139,8 +140,15 @@ public final class BlackwatchHelicopter extends Entity {
     public float gunYaw(){return entityData.get(GUN_YAW);}public float gunPitch(){return entityData.get(GUN_PITCH);}
     public int airShots(){return entityData.get(AIR_SHOTS);}
     public void recordAirShot(){entityData.set(AIR_SHOTS,airShots()+1);}
-    public Vec3 weaponPoint(Vec3 local){return position().add(HelicopterArmament.rotate(local,getYRot(),bank()));}
-    public Vec3 aimPoint(){return weaponPoint(HelicopterArmament.GUN).add(HelicopterArmament.rotate(HelicopterArmament.direction(gunYaw(),gunPitch()),getYRot(),bank()).scale(entityData.get(GUN_RANGE)));}
+    public HelicopterArmament.Frame gunFrame(){
+        return new HelicopterArmament.Frame(position(),getYRot(),bank(),mechanics.nose(1),mechanics.heave(1));
+    }
+    public HelicopterArmament.Aim gunJoint(){return new HelicopterArmament.Aim(gunYaw(),gunPitch());}
+    public Vec3 weaponPoint(Vec3 local){return gunFrame().point(local);}
+    public Vec3 aimPoint(){
+        var frame=gunFrame();
+        return frame.point(HelicopterArmament.GUN).add(frame.barrel(gunJoint()).scale(entityData.get(GUN_RANGE)));
+    }
     public HelicopterArmament.Aim podAim(int side){
         var aim=HelicopterArmament.aim(aimPoint().subtract(weaponPoint(HelicopterArmament.pod(side))),getYRot(),bank());
         // Narrow pod traverse keeps an inward shot outside the cabin; the chin gun has its own wider arc.
@@ -149,14 +157,13 @@ public final class BlackwatchHelicopter extends Entity {
     public void aimWeapon(Vec3 point){aimWeapon(point,false);}
     public void aimWeapon(Vec3 point,boolean manual){
         if(level().isClientSide||!HelicopterFlight.finite(point))return;
-        Vec3 delta=point.subtract(weaponPoint(HelicopterArmament.GUN));
-        var desired=HelicopterArmament.aim(delta,getYRot(),bank());
-        var aim=manual?new HelicopterArmament.Aim(desired.yaw(),Mth.clamp(desired.pitch(),-20,90)):HelicopterArmament.limit(desired);
-        float step=manual?16F:2.5F;
-        float nextGunYaw=Mth.wrapDegrees(Mth.approachDegrees(gunYaw(),aim.yaw(),step));
-        if(Math.abs(Mth.wrapDegrees(nextGunYaw-gunYaw()))>=1.0F)entityData.set(GUN_YAW,nextGunYaw);
-        float nextGunPitch=Mth.approach(gunPitch(),aim.pitch(),step);
-        if(Math.abs(nextGunPitch-gunPitch())>=1.0F)entityData.set(GUN_PITCH,nextGunPitch);
+        var frame=gunFrame();
+        Vec3 delta=point.subtract(frame.point(HelicopterArmament.GUN));
+        if(delta.lengthSqr()<1e-8||!Double.isFinite(delta.lengthSqr()))return;
+        var next=HelicopterArmament.traverse(gunJoint(),frame.bearing(delta),manual);
+        // The old one-degree dead band exceeded the locked-shot gate (~0.26°).
+        if(Math.abs(next.yaw()-gunYaw())>=.025F)entityData.set(GUN_YAW,next.yaw());
+        if(Math.abs(next.pitch()-gunPitch())>=.025F)entityData.set(GUN_PITCH,next.pitch());
         float nextGunRange=(float)Math.min(HelicopterCombat.weaponRange(),delta.length());
         if(Math.abs(nextGunRange-entityData.get(GUN_RANGE))>=0.5F)entityData.set(GUN_RANGE,nextGunRange);
     }
@@ -201,44 +208,59 @@ public final class BlackwatchHelicopter extends Entity {
         }
         return true;
     }
+    private static final double ROUTE_RADIUS=Math.hypot(3.1,6.4);
     private static AABB envelope(Vec3 at,float yaw,boolean rotor){
-        if(rotor)return new AABB(at.x-7,at.y+2.3,at.z-7,at.x+7,at.y+5.8,at.z+7);
-        double sin=Math.sin(Math.toRadians(yaw)),cos=Math.cos(Math.toRadians(yaw));
-        double minX=Double.POSITIVE_INFINITY,minZ=minX,maxX=Double.NEGATIVE_INFINITY,maxZ=maxX;
-        for(double x:new double[]{-3.1,3.1})for(double z:new double[]{-6.4,4.9}){
-            double xx=x*cos+z*sin,zz=z*cos-x*sin;minX=Math.min(minX,xx);maxX=Math.max(maxX,xx);minZ=Math.min(minZ,zz);maxZ=Math.max(maxZ,zz);
-        }
-        return new AABB(at.x+minX,at.y,at.z+minZ,at.x+maxX,at.y+3.75,at.z+maxZ);
+        return HelicopterMovementClearance.envelope(at,yaw,rotor);
     }
     @Override protected AABB makeBoundingBox(){return envelope(position(),getYRot(),false);}
-    private boolean clear(AABB box){return VehicleKinematics.loaded(level(),box.inflate(1))&&level().getWorldBorder().isWithinBounds(box)&&level().noCollision(this,box.deflate(.001))
-            &&level().getEntities(this,box,e->e instanceof LivingEntity living&&living.isAlive()&&!hasPassenger(e)&&!(e instanceof MilitarySoldier soldier&&com.codex.blacklight.military.aircraft.HelicopterRappel.belongs(soldier,this))).isEmpty();}
+    private boolean clear(AABB box){
+        var level=level();
+        var terrain=VehicleKinematics.survey(level,box.inflate(1));
+        var border=level.getWorldBorder();
+        if(terrain==VehicleKinematics.Terrain.UNLOADED||!border.isWithinBounds(box))return false;
+        var query=box.deflate(.001);
+        if(terrain==VehicleKinematics.Terrain.EMPTY && box.minX>border.getMinX()+1 && box.maxX<border.getMaxX()-1
+                && box.minZ>border.getMinZ()+1 && box.maxZ<border.getMaxZ()-1){
+            if(!level.getEntityCollisions(this,query).isEmpty())return false;
+        }else if(!level.noCollision(this,query))return false;
+        return level.getEntities(this,box,e->e instanceof LivingEntity living&&living.isAlive()&&!hasPassenger(e)
+                &&!(e instanceof MilitarySoldier soldier&&com.codex.blacklight.military.aircraft.HelicopterRappel.belongs(soldier,this))).isEmpty();
+    }
     public boolean clearAt(Vec3 at,float yaw){return clear(envelope(at,yaw,false))&&clear(envelope(at,yaw,true));}
     private boolean clearMove(Vec3 step,float yaw){
         // Preserve both yaw envelopes across the complete translation. An existing
         // overlap may only shrink during translation; it never authorizes a turn into a body.
-        for(boolean rotor:new boolean[]{false,true}){
-            var before=envelope(position(),getYRot(),rotor).minmax(envelope(position(),yaw,rotor));
-            if(yaw!=getYRot()&&!clear(before))return false;
-            if(!com.codex.blacklight.military.aircraft.HelicopterMovementClearance.clear(this,before,before.move(step)))return false;
+        float current=getYRot();
+        var body=envelope(position(),current,false);
+        boolean turning=yaw!=current;
+        if(turning)body=body.minmax(envelope(position(),yaw,false));
+        return clearStep(body,step,turning)&&clearStep(envelope(position(),current,true),step,turning);
+    }
+    private boolean clearStep(AABB bounds,Vec3 step,boolean turning){
+        if(turning){
+            if(!clear(bounds))return false;
+            // A pure turn was already checked against the entire union of both poses.
+            if(step.x==0&&step.y==0&&step.z==0)return true;
         }
-        return true;
+        return HelicopterMovementClearance.clear(this,bounds,bounds.move(step));
     }
     /** Conservative terrain corridor, including yaw-independent body clearance away from the real starting pose.
      * Dynamic bodies remain protected by the authoritative per-tick movement sweep; they are not cached as terrain. */
     public boolean clearAirRoute(Vec3 from,Vec3 to,Vec3 origin,float originYaw){
         if(!HelicopterFlight.finite(from)||!HelicopterFlight.finite(to)||!HelicopterFlight.finite(origin)||!Float.isFinite(originYaw))return false;
         if(Math.min(from.y,to.y)<level().getMinBuildHeight()||Math.max(from.y,to.y)+5.8>level().getMaxBuildHeight())return false;
-        for(boolean rotor:new boolean[]{false,true}){
-            var a=routeEnvelope(from,origin,originYaw,rotor);var b=routeEnvelope(to,origin,originYaw,rotor);var swept=a.minmax(b);
-            if(!VehicleKinematics.loaded(level(),swept.inflate(1))||!level().getWorldBorder().isWithinBounds(swept)
-                    ||level().getBlockCollisions(this,swept.deflate(.001)).iterator().hasNext()||level().containsAnyLiquid(swept.deflate(.001)))return false;
-        }
-        return true;
+        return clearRoutePart(from,to,origin,originYaw,false)&&clearRoutePart(from,to,origin,originYaw,true);
+    }
+    private boolean clearRoutePart(Vec3 from,Vec3 to,Vec3 origin,float yaw,boolean rotor){
+        var swept=routeEnvelope(from,origin,yaw,rotor).minmax(routeEnvelope(to,origin,yaw,rotor));
+        var terrain=VehicleKinematics.survey(level(),swept.inflate(1));
+        if(terrain==VehicleKinematics.Terrain.UNLOADED||!level().getWorldBorder().isWithinBounds(swept))return false;
+        if(terrain==VehicleKinematics.Terrain.EMPTY)return true;
+        return HelicopterMovementClearance.clearTerrain(this,swept.deflate(.001));
     }
     private static AABB routeEnvelope(Vec3 at,Vec3 origin,float yaw,boolean rotor){
         if(rotor||at.distanceToSqr(origin)<.000001)return envelope(at,yaw,rotor);
-        double radius=Math.hypot(3.1,6.4);return new AABB(at.x-radius,at.y,at.z-radius,at.x+radius,at.y+3.75,at.z+radius);
+        double radius=ROUTE_RADIUS;return new AABB(at.x-radius,at.y,at.z-radius,at.x+radius,at.y+3.75,at.z+radius);
     }
     private boolean fly(Vec3 goal,double speed,boolean avoid){return fly(goal,speed,avoid,null);}
     private boolean fly(Vec3 goal,double speed,boolean avoid,Vec3 facing){
@@ -395,7 +417,7 @@ public final class BlackwatchHelicopter extends Entity {
         if(hand!=net.minecraft.world.InteractionHand.MAIN_HAND||health()<=0||!player.getMainHandItem().isEmpty())return net.minecraft.world.InteractionResult.PASS;
         if(level().isClientSide)return net.minecraft.world.InteractionResult.SUCCESS;
         if(!(player instanceof net.minecraft.server.level.ServerPlayer server)||!level().mayInteract(player,blockPosition()))return net.minecraft.world.InteractionResult.FAIL;
-        if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return pilot.hijack().request(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
+        if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()==this)return pilot.switchSeat(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
         var owner=pilot.owner();
         if(owner!=null&&!owner.equals(player.getUUID())&&getPassengers().stream().noneMatch(e->owner.equals(e.getUUID())))return net.minecraft.world.InteractionResult.FAIL;

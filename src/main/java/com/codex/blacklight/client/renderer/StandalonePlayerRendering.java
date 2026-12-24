@@ -316,6 +316,10 @@ public final class StandalonePlayerRendering {
     @EventBusSubscriber(modid=BlacklightNeoMod.MOD_ID,value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)
     public static final class Registration {
         private Registration() { }
+        @SubscribeEvent public static void wingTextures(net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) {
+            event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
+                    com.codex.blacklight.client.model.SovereignWingModel::reloadGlow);
+        }
         @SubscribeEvent public static void layers(EntityRenderersEvent.AddLayers event) {
             com.codex.blacklight.client.model.BlockArmorModel.invalidate();
             com.codex.blacklight.client.model.MercerPlayerMesh.invalidate();

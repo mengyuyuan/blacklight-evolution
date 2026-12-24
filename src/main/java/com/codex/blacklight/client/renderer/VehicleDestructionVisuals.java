@@ -146,6 +146,7 @@ public final class VehicleDestructionVisuals {
             var head=mc.player.getEyePosition(partial);
             if(head.distanceToSqr(camera)<=8*8)focus=head;
         }
+        var frustum=com.codex.blacklight.client.ShaderPackCompat.shadowPass()?null:event.getFrustum();
         for(var s:SCENES){
             float age=world.getGameTime()-s.start+partial;
             float fade=VehicleDestruction.fade(s.kind,age);
@@ -165,6 +166,13 @@ public final class VehicleDestructionVisuals {
                 var b=parts.get(i).body();
                 float visible=b.visibility(camera,focus,partial);
                 if(b==s.wreck.hull())hullVisibility=visible;
+                // Off-screen steel can be expensive in a shader pack. Test the
+                // individual moving component, never the original explosion site.
+                // Keep debris, smoke, ground shadows, impacts and simulation live.
+                if(frustum!=null&&!frustum.isVisible(b.renderBounds(partial))){
+                    s.opacity[i]=0;
+                    continue;
+                }
                 float opacity=s.opacity[i]=visible*fade;
                 if(opacity>=1)solid=true;
                 else if(opacity>=1f/255)blended=true;

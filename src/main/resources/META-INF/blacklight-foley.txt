@@ -1,3 +1,25 @@
+Blacklight Ascension 1.60-sound.2  |  Sound design
+
+Current in-game mix
+1,073 effects edited from original non-musical sound effects generated with
+OpenAI Sound. The 43 source recordings were cut, layered, equalized and
+mastered offline. There are 14 loop edits, 10 stereo sky beds and 1,066
+mono files including the three original Blacklight metallic blade swings.
+blade_swing_1 through _3 are preserved from the project with their existing
+credits and playback gains. See art/weapon-audio/README.md.
+All 311 events are self-contained and require no network access at runtime.
+The per-asset credits and file hashes are in docs/assets/sound-1.60-02.json.
+
+黑光进化 1.60-sound.2 音效说明
+1,073 条音效使用 OpenAI Sound 生成的 43 段非音乐音效素材，经离线剪辑、
+分层、均衡和混音制作。沿用项目原有 3 条金属挥刀声及其来源说明。
+游戏运行时不生成音频，无需联网。逐条来源和摘要见源码的音效清单。
+以下为早期音效署名及未替换资源的来源。仅限原有文件，不能用于描述本次混音。
+
+Historical credits for earlier mixes and remaining unmodified assets
+The following notice is preserved for attribution. It does not describe
+the new edits above or confer an additional license on those edits.
+-----------------------------------------------------------------------
 Blacklight Ascension 1.60  |  Recorded effects and Foley
 The 852 new edits and 9 loops use CC0 / public-domain recordings.
 The three preserved blade_swing files are from the original Blacklight mix.

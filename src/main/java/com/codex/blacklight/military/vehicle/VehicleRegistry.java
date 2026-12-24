@@ -34,7 +34,15 @@ public final class VehicleRegistry {
         for(String id:new String[]{"autocannon_round","tank_he_shell","tank_ap_shell","military_fuel_can","vehicle_repair_parts","helicopter_cannon_round","helicopter_hellfire_missile","helicopter_70mm_rocket"})
             ALL.put(id,ITEMS.register(id,()->new SupplyItem(new Item.Properties(),id)));
         TABS.register("military_vehicles",()->CreativeModeTab.builder().title(Component.translatable("itemGroup.blacklight.military_vehicles"))
-                .icon(()->item("military_tank_chassis").getDefaultInstance()).displayItems((parameters,output)->ALL.forEach((id,value)->{if(!id.equals("military_fuel_can"))output.accept(value.get());})).build());
+                .icon(()->item("military_tank_chassis").getDefaultInstance()).displayItems((parameters,output)->{
+                    ALL.forEach((id,value)->{
+                        if(id.equals("military_fuel_can"))return;
+                        output.accept(value.get());
+                        // Both creative tabs reference the same registered items and player stacks.
+                        if(id.equals("autocannon_round"))output.accept(com.codex.blacklight.firearms.FirearmsRegistry.ammo("rocket_round"));
+                        if(id.equals("tank_ap_shell"))output.accept(com.codex.blacklight.firearms.FirearmsRegistry.ammo("machine_gun_round"));
+                    });
+                }).build());
     }
     private VehicleRegistry(){}
     /** Explicit logistics items keep normal use while Prototype combat owns empty hands. */
@@ -42,9 +50,12 @@ public final class VehicleRegistry {
             ||stack.getItem() instanceof com.codex.blacklight.military.aircraft.HelicopterChassisItem||stack.getItem() instanceof SupplyItem;}
     public static final class SupplyItem extends Item {
         private final String id;
-        SupplyItem(Properties properties,String id){super(properties);this.id=id;}
+        public SupplyItem(Properties properties,String id){super(properties);this.id=id;}
         @Override public void appendHoverText(ItemStack stack,net.minecraft.world.level.Level context,List<Component> tooltip,TooltipFlag flag){
-            super.appendHoverText(stack,context,tooltip,flag);tooltip.add(Component.translatable("tooltip.blacklight."+id));
+            super.appendHoverText(stack,context,tooltip,flag);
+            tooltip.add(Component.translatable("tooltip.blacklight."+id));
+            if(GROUND_AMMO.contains(id))tooltip.add(Component.translatable("tooltip.blacklight.recipe."+id)
+                    .withStyle(net.minecraft.ChatFormatting.GRAY));
         }
     }
     public static Item item(String id){var value=ALL.get(id);if(value==null)throw new IllegalArgumentException("Unknown vehicle item: "+id);return value.get();}
@@ -57,25 +68,38 @@ public final class VehicleRegistry {
             default->throw new IllegalArgumentException("Unknown chassis");
         };
     }
+    private static final java.util.Set<String> GROUND_AMMO=java.util.Set.of(
+            "autocannon_round","tank_he_shell","tank_ap_shell","machine_gun_round","rocket_round");
+    private static InteractionResult declined(Player player,String key,Object... args){
+        player.displayClientMessage(Component.translatable("message.blacklight.supply."+key,args),true);
+        return InteractionResult.FAIL;
+    }
     public static InteractionResult supply(Player player,MilitaryVehicle vehicle,InteractionHand hand){
         if(player==null||vehicle==null||hand!=InteractionHand.MAIN_HAND)return InteractionResult.PASS;
         var stack=player.getItemInHand(hand);var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
         if(!id.getNamespace().equals("blacklight"))return InteractionResult.PASS;
         String name=id.getPath();if(name.equals("military_fuel_can"))return InteractionResult.FAIL;
         boolean repair=name.equals("vehicle_repair_parts");
-        boolean ammunition=java.util.Set.of("autocannon_round","tank_he_shell","tank_ap_shell","machine_gun_round","rocket_round").contains(name);
+        boolean ammunition=GROUND_AMMO.contains(name);
         if(!ammunition&&!repair)return InteractionResult.PASS;
         if(stack.isEmpty()||stack.getCount()<=0)return InteractionResult.FAIL;
         if(vehicle.level().isClientSide)return InteractionResult.SUCCESS;
         double speed=vehicle.getDeltaMovement().horizontalDistanceSqr();
         if(!player.isAlive()||player.isSpectator()||vehicle.isRemoved()||vehicle.health()<=0||vehicle.level()!=player.level()
                 ||com.codex.blacklight.combat.CombatTargeting.distanceSquared(player.getEyePosition(),vehicle.getBoundingBox())>16
-                ||!Double.isFinite(speed)||speed>.0004)return InteractionResult.FAIL;
+                ||!Double.isFinite(speed))return InteractionResult.FAIL;
+        if(speed>.0004)return declined(player,"moving");
+        var capacity=vehicle.definition().ammunitionCapacities().get(name);
+        if(ammunition&&capacity==null)return declined(player,switch(vehicle.chassisId()){
+            case "tank" -> "tank";
+            case "apc" -> "apc";
+            default -> "none";
+        });
         int taken;
         if(repair)taken=vehicle.repair(20)>0?1:0;
-        else if(vehicle.definition().ammunitionCapacities().containsKey(name))taken=vehicle.inventory().addAmmunition(name,stack.getCount());
-        else return InteractionResult.FAIL;
-        if(taken==0)return InteractionResult.FAIL;
+        else taken=vehicle.inventory().addAmmunition(name,stack.getCount());
+        var label=stack.getHoverName();
+        if(taken==0)return repair?declined(player,"intact"):declined(player,"full",label,capacity);
         if(player.getAbilities().instabuild){
             // Player.interactOn restores creative counts only on the original hand-stack object.
             // Replace it with the actual remainder so a successful finite transfer stays spent.
@@ -83,13 +107,17 @@ public final class VehicleRegistry {
         }else stack.shrink(taken);
         player.getInventory().setChanged();
         if(player instanceof net.minecraft.server.level.ServerPlayer server)server.containerMenu.broadcastChanges();
-        vehicle.syncVehicleState();return InteractionResult.CONSUME;
+        vehicle.syncVehicleState();
+        if(ammunition)player.displayClientMessage(Component.translatable("message.blacklight.supply.loaded",
+                label,taken,vehicle.inventory().ammunition(name),capacity),true);
+        return InteractionResult.CONSUME;
     }
     public static final class ChassisItem extends Item {
         private final MilitaryFaction faction;private final String chassis;
         ChassisItem(Properties properties,MilitaryFaction faction,String chassis){super(properties);this.faction=faction;this.chassis=chassis;}
         @Override public void appendHoverText(ItemStack stack,net.minecraft.world.level.Level context,List<Component> tooltip,TooltipFlag flag){
             super.appendHoverText(stack,context,tooltip,flag);tooltip.add(Component.translatable("tooltip.blacklight.vehicle.place"));tooltip.add(Component.translatable("tooltip.blacklight.vehicle.supply"));
+            if(!chassis.equals("truck"))tooltip.add(Component.translatable("message.blacklight.supply."+chassis));
         }
         @Override public InteractionResult useOn(UseOnContext context){
             if(context.getLevel().isClientSide)return InteractionResult.SUCCESS;

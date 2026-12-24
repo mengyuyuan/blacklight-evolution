@@ -128,7 +128,7 @@ public final class BackspineQuill extends ThrowableItemProjectile {
             com.codex.blacklight.combat.QuillImpact.hit(player, living, site == null ? entry : site.point(),
                     direction, heavy(), volleySlot());
             if(wedge){
-                com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"consume.pierce",site.point(),.78F,1.18F);
+                com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"consume.pierce",site.point(),.31F,1.13F);
                 com.codex.blacklight.forge.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
                         com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_VOLLEY,.78F));
                 airImpactFeedback=false;
@@ -152,10 +152,11 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         if(level() instanceof net.minecraft.server.level.ServerLevel server){
             var state=server.getBlockState(hit.getBlockPos());
             var point=hit.getLocation().add(Vec3.atLowerCornerOf(hit.getDirection().getNormal()).scale(.035));
-            var material = state.getSoundType(server, hit.getBlockPos(), this);
             float gain = volleySlot() == 0 ? (heavy() ? .98F : .82F) : .24F;
-            server.playSound(null, point.x, point.y, point.z, material.getHitSound(), net.minecraft.sounds.SoundSource.PLAYERS,
-                    gain * material.getVolume(), material.getPitch() * (heavy() ? .84F : 1.16F));
+            var speed=getDeltaMovement();
+            if(speed.lengthSqr()<1.e-6)speed=Vec3.atLowerCornerOf(hit.getDirection().getNormal()).scale(-1);
+            com.codex.blacklight.combat.ContactAudio.terrain(getOwner() instanceof net.minecraft.server.level.ServerPlayer shooter?shooter:this,
+                    com.codex.blacklight.power.PowerForm.BACKSPINES,hit,speed,heavy()?1.4:1,gain,heavy()?.90:1.09,false);
             server.sendParticles(new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,state),
                     point.x,point.y,point.z,heavy()?13:5,.065,.065,.065,heavy()?.13:.06);
         }

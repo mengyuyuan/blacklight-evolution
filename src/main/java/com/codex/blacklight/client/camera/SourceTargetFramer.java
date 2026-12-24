@@ -1,43 +1,31 @@
 package com.codex.blacklight.client.camera;
 
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
-/** Source target framing approaches the half-angle between actor and victim.
- * Minecraft's differently sized entities use their actual bounds in that frame.
- * This class never selects a target or changes gameplay facing.
- */
+/** The orbit and movement use a single stabilized heading. Small motions
+ * inside the frame do not tug the camera or rotate the strafe basis. */
 final class SourceTargetFramer {
-    private double yaw,pitch;
-    private boolean tracking;
-    void reset(){tracking=false;}
-    Vec3 aim(Vec3 camera,Vec3 ordinary,LivingEntity player,net.minecraft.world.entity.Entity target,float partial,double dt) {
-        if(target==null){tracking=false;return ordinary;}
-        if(!tracking){yaw=SourceCameraOrbit.yaw(ordinary);pitch=SourceCameraOrbit.pitch(ordinary);tracking=true;}
-        boolean multipart=target instanceof LivingEntity living&&com.codex.blacklight.combat.CombatTargeting.multipart(living)
-                &&player instanceof net.minecraft.world.entity.player.Player;
-        AABB targetBounds=multipart?com.codex.blacklight.client.ClientTargetLock.focusBounds(target,partial):target.getBoundingBox();
-        Vec3 targetPosition=multipart?targetBounds.getCenter():target.getPosition(partial);
-        Vec3 centre=player.getPosition(partial).add(targetPosition).scale(.5).subtract(camera);
-        double reference=centre.horizontalDistanceSqr()>.001?SourceCameraOrbit.yaw(centre):yaw;
-        double minYaw=Double.POSITIVE_INFINITY,maxYaw=Double.NEGATIVE_INFINITY,minPitch=90,maxPitch=-90;
-        for(var entity:new net.minecraft.world.entity.Entity[]{player,target}) {
-            Vec3 shift=entity.getPosition(partial).subtract(entity.position());
-            AABB box=entity==target&&multipart?targetBounds:(entity==target?targetBounds:entity.getBoundingBox()).move(shift);
-            for(int x=0;x<2;x++)for(int y=0;y<2;y++)for(int z=0;z<2;z++) {
-                Vec3 delta=new Vec3(x==0?box.minX:box.maxX,y==0?box.minY:box.maxY,z==0?box.minZ:box.maxZ).subtract(camera);
-                if(delta.lengthSqr()<.01)continue;
-                double angle=Mth.wrapDegrees(SourceCameraOrbit.yaw(delta)-reference);
-                minYaw=Math.min(minYaw,angle);maxYaw=Math.max(maxYaw,angle);
-                double p=SourceCameraOrbit.pitch(delta);minPitch=Math.min(minPitch,p);maxPitch=Math.max(maxPitch,p);
-            }
-        }
-        if(minPitch<=maxPitch) {
-            yaw=SourceCameraMath.angle(yaw,reference+(minYaw+maxYaw)*.5,150,dt,5);
-            pitch=SourceCameraMath.approach(pitch,(minPitch+maxPitch)*.5,150,dt,5);
-        }
-        return Vec3.directionFromRotation((float)pitch,(float)yaw);
+    private SourceTargetFramer() {}
+
+    static SourceCameraOrbit.Pose follow(double yaw, double pitch, Vec3 offset, double dt) {
+        // Rapidly crossing the anchor must not spin the camera around. Avoid
+        // catch-up jumps after a pause, a shader hitch or an initial load.
+        double horizontal=offset.horizontalDistance();
+        if (!(horizontal>.85 && dt>0)) return new SourceCameraOrbit.Pose((float)yaw,(float)pitch);
+        double turn=Mth.wrapDegrees(SourceCameraOrbit.yaw(offset)-yaw);
+        if (!(Math.abs(turn)<85)) return new SourceCameraOrbit.Pose((float)yaw,(float)pitch);
+        double tilt=SourceCameraOrbit.pitch(offset);
+        if (!Double.isFinite(tilt)) return new SourceCameraOrbit.Pose((float)yaw,(float)pitch);
+        double t=Math.min(.05,dt);
+        double desiredYaw=yaw+turn-Mth.clamp(turn,-4,4);
+        // Limit vertical response at arm's length. Feet, head bob and a
+        // rapidly changing boss surface should stay inside one stable frame.
+        double desiredPitch=Mth.clamp(tilt,-63,65);
+        double dead=horizontal<3 ? 10 : 6;
+        desiredPitch-=Mth.clamp(desiredPitch-pitch,-dead,dead);
+        return new SourceCameraOrbit.Pose(
+                (float)Mth.wrapDegrees(SourceCameraMath.approach(yaw,desiredYaw,138,t,19)),
+                (float)SourceCameraMath.approach(pitch,desiredPitch,88,t,16));
     }
 }

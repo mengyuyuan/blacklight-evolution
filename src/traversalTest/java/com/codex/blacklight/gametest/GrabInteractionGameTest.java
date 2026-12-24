@@ -26,6 +26,9 @@ import java.util.UUID;
 
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class GrabInteractionGameTest {
+    // A queued action on this close cow is accepted on frame 30 (tick 10).
+    // Idle pickup still uses the full 26-tick settling clip.
+    private static final int CONTACT_TICK = 10;
     private static com.codex.blacklight.entity.BlacklightInfectedHost evolvedBody(net.minecraft.server.level.ServerLevel level,Vec3 pos){
         var mob=ModEntities.INFECTED_HOST.get().create(level);
         var tag=new net.minecraft.nbt.CompoundTag();mob.saveWithoutId(tag);
@@ -293,7 +296,7 @@ public final class GrabInteractionGameTest {
         var quoted=com.codex.blacklight.power.AssimilationSystem.quote(p,cow);
         ClawCombatSystem.handle(p,Action.GRAB);ClawCombatSystem.handle(p,Action.CONSUME);
         ClawCombatSystem.handle(p,Action.CONSUME);
-        tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS));
+        tick(p,CONTACT_TICK);
         h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.CONSUME&&cow.isAlive()&&p.getHealth()==10,"RC49 queued right click starts consume only after capture");
         tick(p,ConsumeSequence.completionTick(PowerForm.CLAWS,false,ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).variant())-1);
         h.assertTrue(cow.isAlive()&&p.getHealth()==10,"queue cannot shorten the consume sequence");
@@ -316,8 +319,8 @@ public final class GrabInteractionGameTest {
         h.runAfterDelay(delay,()->{
             tick(p,delay);
             ClawCombatSystem.handle(p,Action.CONSUME);
-            tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS)-delay-1);
-            h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.CAPTURE,"capture shortened at delay "+delay);
+            tick(p,CONTACT_TICK-delay-1);
+            h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.CAPTURE,"confirmation advanced before contact at delay "+delay);
             tick(p,1);
             h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE)==ConsumeVisual.CONSUME,"missed confirmation at delay "+delay);
             ConsumeSystem.cancel(p);cow.discard();
@@ -342,7 +345,10 @@ public final class GrabInteractionGameTest {
             ClawCombatSystem.handle(p,Action.GRAB_THROW_RELEASE);
             if (early) {
                 h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.GRAB_STAGE) == ConsumeVisual.CAPTURE,"tap during capture waits for the hand");
-                tick(p,ConsumeVisual.captureDuration(PowerForm.CLAWS));
+                tick(p,CONTACT_TICK-1);
+                h.assertTrue(ModAttachments.getData(p, ModAttachments.GRAB_STAGE) == ConsumeVisual.CAPTURE,
+                        "a buffered throw cannot start before contact");
+                tick(p,1);
             }
             p.setXRot(75);
             for(int age=1;age<GrabThrowMotion.RELEASE_TICK;age++){

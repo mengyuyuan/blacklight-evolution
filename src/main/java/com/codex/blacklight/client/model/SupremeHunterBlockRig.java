@@ -22,7 +22,7 @@ public final class SupremeHunterBlockRig {
     public static synchronized SupremeHunterBlockRig get(){if(instance==null)instance=new SupremeHunterBlockRig();return instance;}
     private SupremeHunterBlockRig(){
         String path="/assets/blacklight/models/supreme_hunter_block.json";
-        try(var in=java.util.Objects.requireNonNull(SupremeHunterBlockRig.class.getResourceAsStream(path));var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
+        try(var in=java.util.Objects.requireNonNull(com.codex.blacklight.util.CompactStreams.openRig(SupremeHunterBlockRig.class, path));var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
             var root=JsonParser.parseReader(reader).getAsJsonObject();
             if(root.get("schema").getAsInt()!=1)throw new IllegalArgumentException("schema");
             var bs=root.getAsJsonArray("bones");names=new String[bs.size()];parents=new int[bs.size()];pivots=new Vector3f[bs.size()];

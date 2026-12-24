@@ -6,19 +6,19 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "In Prototype mode, empty your main hand and approach a vehicle driven by enemy troops. Press Grab or Use on the hull, rear or roof. Catch a helicopter by its cockpit, wing or tail.$(br2)Hold Use to hang for up to 2 seconds. Release to climb or tap Jump to leap clear. Nearby troops may retaliate."
+      "text": "In Prototype mode, empty your main hand and tap Grab (default E) to climb aboard. Empty vehicles seat you directly. Before boarding, Use still delivers a heavy attack on the ground or in the air.$(br2)On enemy tanks, grip the hatch and tap Use (default right click) repeatedly. Release between taps to keep pulling."
     },
     {
       "type": "patchouli:text",
-      "text": "Three automatic pulls open the tank hatch. Listen for the muffled absorption after you drop inside and it shuts. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver.$(br2)Tap Attack at each gold prompt for a harder pull. Takeover timing stays the same. Sneak to let go. An airborne helicopter falls if you leave after consuming the pilot."
+      "text": "Keep tapping until the tank hatch gives way and you drop inside. Listen for the muffled absorption after the hatch shuts.$(br2)On helicopters, trucks and APCs, tap Use once within 5 seconds of securing your grip. Tap Attack at a gold prompt for a harder strike. You consume the pilot before climbing in. Trucks and APCs eject the driver."
     },
     {
       "type": "patchouli:text",
-      "text": "Control begins in the driver’s seat. Ground vehicles keep their damage and ammo. Look for supplies in base garages and convoys."
+      "text": "Release Use if it was already held. While waiting, jump or sneak to leave. Waiting too long releases your grip. A helicopter falls if you leave it in flight without a pilot.$(br2)Control begins in the driver’s seat. Ground vehicles keep their damage and ammo. Look for supplies in base garages and convoys."
     },
     {
       "type": "patchouli:text",
-      "text": "On a boardable helicopter, check the pilot seat and rotor clearance. Move to fly and turn, jump to climb, sprint to descend, sneak to leave. An occupied gunner seat handles weapons. The Bloodtox mission belongs to Futian even when exploring other districts or Los Angeles."
+      "text": "On a boardable helicopter, check the pilot seat and rotor clearance. Move to fly and turn, jump to climb, hold sneak (Shift) to descend and tap reload (R) to exit. An occupied gunner seat handles weapons. The Bloodtox mission belongs to Futian even when exploring other districts or Los Angeles."
     }
   ]
 }

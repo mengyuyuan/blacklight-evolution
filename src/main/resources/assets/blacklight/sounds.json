@@ -2442,6 +2442,7 @@
     "subtitle": "subtitle.blacklight.vehicle.helicopter_door"
   },
   "vehicle.helicopter_alarm": {
+    "subtitle": "subtitle.blacklight.vehicle.helicopter_alarm",
     "sounds": [
       {
         "name": "blacklight:vehicles/helicopter_alarm",
@@ -2757,6 +2758,7 @@
     ]
   },
   "vehicle.helicopter_startup": {
+    "subtitle": "subtitle.blacklight.vehicle.helicopter_startup",
     "sounds": [
       {
         "name": "blacklight:vehicles/helicopter_startup",
@@ -2767,6 +2769,7 @@
     ]
   },
   "vehicle.helicopter_winddown": {
+    "subtitle": "subtitle.blacklight.vehicle.helicopter_winddown",
     "sounds": [
       {
         "name": "blacklight:vehicles/helicopter_winddown",
@@ -2809,9 +2812,18 @@
   "hydra.death_whoosh": {
     "subtitle": "subtitle.blacklight.hydra.death_whoosh",
     "sounds": [
-      "blacklight:infection/swing_1",
-      "blacklight:infection/swing_2",
-      "blacklight:infection/swing_3"
+      {
+        "name": "blacklight:field/hydra/death_whoosh_1",
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/hydra/death_whoosh_2",
+        "attenuation_distance": 52
+      },
+      {
+        "name": "blacklight:field/hydra/death_whoosh_3",
+        "attenuation_distance": 52
+      }
     ]
   },
   "hydra.death_debris": {
@@ -4663,8 +4675,20 @@
     "subtitle": "subtitle.blacklight.consume.body_land",
     "sounds": [
       {
-        "name": "blacklight:consume.body_land_stone",
-        "type": "event"
+        "name": "blacklight:field/consume/body_land_1",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/consume/body_land_2",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/consume/body_land_3",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/consume/body_land_4",
+        "attenuation_distance": 22
       }
     ]
   },
@@ -4672,8 +4696,16 @@
     "subtitle": "subtitles.blacklight.greene.summons",
     "sounds": [
       {
-        "name": "blacklight:infection.hunter_roar",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/summons_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/summons_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/summons_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4681,8 +4713,16 @@
     "subtitle": "subtitles.blacklight.greene.pierce",
     "sounds": [
       {
-        "name": "blacklight:consume.pierce",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/pierce_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/pierce_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/pierce_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4690,8 +4730,16 @@
     "subtitle": "subtitles.blacklight.greene.drain",
     "sounds": [
       {
-        "name": "blacklight:consume.absorb_hunter",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/drain_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/drain_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/drain_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4699,8 +4747,16 @@
     "subtitle": "subtitles.blacklight.greene.weave",
     "sounds": [
       {
-        "name": "blacklight:consume.weave",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/weave_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/weave_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/weave_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4708,8 +4764,16 @@
     "subtitle": "subtitles.blacklight.greene.split",
     "sounds": [
       {
-        "name": "blacklight:consume.tear",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/split_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/split_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/split_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4717,8 +4781,16 @@
     "subtitle": "subtitles.blacklight.greene.ascend",
     "sounds": [
       {
-        "name": "blacklight:greene.projectile_biomass_loop",
-        "type": "event"
+        "name": "blacklight:field/greene/molt/ascend_1",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/ascend_2",
+        "attenuation_distance": 42
+      },
+      {
+        "name": "blacklight:field/greene/molt/ascend_3",
+        "attenuation_distance": 42
       }
     ]
   },
@@ -4905,6 +4977,7 @@
     ]
   },
   "greene.sonic.ping": {
+    "subtitle": "subtitle.blacklight.greene.sonic.ping",
     "sounds": [
       {
         "name": "blacklight:greene/sonic/ping",
@@ -4913,6 +4986,7 @@
     ]
   },
   "greene.sonic.howl": {
+    "subtitle": "subtitle.blacklight.greene.sonic.howl",
     "sounds": [
       {
         "name": "blacklight:greene/sonic/howl",
@@ -5631,6 +5705,1884 @@
       {
         "attenuation_distance": 24,
         "name": "blacklight:field/defense/shield/parry_5"
+      }
+    ]
+  },
+  "move.jump_ready": {
+    "subtitle": "subtitle.blacklight.move.jump_ready",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/jump_ready_1",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/jump_ready_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/jump_ready_3",
+        "attenuation_distance": 14
+      }
+    ]
+  },
+  "move.jump": {
+    "subtitle": "subtitle.blacklight.move.jump",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/jump_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/jump_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/jump_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/jump_4",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "move.dash": {
+    "subtitle": "subtitle.blacklight.move.dash",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/dash_1",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/dash_2",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/dash_3",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/dash_4",
+        "attenuation_distance": 22
+      }
+    ]
+  },
+  "move.wall_start": {
+    "subtitle": "subtitle.blacklight.move.wall_start",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wall_start_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/wall_start_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/wall_start_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "move.wall_step": {
+    "subtitle": "subtitle.blacklight.move.wall_step",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wall_step_1",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/wall_step_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/wall_step_3",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/wall_step_4",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/wall_step_5",
+        "attenuation_distance": 14
+      }
+    ]
+  },
+  "move.vault": {
+    "subtitle": "subtitle.blacklight.move.vault",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/vault_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/vault_2",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/vault_3",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/vault_4",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "move.glide": {
+    "subtitle": "subtitle.blacklight.move.glide",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/glide_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/glide_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/glide_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "move.sprint": {
+    "subtitle": "subtitle.blacklight.move.sprint",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/sprint_1",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/sprint_2",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/sprint_3",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/sprint_4",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "move.stride": {
+    "subtitle": "subtitle.blacklight.move.stride",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/stride_1",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/stride_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/stride_3",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/stride_4",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/move/stride_5",
+        "attenuation_distance": 14
+      }
+    ]
+  },
+  "move.water": {
+    "subtitle": "subtitle.blacklight.move.water",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/water_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/water_2",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/water_3",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/water_4",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "move.brake": {
+    "subtitle": "subtitle.blacklight.move.brake",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/brake_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/brake_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/brake_3",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/brake_4",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "move.collision": {
+    "subtitle": "subtitle.blacklight.move.collision",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/collision_1",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/collision_2",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/collision_3",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/collision_4",
+        "attenuation_distance": 22
+      }
+    ]
+  },
+  "move.land": {
+    "subtitle": "subtitle.blacklight.move.land",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/land_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/land_2",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/land_3",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/move/land_4",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "move.land_heavy": {
+    "subtitle": "subtitle.blacklight.move.land_heavy",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/land_heavy_1",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/move/land_heavy_2",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/move/land_heavy_3",
+        "attenuation_distance": 28
+      },
+      {
+        "name": "blacklight:field/move/land_heavy_4",
+        "attenuation_distance": 28
+      }
+    ]
+  },
+  "move.land_crater": {
+    "subtitle": "subtitle.blacklight.move.land_crater",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/land_crater_1",
+        "attenuation_distance": 44
+      },
+      {
+        "name": "blacklight:field/move/land_crater_2",
+        "attenuation_distance": 44
+      },
+      {
+        "name": "blacklight:field/move/land_crater_3",
+        "attenuation_distance": 44
+      },
+      {
+        "name": "blacklight:field/move/land_crater_4",
+        "attenuation_distance": 44
+      }
+    ]
+  },
+  "move.wing_open": {
+    "subtitle": "subtitle.blacklight.move.wing_open",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_open_1",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/wing_open_2",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/wing_open_3",
+        "attenuation_distance": 22
+      }
+    ]
+  },
+  "move.wing_fold": {
+    "subtitle": "subtitle.blacklight.move.wing_fold",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_fold_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/wing_fold_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/move/wing_fold_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "move.wing_flap": {
+    "subtitle": "subtitle.blacklight.move.wing_flap",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_flap_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_flap_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_flap_3",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_flap_4",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_flap_5",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "move.wing_launch": {
+    "subtitle": "subtitle.blacklight.move.wing_launch",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_launch_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_launch_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/wing_launch_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "move.wing_boost": {
+    "subtitle": "subtitle.blacklight.move.wing_boost",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_boost_1",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/wing_boost_2",
+        "attenuation_distance": 22
+      },
+      {
+        "name": "blacklight:field/move/wing_boost_3",
+        "attenuation_distance": 22
+      }
+    ]
+  },
+  "move.wing_brake": {
+    "subtitle": "subtitle.blacklight.move.wing_brake",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_brake_1",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/wing_brake_2",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/wing_brake_3",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "move.wing_sonic": {
+    "subtitle": "subtitle.blacklight.move.wing_sonic",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/wing_sonic_1",
+        "attenuation_distance": 56
+      },
+      {
+        "name": "blacklight:field/move/wing_sonic_2",
+        "attenuation_distance": 56
+      },
+      {
+        "name": "blacklight:field/move/wing_sonic_3",
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "move.dive_start": {
+    "subtitle": "subtitle.blacklight.move.dive_start",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/dive_start_1",
+        "attenuation_distance": 26
+      },
+      {
+        "name": "blacklight:field/move/dive_start_2",
+        "attenuation_distance": 26
+      },
+      {
+        "name": "blacklight:field/move/dive_start_3",
+        "attenuation_distance": 26
+      }
+    ]
+  },
+  "defense.shield.rebuild": {
+    "subtitle": "subtitle.blacklight.defense.shield.rebuild",
+    "sounds": [
+      {
+        "name": "blacklight:field/defense/shield/rebuild_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/defense/shield/rebuild_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/defense/shield/rebuild_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "sense.open": {
+    "subtitle": "subtitle.blacklight.sense.open",
+    "sounds": [
+      {
+        "name": "blacklight:field/sense/open_1",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/sense/open_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/sense/open_3",
+        "attenuation_distance": 14
+      }
+    ]
+  },
+  "sense.close": {
+    "subtitle": "subtitle.blacklight.sense.close",
+    "sounds": [
+      {
+        "name": "blacklight:field/sense/close_1",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/sense/close_2",
+        "attenuation_distance": 14
+      },
+      {
+        "name": "blacklight:field/sense/close_3",
+        "attenuation_distance": 14
+      }
+    ]
+  },
+  "focus.lock": {
+    "subtitle": "subtitle.blacklight.focus.lock",
+    "sounds": [
+      {
+        "name": "blacklight:field/focus/lock_1",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "blacklight:field/focus/lock_2",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "blacklight:field/focus/lock_3",
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "focus.switch": {
+    "subtitle": "subtitle.blacklight.focus.switch",
+    "sounds": [
+      {
+        "name": "blacklight:field/focus/switch_1",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "blacklight:field/focus/switch_2",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "blacklight:field/focus/switch_3",
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "vehicle.boarding_grab": {
+    "subtitle": "subtitle.blacklight.vehicle.boarding_grab",
+    "sounds": [
+      {
+        "name": "blacklight:field/vehicle/boarding_grab_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_grab_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_grab_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "vehicle.boarding_kick": {
+    "subtitle": "subtitle.blacklight.vehicle.boarding_kick",
+    "sounds": [
+      {
+        "name": "blacklight:field/vehicle/boarding_kick_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_kick_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_kick_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "vehicle.boarding_ready": {
+    "subtitle": "subtitle.blacklight.vehicle.boarding_ready",
+    "sounds": [
+      {
+        "name": "blacklight:field/vehicle/boarding_ready_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_ready_2",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "blacklight:field/vehicle/boarding_ready_3",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "move.air_pass": {
+    "subtitle": "subtitle.blacklight.move.air_pass",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/air_pass_1",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/air_pass_2",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/air_pass_3",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/air_pass_4",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "blacklight:field/move/air_pass_5",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "move.air_slam": {
+    "subtitle": "subtitle.blacklight.move.air_slam",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/air_slam_1",
+        "attenuation_distance": 25
+      },
+      {
+        "name": "blacklight:field/move/air_slam_2",
+        "attenuation_distance": 25
+      },
+      {
+        "name": "blacklight:field/move/air_slam_3",
+        "attenuation_distance": 25
+      },
+      {
+        "name": "blacklight:field/move/air_slam_4",
+        "attenuation_distance": 25
+      }
+    ]
+  },
+  "move.air_chase": {
+    "subtitle": "subtitle.blacklight.move.air_chase",
+    "sounds": [
+      {
+        "name": "blacklight:field/move/air_chase_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/air_chase_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:field/move/air_chase_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.stone": {
+    "subtitle": "subtitle.blacklight.weapon.none.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.wood": {
+    "subtitle": "subtitle.blacklight.weapon.none.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.metal": {
+    "subtitle": "subtitle.blacklight.weapon.none.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.glass": {
+    "subtitle": "subtitle.blacklight.weapon.none.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.earth": {
+    "subtitle": "subtitle.blacklight.weapon.none.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.none.soft": {
+    "subtitle": "subtitle.blacklight.weapon.none.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/none/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/none/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.none.bone": {
+    "subtitle": "subtitle.blacklight.weapon.none.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/none/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/none/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.stone": {
+    "subtitle": "subtitle.blacklight.weapon.claws.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.wood": {
+    "subtitle": "subtitle.blacklight.weapon.claws.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.metal": {
+    "subtitle": "subtitle.blacklight.weapon.claws.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.glass": {
+    "subtitle": "subtitle.blacklight.weapon.claws.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.earth": {
+    "subtitle": "subtitle.blacklight.weapon.claws.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.claws.soft": {
+    "subtitle": "subtitle.blacklight.weapon.claws.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/claws/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/claws/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.claws.bone": {
+    "subtitle": "subtitle.blacklight.weapon.claws.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/claws/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/claws/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.stone": {
+    "subtitle": "subtitle.blacklight.weapon.blade.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.wood": {
+    "subtitle": "subtitle.blacklight.weapon.blade.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.metal": {
+    "subtitle": "subtitle.blacklight.weapon.blade.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.glass": {
+    "subtitle": "subtitle.blacklight.weapon.blade.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.earth": {
+    "subtitle": "subtitle.blacklight.weapon.blade.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.blade.soft": {
+    "subtitle": "subtitle.blacklight.weapon.blade.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blade/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blade/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.blade.bone": {
+    "subtitle": "subtitle.blacklight.weapon.blade.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blade/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/blade/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.stone": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.wood": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.metal": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.glass": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.earth": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.hammerfists.soft": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/hammerfists/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/hammerfists/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.hammerfists.bone": {
+    "subtitle": "subtitle.blacklight.weapon.hammerfists.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/hammerfists/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/hammerfists/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.stone": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.wood": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.metal": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.glass": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.earth": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.whipfist.soft": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/whipfist/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/whipfist/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.whipfist.bone": {
+    "subtitle": "subtitle.blacklight.weapon.whipfist.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/whipfist/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/whipfist/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.stone": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.wood": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.metal": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.glass": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.earth": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.muscle_mass.soft": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.muscle_mass.bone": {
+    "subtitle": "subtitle.blacklight.weapon.muscle_mass.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/muscle_mass/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/muscle_mass/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.stone": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.wood": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.metal": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.glass": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.earth": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.tendrils.soft": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/tendrils/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/tendrils/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.tendrils.bone": {
+    "subtitle": "subtitle.blacklight.weapon.tendrils.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/tendrils/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/tendrils/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.stone": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/stone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/stone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/stone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.wood": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/wood_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/wood_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/wood_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.metal": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/metal_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/metal_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/metal_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.glass": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/glass_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/glass_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/glass_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.earth": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/earth_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/earth_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/earth_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.backspines.soft": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/backspines/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/backspines/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.backspines.bone": {
+    "subtitle": "subtitle.blacklight.weapon.backspines.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/backspines/bone_1",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/bone_2",
+        "attenuation_distance": 24
+      },
+      {
+        "name": "blacklight:contact/backspines/bone_3",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "weapon.round.stone": {
+    "subtitle": "subtitle.blacklight.weapon.round.stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/stone_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/stone_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/stone_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.wood": {
+    "subtitle": "subtitle.blacklight.weapon.round.wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/wood_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/wood_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/wood_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.metal": {
+    "subtitle": "subtitle.blacklight.weapon.round.metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/metal_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/metal_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/metal_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.glass": {
+    "subtitle": "subtitle.blacklight.weapon.round.glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/glass_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/glass_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/glass_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.earth": {
+    "subtitle": "subtitle.blacklight.weapon.round.earth",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/earth_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/earth_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/earth_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.soft": {
+    "subtitle": "subtitle.blacklight.weapon.round.soft",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/soft_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/soft_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/soft_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.bone": {
+    "subtitle": "subtitle.blacklight.weapon.round.bone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/bone_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/bone_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/bone_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.round.flesh": {
+    "subtitle": "subtitle.blacklight.weapon.round.flesh",
+    "sounds": [
+      {
+        "name": "blacklight:contact/round/flesh_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/flesh_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/round/flesh_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.edge.scrape_stone": {
+    "subtitle": "subtitle.blacklight.weapon.edge.scrape_stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/edge/scrape_stone_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_stone_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_stone_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.edge.scrape_wood": {
+    "subtitle": "subtitle.blacklight.weapon.edge.scrape_wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/edge/scrape_wood_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_wood_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_wood_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.edge.scrape_metal": {
+    "subtitle": "subtitle.blacklight.weapon.edge.scrape_metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/edge/scrape_metal_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_metal_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_metal_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.edge.scrape_glass": {
+    "subtitle": "subtitle.blacklight.weapon.edge.scrape_glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/edge/scrape_glass_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_glass_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/edge/scrape_glass_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.blunt.scrape_stone": {
+    "subtitle": "subtitle.blacklight.weapon.blunt.scrape_stone",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blunt/scrape_stone_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_stone_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_stone_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.blunt.scrape_wood": {
+    "subtitle": "subtitle.blacklight.weapon.blunt.scrape_wood",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blunt/scrape_wood_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_wood_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_wood_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.blunt.scrape_metal": {
+    "subtitle": "subtitle.blacklight.weapon.blunt.scrape_metal",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blunt/scrape_metal_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_metal_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_metal_3",
+        "attenuation_distance": 18
+      }
+    ]
+  },
+  "weapon.blunt.scrape_glass": {
+    "subtitle": "subtitle.blacklight.weapon.blunt.scrape_glass",
+    "sounds": [
+      {
+        "name": "blacklight:contact/blunt/scrape_glass_1",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_glass_2",
+        "attenuation_distance": 18
+      },
+      {
+        "name": "blacklight:contact/blunt/scrape_glass_3",
+        "attenuation_distance": 18
       }
     ]
   }

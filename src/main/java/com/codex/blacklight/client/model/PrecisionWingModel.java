@@ -19,7 +19,27 @@ import org.joml.Vector3f;
  * IO is shared once; per-draw work uses UV-safe LOD surfaces without per-vertex normalization. */
 public final class PrecisionWingModel implements WingSurface {
     private record Mesh(int part,ResourceLocation color,ResourceLocation glow,float[] vertices,int[] indices,int[] emission){}
-    private record LodMesh(int part,ResourceLocation color,ResourceLocation glow,float[] vertices,float[] weights,int[] indices,int[] emission){}
+    private record LodMesh(int part,ResourceLocation color,ResourceLocation glow,float[] vertices,float[] weights,
+                           int[] indices,int[] emission,int[] colorQuads,int[] glowQuads){}
+    private final int[] packedNormals;
+    private boolean normalsReady;
+
+    /** Keep position references separate from the two UV channels. The final
+     * repeated triangle corner is baked once, not rebuilt on every render. */
+    static int[] quadCorners(float[] vertices,int[] faces,int channel){
+        if(faces.length%3!=0)throw new IllegalArgumentException("Incomplete wing triangles");
+        int[] result=new int[faces.length/3*16];
+        for(int i=0,w=0;i<faces.length;i+=3){
+            for(int k=0;k<4;k++){
+                int id=faces[i+Math.min(k,2)],uv=id*10+channel;
+                result[w++]=id*6;
+                result[w++]=id;
+                result[w++]=Float.floatToRawIntBits(vertices[uv]);
+                result[w++]=Float.floatToRawIntBits(vertices[uv+1]);
+            }
+        }
+        return result;
+    }
     private record ClusterKey(int gx,int gy,int gz,int uvBucket){}
     private static final float LOD_STANDARD_CELL = 0.05F;
     private static final float LOD_SHADER_CELL = 0.07F;
@@ -66,6 +86,10 @@ public final class PrecisionWingModel implements WingSurface {
         }
         for(var lod:Loaded.LOD_STANDARD)lodStandardPrepared.add(new float[lod.vertices.length/10*6]);
         for(var lod:Loaded.LOD_SHADER)lodShaderPrepared.add(new float[lod.vertices.length/10*6]);
+        int longest=0;
+        for(var view:lodStandardPrepared)longest=Math.max(longest,view.length/6);
+        for(var view:lodShaderPrepared)longest=Math.max(longest,view.length/6);
+        packedNormals=new int[longest];
         for(int p=0;p<3;p++)if(minX[p]<=maxX[p])shadowBoxes[p]=buildShadowBox(minX[p],minY[p],minZ[p],maxX[p],maxY[p],maxZ[p]);
         for(int side=0;side<2;side++){
             float sign=side==0?1:-1;
@@ -178,7 +202,8 @@ public final class PrecisionWingModel implements WingSurface {
         }
         int[] indices=remapFaces(m.indices,v2c);
         int[] emission=m.emission.length>0?remapFaces(m.emission,v2c):m.emission;
-        return new LodMesh(m.part,m.color,m.glow,verts,weights,indices,emission);
+        return new LodMesh(m.part,m.color,m.glow,verts,weights,indices,emission,
+                quadCorners(verts,indices,6),quadCorners(verts,emission,8));
     }
     private static int[] remapFaces(int[] src,int[] v2c){
         if(src.length==0)return src;
@@ -340,12 +365,24 @@ public final class PrecisionWingModel implements WingSurface {
         var xyzList=lastShaderActive?lodShaderPrepared:lodStandardPrepared;
         for(int s=0;s<lods.size();s++){
             var lod=lods.get(s);var xyz=xyzList.get(s);
-            emitLod(lod.vertices,xyz,lod.indices,false,buffers.getBuffer(RenderType.entityCutoutNoCull(lod.color)),light);
-            if(lod.emission.length>0)emitLod(lod.vertices,xyz,lod.emission,true,buffers.getBuffer(RenderType.eyes(lod.glow)),LightTexture.FULL_BRIGHT);
+            normalsReady=false;
+            emitLod(lod.vertices,xyz,lod.indices,lod.colorQuads,false,buffers.getBuffer(RenderType.entityCutoutNoCull(lod.color)),light);
+            if(lod.emission.length>0)emitLod(lod.vertices,xyz,lod.emission,lod.glowQuads,true,buffers.getBuffer(RenderType.eyes(lod.glow)),LightTexture.FULL_BRIGHT);
         }
     }
-    private static void emitLod(float[] verts,float[] xyz,int[] faces,boolean glow,VertexConsumer output,int light){
+    private void emitLod(float[] verts,float[] xyz,int[] faces,int[] corners,boolean glow,VertexConsumer output,int light){
         int tint=glow?0xFF381F1F:-1,uvOffset=glow?8:6;
+        try(var batch=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(output)){
+            if(batch!=null){
+                if(!normalsReady){
+                    for(int a=3,i=0;a<xyz.length;a+=6,i++)
+                        packedNormals[i]=com.codex.blacklight.client.renderer.ShaderQuads.normal(xyz[a],xyz[a+1],xyz[a+2]);
+                    normalsReady=true;
+                }
+                batch.skin(xyz,packedNormals,corners,tint,OverlayTexture.NO_OVERLAY,light);
+                return;
+            }
+        }
         float cr=((tint>>16)&255)/255F,cg=((tint>>8)&255)/255F,cb=(tint&255)/255F,ca=((tint>>>24)&255)/255F;
         for(int f=0;f<faces.length;f+=3){
             int i0=faces[f],i1=faces[f+1],i2=faces[f+2];

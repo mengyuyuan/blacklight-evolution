@@ -184,35 +184,37 @@ final class VehicleWreckEffects {
             fade*=hullVisibility;
             var glow=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
             var out=buffers.getBuffer(glow);
-            stack.pushPose();
-            try{
-                var p=hull.position(alpha).subtract(eye);
-                stack.translate(p.x,p.y,p.z);
-                stack.mulPose(hull.orientation(alpha));
-                var center=hull.shape().center;
-                stack.translate(-center.x,-center.y,-center.z);
-                if(type==Chassis.TANK&&age>=burst)ring(stack,out,fade,light,flame);
-                VehicleWreckDamage.draw(stack,out,type,s,age,fade,light,flame);
-                if(!wet){
-                    float u=(age-burst)/7;
-                    if(u>=0&&u<1)jet(stack,out,u);
-                    if(type==Chassis.UAV&&age<22)arc(stack,out,age);
-                    if(type==Chassis.APC&&flame>0)rupture(stack,out,flame,age);
+            try(var page=ShaderQuads.beginModel(out)){
+                stack.pushPose();
+                try{
+                    var p=hull.position(alpha).subtract(eye);
+                    stack.translate(p.x,p.y,p.z);
+                    stack.mulPose(hull.orientation(alpha));
+                    var center=hull.shape().center;
+                    stack.translate(-center.x,-center.y,-center.z);
+                    if(type==Chassis.TANK&&age>=burst)ring(stack,out,fade,light,flame);
+                    VehicleWreckDamage.draw(stack,out,type,s,age,fade,light,flame);
+                    if(!wet){
+                        float u=(age-burst)/7;
+                        if(u>=0&&u<1)jet(stack,out,u);
+                        if(type==Chassis.UAV&&age<22)arc(stack,out,age);
+                        if(type==Chassis.APC&&flame>0)rupture(stack,out,flame,age);
+                    }
+                }finally{stack.popPose();}
+                if(!wet&&ignition!=null){
+                    ArmorBlast.wreck(stack,out,ignition.subtract(eye),plume,foot.subtract(eye),
+                            type,signature,age-burst,true,light);
+                    if(rearPort!=null)ArmorBlast.plume(stack,out,rearPort.subtract(eye),rearJet,
+                            age-11,.83,1.27,signature+18,false,light,19);
                 }
-            }finally{stack.popPose();}
-            if(!wet&&ignition!=null){
-                ArmorBlast.wreck(stack,out,ignition.subtract(eye),plume,foot.subtract(eye),
-                        type,signature,age-burst,true,light);
-                if(rearPort!=null)ArmorBlast.plume(stack,out,rearPort.subtract(eye),rearJet,
-                        age-11,.83,1.27,signature+18,false,light,19);
-            }
-            if(!wet)for(var spark:sparks){
-                double t=Math.max(0,wreck.age()+alpha-1-spark.tick);
-                double radius=.021*(1-t/spark.life);
-                if(radius<=.001||t<=.01)continue;
-                var from=spark.at(Math.max(0,t-.58)).subtract(eye);
-                var to=spark.at(t).subtract(eye);
-                GunplayGeometry.rod(stack,out,from,to,radius*.22,radius,t<spark.life*.36?0xffffef9b:0xffff8c26,LightTexture.FULL_BRIGHT);
+                if(!wet)for(var spark:sparks){
+                    double t=Math.max(0,wreck.age()+alpha-1-spark.tick);
+                    double radius=.021*(1-t/spark.life);
+                    if(radius<=.001||t<=.01)continue;
+                    var from=spark.at(Math.max(0,t-.58)).subtract(eye);
+                    var to=spark.at(t).subtract(eye);
+                    GunplayGeometry.rod(stack,out,from,to,radius*.22,radius,t<spark.life*.36?0xffffef9b:0xffff8c26,LightTexture.FULL_BRIGHT);
+                }
             }
             buffers.endBatch(glow);
         }
@@ -222,8 +224,11 @@ final class VehicleWreckEffects {
         if(hot||fireColumn){
             if(hot&&!near){
                 var pass=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
-                ArmorBlast.wreck(stack,buffers.getBuffer(pass),ignition.subtract(eye),plume,
-                        foot.subtract(eye),type,signature,age-burst,false,light);
+                var out=buffers.getBuffer(pass);
+                try(var page=ShaderQuads.beginModel(out)){
+                    ArmorBlast.wreck(stack,out,ignition.subtract(eye),plume,
+                            foot.subtract(eye),type,signature,age-burst,false,light);
+                }
                 buffers.endBatch(pass);
             }
             var gas=new ArmorCloud(stack,buffers,.12f+.88f*hullVisibility);

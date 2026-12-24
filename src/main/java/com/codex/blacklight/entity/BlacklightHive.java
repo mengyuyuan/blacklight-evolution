@@ -55,6 +55,12 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     @Override protected void registerGoals(){}
     @Override protected boolean shouldDespawnInPeaceful(){return false;}
     @Override public boolean isPushable(){return false;}
+
+    @Override protected void checkSupportingBlock(boolean grounded, net.minecraft.world.phys.Vec3 movement) {
+        if (grounded && movement != null && movement.x == 0 && movement.y == 0 && movement.z == 0
+                && com.codex.blacklight.infection.HiveSupport.currentSupport(this)) return;
+        super.checkSupportingBlock(grounded, movement);
+    }
     @Override public void knockback(double strength,double x,double z){}
     @Override public void push(double x,double y,double z){}
     private boolean takeHiveHit(DamageSource source,float amount){
@@ -249,8 +255,22 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         }
     }
     @Override public void remove(RemovalReason reason){boss.removeAllPlayers();super.remove(reason);}
-    @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putBoolean("BlacklightRewarded",rewarded);tag.putFloat("BlacklightGrowth",growth());tag.putInt("BlacklightWaves",waves);tag.putInt("BlacklightWaveCooldown",cooldown);if(broodStage>=0)tag.putInt("BlacklightBroodStage",broodStage);if(brood>=0)tag.putString("BlacklightBrood",BROOD_KEYS[brood]);}
-    @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);getPersistentData().remove("BlacklightColossusEvolution");getPersistentData().remove("BlacklightHiveAcceleration");getPersistentData().remove("BlacklightHiveAccelerationHost");rewarded=tag.getBoolean("BlacklightRewarded");setGrowth(tag.contains("BlacklightGrowth")?tag.getFloat("BlacklightGrowth"):1F);entityData.set(GROWTH,serverGrowth);refreshDimensions();waves=Math.max(0,tag.getInt("BlacklightWaves"));cooldown=net.minecraft.util.Mth.clamp(tag.getInt("BlacklightWaveCooldown"),0,240);broodStage=tag.contains("BlacklightBroodStage")?tag.getInt("BlacklightBroodStage"):-1;brood=java.util.Arrays.asList(BROOD_KEYS).indexOf(tag.getString("BlacklightBrood"));applyBroodName();}
+    @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putBoolean("BlacklightRewarded",rewarded);tag.putFloat("BlacklightGrowth",growth());tag.putInt("BlacklightWaves",waves);tag.putInt("BlacklightWaveCooldown",cooldown);if(broodStage>=0)tag.putInt("BlacklightBroodStage",broodStage);if(brood>=0)tag.putString("BlacklightBrood",BROOD_KEYS[brood]);
+        // Keep only the active post-release interval. Unloaded time does not advance growth.
+        long age = level().getGameTime() - entityData.get(HATCHED);
+        if (!pendingHatch && waves > 0 && age >= RELEASE_TICK && age < OPEN_TICKS + SHRINK_TICKS) {
+            tag.putInt("BlacklightPostHatchAge", (int) age);
+        } else {
+            tag.remove("BlacklightPostHatchAge");
+        }
+    }
+    @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);getPersistentData().remove("BlacklightColossusEvolution");getPersistentData().remove("BlacklightHiveAcceleration");getPersistentData().remove("BlacklightHiveAccelerationHost");rewarded=tag.getBoolean("BlacklightRewarded");setGrowth(tag.contains("BlacklightGrowth")?tag.getFloat("BlacklightGrowth"):1F);entityData.set(GROWTH,serverGrowth);refreshDimensions();waves=Math.max(0,tag.getInt("BlacklightWaves"));cooldown=net.minecraft.util.Mth.clamp(tag.getInt("BlacklightWaveCooldown"),0,240);broodStage=tag.contains("BlacklightBroodStage")?tag.getInt("BlacklightBroodStage"):-1;brood=java.util.Arrays.asList(BROOD_KEYS).indexOf(tag.getString("BlacklightBrood"));applyBroodName();
+        // A previous release must shrink before it can open again. Never replay its payout.
+        int age = tag.getInt("BlacklightPostHatchAge");
+        pendingHatch = false;
+        entityData.set(HATCHED, waves > 0 && age >= RELEASE_TICK && age < OPEN_TICKS + SHRINK_TICKS
+                ? level().getGameTime() - age : -1000L);
+    }
     public int waves(){return waves;}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar c){c.add(new AnimationController<>(this,"core",0,s->s.setAndContinue(RawAnimation.begin().thenLoop("idle"))));}
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return cache;}

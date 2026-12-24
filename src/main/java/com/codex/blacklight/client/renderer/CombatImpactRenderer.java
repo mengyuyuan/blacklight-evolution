@@ -32,7 +32,7 @@ public final class CombatImpactRenderer {
         if(p.ground()&&range>64+p.radius()*1.2)return;
         float detail=com.codex.blacklight.client.PresentationSettings.effects();
         if(p.ground()&&!p.slash()){
-            com.codex.blacklight.client.audio.MovementAudio.ground(p.x(),p.y(),p.z(),p.radius());
+            if(p.movementImpulse())com.codex.blacklight.client.audio.MovementAudio.ground(p.x(),p.y(),p.z(),p.radius());
             if(CityImpactVisuals.accept(p,started)||detail<=0)return;
         }
         int rays=Math.max(2,Math.round((range>28?6:13)*detail));

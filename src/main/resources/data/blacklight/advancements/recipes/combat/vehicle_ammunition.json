@@ -1,0 +1,26 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "gunpowder": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "minecraft:gunpowder"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "blacklight:machine_gun_round",
+      "blacklight:tank_he_shell",
+      "blacklight:tank_ap_shell",
+      "blacklight:autocannon_round",
+      "blacklight:rocket_round"
+    ]
+  }
+}

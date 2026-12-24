@@ -109,11 +109,35 @@ public final class BoardingPath {
         // weight on the sill, then slide across to the real pilot seat.
         float u=t-b.extract();
         var sill=b.port().add(.073*s,-.394,.031);
-        var crossing=root.lerp(sill,ease(u,0,4.84f)).add(0,.074*peak(u,.17f,3.11f,5.59f),0);
-        return crossing.lerp(b.controlSeat(),ease(u,2.94f,b.complete()-b.extract()-1));
+        var crossing=root.lerp(sill,ease(u,0,4.36f)).add(0,.094*peak(u,.17f,2.94f,4.81f),0);
+        // Get the trailing leg and shoulder inside before the canopy falls. Coming in
+        // from starboard, pass behind the console rather than sliding across its top.
+        float inside=ease(u,3.65f,6.24f);
+        var well=new Vec3(s*.80,.693,2.031);
+        var seated=crossing.lerp(well,inside).lerp(b.controlSeat(),ease(u,5.14f,b.complete()-b.extract()-1));
+        return seated.add(0,-.047*peak(u,6.25f,7.99f,9),-(s>0?.173:.052)*peak(u,4.43f,6.73f,8.92f));
+    }
+
+    /** Swing around the chin gun rather than cutting a chord across its muzzle.
+     * A start already inside the swept radius moves sideways first. */
+    private static Vec3 roundNose(Vec3 from,Vec3 hang,int side,float u) {
+        var gun=com.codex.blacklight.military.aircraft.HelicopterArmament.GUN;
+        double x=side*(from.x-gun.x),z=from.z-gun.z;
+        double dx=side*(hang.x-gun.x),dz=hang.z-gun.z;
+        double radius=Math.hypot(x,z),safe=Math.hypot(dx,dz);
+        double h=arc(from,hang,u,.16).y;
+        if(radius<safe){
+            double across=Mth.lerp(ease(u,0,.84f),x,dx);
+            double ahead=Mth.lerp(ease(u,.28f,1),z,dz);
+            return new Vec3(gun.x+side*across,h,gun.z+ahead);
+        }
+        double k=ease(u,0,1),angle=Mth.lerp(k,Math.atan2(x,z),Math.atan2(dx,dz));
+        double r=Mth.lerp(k,radius,safe);
+        return new Vec3(gun.x+side*r*Math.sin(angle),h,gun.z+r*Math.cos(angle));
     }
 
     private static Vec3 approach(VehicleBoarding b,float u,Vec3 brace) {
+        if(GroundRail.live(b))return GroundRail.approach(b,u,brace);
         int s=b.side();
         var g=b.grip();
         var from=b.start();
@@ -124,15 +148,16 @@ public final class BoardingPath {
         if (b.air()) {
             // The tail boom and roof feed the same side rail, clear of the rotor plane.
             // Keep the head outside the nose fairing, tailplane or spar. Contact is at the hands.
-            var hang=b.route()==Route.NOSE?g.add(0,-1.55,.58):g.add(.56*s,-1.55,0);
+            var hang=b.route()==Route.NOSE?g.add(.51*s,-1.55,.485):g.add(.56*s,-1.55,0);
+            float grab=b.holdAt()/(float)b.approach();
             var step=new Vec3(2.08*s,1.78,1.68);
             // Outboard pods occupy y=1.1..1.8 and z=.55..2.08. Round their front or vault the spar.
             if(b.route()==Route.COCKPIT){
                 var front=new Vec3(2.01*s,.46,2.62);
-                return u<.46f?arc(from,front,u/.46f,.08):arc(front,brace,(u-.46f)/.54f,.19);
+                return u<grab?arc(from,front,u/grab,.08):arc(front,brace,(u-grab)/(1-grab),.19);
             }
-            float grab=b.route()==Route.TAIL?.24f:.38f;
             if(u<grab){
+                if(b.route()==Route.NOSE)return roundNose(from,hang,s,u/grab);
                 if(b.route()==Route.ROOF){
                     var edge=new Vec3(1.88*s,Math.max(2.87,from.y-.33),g.z);
                     float v=u/grab;
@@ -169,11 +194,21 @@ public final class BoardingPath {
         }
         double out=b.kind()==Kind.TANK?2.04:1.68;
         boolean low=b.route()==Route.UNDER_GUN;
-        var handhold=g.add(b.route()==Route.FLANK?.26*s:0,-1.29,0);
-        if (u<.23f)return arc(from,handhold,u/.23f,.24);
+        boolean end=b.route()==Route.BOW||b.route()==Route.STERN||low&&Math.abs(g.z)>3.53;
+        // The gloves touch the hull; the hips stay one body radius outside it.
+        var handhold=g.add(end?0:.375*s,-1.29,end?Math.copySign(.385,g.z):0);
+        float catchAt=GroundRail.at(b)/(float)b.approach();
+        if(u<catchAt)return arc(from,handhold,u/catchAt,.14);
         // Shoulder stays low beside the gun until the outside track is under the planted foot.
         var ledge=new Vec3(s*(out-.33),low?1.17:1.59,clamp(g.z,-2.61,2.61));
-        if(u<.52f)return arc(handhold,ledge,(u-.23f)/.29f,low?.04:.18);
+        if(u<.52f){
+            float v=(u-catchAt)/(.52f-catchAt);
+            if(end){
+                var corner=new Vec3(s*(out+.265),low?.774:1.06,g.z+Math.copySign(.197,g.z));
+                return v<.55f?arc(handhold,corner,v/.55f,low?.035:.14):arc(corner,ledge,(v-.55f)/.45f,low?.05:.16);
+            }
+            return arc(handhold,ledge,v,low?.04:.18);
+        }
         if(b.side()*b.port().x<-.25) {
             var crest=new Vec3(s*.83,3.16,b.port().z-.17);
             if(u<.8f)return arc(ledge,crest,(u-.52f)/.28f,.26);
@@ -181,7 +216,7 @@ public final class BoardingPath {
         }
         return arc(ledge,brace,(u-.52f)/.48f,.39);
     }
-    private static Vec3 arc(Vec3 a,Vec3 b,float u,double height) {
+    static Vec3 arc(Vec3 a,Vec3 b,float u,double height) {
         u=Mth.clamp(u,0,1);
         // Zero vertical velocity at a plant. Adjacent arcs must not reverse foot speed in one frame.
         float arch=4*u*(1-u);
@@ -243,8 +278,10 @@ public final class BoardingPath {
         }
         float face=s*(b.roof()?54:b.air()?142:41);
         if(b.tank())face=Mth.wrapDegrees(s*105-(float)Math.toDegrees(hatchYaw(b)));
-        float yaw=Mth.rotLerp(ease(t,0,b.approach()),begin,face);
-        yaw=Mth.rotLerp(b.handPlant(t),yaw,s*(b.route()==Route.NOSE?180:90));
+        boolean ground=GroundRail.live(b);
+        if(ground)begin=GroundRail.facing(b);
+        float yaw=Mth.rotLerp(ease(t,ground?GroundRail.at(b):0,b.approach()),begin,face);
+        if(b.air())yaw=Mth.rotLerp(b.handPlant(t),yaw,s*(b.route()==Route.NOSE?133.5f:90));
         if(b.departing()&&t>=b.leapAt()){
             var d=actor(b,b.leapAt()+b.leapLength()).subtract(actor(b,b.leapAt()));
             float outward=(float)Math.toDegrees(Math.atan2(-d.x,d.z));

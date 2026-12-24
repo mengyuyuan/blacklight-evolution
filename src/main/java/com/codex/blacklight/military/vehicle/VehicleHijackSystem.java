@@ -20,11 +20,29 @@ public final class VehicleHijackSystem {
         final List<UUID> crew;
         final long started;
         boolean attached,extracted;
+        final PullQueue inputs=new PullQueue();
         int last=-1;
         double coast;
         Session(UUID player,UUID vehicle,List<UUID> crew,long started,double travel){
             coast=Double.isFinite(travel)?travel:0;
             this.player=player;this.vehicle=vehicle;this.crew=crew;this.started=started;
+        }
+    }
+    /** Distinct physical edges can arrive together in a slow server tick.
+     * The serial only filters duplicates. A jump in serial can never award
+     * more than one press. Only the server advances the latch, once per tick. */
+    static final class PullQueue {
+        private int lastId,pending;
+        boolean offer(VehicleBoarding b,long now,int id){
+            if(!b.tank()||!b.gripReady(now)||id<=lastId||pending>=6)return false;
+            lastId=id;
+            ++pending;
+            return true;
+        }
+        boolean drain(VehicleBoarding b,long now){
+            if(pending<=0||!b.canTakeover(now))return false;
+            --pending;
+            return true;
         }
     }
     // No retained player/world/entity references and no durable claim to strand after restart.
@@ -54,7 +72,7 @@ public final class VehicleHijackSystem {
         if(mount==null)return null;
         var seat=vehicle.definition().mountWorld(mount.anchorId(),new VehicleDefinition.Vec3(0,0,0),0,vehicle.turretYaw(),vehicle.gunPitch());
         return VehicleBoarding.ground(p.getUUID(),driver.getUUID(),vehicle.chassisId(),BoardingContact.local(vehicle,p.position()),
-                new Vec3(seat.x(),seat.y(),seat.z()),vehicle.turretYaw(),vehicle.level().getGameTime());
+                new Vec3(seat.x(),seat.y(),seat.z()),vehicle.turretYaw(),vehicle.level().getGameTime()).awaitTakeover();
     }
     private static List<Entity> members(MilitaryVehicle v){
         return v.getPassengers().stream().filter(e->!v.onGrip(e.getUUID())).toList();
@@ -79,6 +97,44 @@ public final class VehicleHijackSystem {
         sessions.put(vehicle.getUUID(),new Session(player.getUUID(),vehicle.getUUID(),crew,level.getGameTime(),vehicle.recentTravel()));
         // Accept the legacy sneak + interact chord without immediately triggering vanilla dismount.
         if(player.isShiftKeyDown())player.displayClientMessage(net.minecraft.network.chat.Component.translatable("hud.blacklight.board.release"),true);
+        return true;
+    }
+    private static boolean eligibleGrip(ServerPlayer p,MilitaryVehicle v,VehicleBoarding b,long began){
+        return b!=null&&b.actor(p.getUUID())&&b.began()==began&&p.getVehicle()==v&&claimed(v)
+                &&hijackEligible(p,true)&&!p.isShiftKeyDown()&&v.health()>0&&v.playerOwner()==null;
+    }
+    public static boolean pull(ServerPlayer p,MilitaryVehicle v,long began,int id){
+        var b=v.boarding();
+        if(id<=0||!eligibleGrip(p,v,b,began))return false;
+        var session=ACTIVE.get(p.serverLevel()).get(v.getUUID());
+        long now=v.level().getGameTime();
+        if(!session.inputs.offer(b,now,id))return false;
+        // Take one immediately. Any other unique edges received during
+        // this tick are drained by the same session on later ticks.
+        if(session.inputs.drain(b,now))applyPress(v,b,now);
+        return true;
+    }
+    public static boolean takeover(ServerPlayer p,MilitaryVehicle v,long began){
+        var b=v.boarding();
+        if(!eligibleGrip(p,v,b,began))return false;
+        if(b.tank())return false; // Tanks only accept numbered edges. No anonymous repeats.
+        return applyPress(v,b,v.level().getGameTime());
+    }
+    private static boolean applyPress(MilitaryVehicle v,VehicleBoarding b,long now){
+        var next=b.takeover(now);
+        if(next==b)return false;
+        v.boarding(next);
+        // A fresh tug against a settled latch must still be audible when
+        // there is not yet enough force to move to the next pull.
+        if(b.tank()&&b.pulls()>0&&!b.pulling(now)&&next.awaitingTakeover()&&!next.pulling(now))
+            BoardingContact.resisted(v,next);
+        return true;
+    }
+    public static boolean detach(ServerPlayer p,MilitaryVehicle v,long began){
+        var b=v.boarding();
+        if(b==null||!b.awaitingTakeover()||!b.actor(p.getUUID())||b.began()!=began||p.getVehicle()!=v||!claimed(v))return false;
+        ACTIVE.get(p.serverLevel()).remove(v.getUUID());
+        interrupt(v,p);
         return true;
     }
     public static boolean press(ServerPlayer p,MilitaryVehicle v,long began){
@@ -180,7 +236,7 @@ public final class VehicleHijackSystem {
             var p=level.getEntity(session.player) instanceof ServerPlayer player?player:null;
             var v=level.getEntity(session.vehicle) instanceof MilitaryVehicle vehicle?vehicle:null;
             if(p==null||v==null||v.isRemoved()||v.health()<=0||v.playerOwner()!=null||!level.mayInteract(p,v.blockPosition())
-                    ||now-session.started>160||!hijackEligible(p,session.attached)
+                    ||now-session.started>120+2*VehicleBoarding.GRIP_TIMEOUT||!hijackEligible(p,session.attached)
                     ||(session.extracted?!members(v).isEmpty():!session.crew.equals(crew(v)))){
                 sessions.remove(session.vehicle);interrupt(v,p);continue;
             }
@@ -199,14 +255,19 @@ public final class VehicleHijackSystem {
             }
             var b=v.boarding();
             int tick=b==null?0:b.tick(now);
-            if(b==null||!b.actor(p.getUUID())||!BoardingContact.passage(p,v,b,session.last,tick)
+            if(b==null||b.gripExpired(now)||!b.actor(p.getUUID())||!BoardingContact.passage(p,v,b,session.last,tick)
                     ||!session.extracted&&(v.occupant(VehicleDefinition.Job.DRIVER)==null
                     ||!b.driver(v.occupant(VehicleDefinition.Job.DRIVER).getUUID()))){
                 sessions.remove(session.vehicle);interrupt(v,p);continue;
             }
+            if(!p.isShiftKeyDown()&&session.inputs.drain(b,now)){
+                applyPress(v,b,now);
+                b=v.boarding(); // The accepted edge never changes this tick's contact position.
+            }
             brake(session,v,p,b,tick);
             BoardingContact.beats(v,b,session.last,tick);
             session.last=tick;
+            if(b.awaitingTakeover())continue;
             if(!session.extracted&&tick>=b.extract()){
                 session.extracted=true;
                 if(!extract(p,v,b)){sessions.remove(session.vehicle);interrupt(v,p);continue;}
@@ -216,6 +277,7 @@ public final class VehicleHijackSystem {
                 v.boarding(null);
                 if(p.getVehicle()==v&&v.occupant(VehicleDefinition.Job.DRIVER)==p){
                     v.setPlayerOwner(p.getUUID());v.positionRider(p);v.syncVehicleState();
+                    if(!v.isSilent())com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"vehicle.boarding_ready",p.position(),.44F,1F);
                 }else if(p.getVehicle()==v)p.stopRiding();
             }
         }

@@ -30,7 +30,10 @@ public final class ForgeTestConfigIsolation {
         int verified = 0;
         for (var config : ConfigTracker.INSTANCE.configSets().get(ModConfig.Type.SERVER)) {
             if (!config.getModId().equals("blacklight")) continue;
-            if (!(config.getSpec() instanceof ForgeConfigSpec spec)
+            var registered = config.getSpec();
+            var delegate = registered instanceof com.codex.blacklight.config.MigratingServerConfig migration
+                    ? migration.delegate() : registered;
+            if (!(delegate instanceof ForgeConfigSpec spec)
                     || !(config.getConfigData() instanceof CommentedFileConfig file)) {
                 throw new IllegalStateException("Expected a real loaded server config: " + config.getFileName());
             }

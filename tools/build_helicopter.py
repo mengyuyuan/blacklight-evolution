@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 bones={'body':[0,0,0],'rotor':[0,4.05,0],'tail_rotor':[-.45,2.85,-5.8],
        'door_left':[-1.46,1.15,-.2],'door_right':[1.46,1.15,-.2],
        'cockpit_left':[-1.4,1.4,2.6],'cockpit_right':[1.4,1.4,2.6],
-       'gun':[0,1,3.6],'pod_left':[-1.9,1.4,1.3],'pod_right':[1.9,1.4,1.3],
+       'gun':[0,.705,4.0],'pod_left':[-1.9,1.4,1.3],'pod_right':[1.9,1.4,1.3],
        'rapid_left':[-2.66,1.4,1.3],'rapid_right':[2.66,1.4,1.3]}
 parts=[]
 colors={'armor':'#35424E','armor_dark':'#202931','armor_light':'#52616C','edge':'#58676F','dark':'#161E25','glass':'#224857',
@@ -96,12 +96,18 @@ box('searchlight_lens',[-.24,1.08,3.66],[.24,1.36,3.7],'white')
 box('roof_beacon',[-.1,2.9,-2.3],[.1,3.1,-2.1],'red')
 box('nose_sensor',[-.2,1.75,3.45],[.2,2.0,3.72],'dark')
 
-box('chin_gun_mount',[-.28,.85,3.3],[.28,1.15,3.73],'edge')
-box('gun_receiver',[-.19,.81,3.55],[.19,1.19,4.0],'dark','gun')
+# The cradle hangs below the searchlight. Keep the pivot just forward of
+# the bracket and the drum free of the socket at full traverse and recoil.
+box('chin_gun_mount',[-.28,.764,3.476],[.28,1.064,3.906],'edge')
+def chin(name,lo,hi,material):
+    offset=bones['gun']
+    box(name,[x+d for x,d in zip(lo,offset)],[x+d for x,d in zip(hi,offset)],material,'gun')
+
+chin('gun_receiver',[-.19,-.19,-.129],[.19,.19,.321],'dark')
 for i in range(6):
-    angle=i*math.pi/3;x=math.cos(angle)*.105;y=1+math.sin(angle)*.105
-    box(f'gun_barrel_{i}',[x-.035,y-.035,3.9],[x+.035,y+.035,4.8],'metal','gun')
-box('gun_forward_collar',[-.16,.84,4.5],[.16,1.16,4.61],'dark','gun')
+    angle=i*math.pi/3;x=math.cos(angle)*.105;y=math.sin(angle)*.105
+    chin(f'gun_barrel_{i}',[x-.035,y-.035,.3],[x+.035,y+.035,1.2],'metal')
+chin('gun_forward_collar',[-.16,-.16,.9],[.16,.16,1.01],'dark')
 # Source TOD attaches inner Hellfire racks and outboard rapid pods separately.
 # Preserve the authored transport hull; retain the original D1/D2 lateral ratio.
 # Detail remains authored geometry, not extracted original mesh/texture data.
@@ -169,9 +175,9 @@ box('radar_hood',[-.325,1.945,3.35],[.325,2.036,3.722],'armor')
 box('radar_optic',[-.13,1.806,3.714],[.13,1.929,3.767],'glass')
 box('nose_ridge',[-.88,1.55,3.636],[.88,1.679,3.837],'hub')
 box('chin_turret_base',[-.452,.93,3.15],[.452,1.168,3.662],'metal')
-box('gun_block',[-.243,.77,3.687],[.243,1.23,3.87],'armor','gun')
-box('gun_band',[-.172,.828,4.075],[.172,1.172,4.191],'hub','gun')
-box('gun_flange',[-.165,.835,4.636],[.165,1.165,4.689],'steel','gun')
+chin('gun_block',[-.243,-.23,.087],[.243,.23,.27],'armor')
+chin('gun_band',[-.172,-.172,.545],[.172,.172,.661],'hub')
+chin('gun_flange',[-.165,-.165,1.036],[.165,.165,1.089],'steel')
 box('radar_mast',[-.155,2.88,1.245],[.155,3.238,1.517],'armor_dark')
 box('mast_head',[-.234,3.175,1.158],[.234,3.306,1.562],'edge')
 for side in (-1,1):
@@ -251,6 +257,19 @@ for part in sorted(parts,key=lambda p:-(p['box'][4]+p['box'][5])):
     seed=int(hashlib.sha256(part['name'].encode('ascii')).hexdigest()[:4],16)
     finish(pixels,1024,cube_faces(w,h,d,x,y),colors,'blackwatch','air',part['name'],part['material'],seed)
     x+=uw+3;row_h=max(row_h,uh)
+# The two fixed handholds sit outside the sweep of the chin gun. Reuse matching
+# stock tube and bracket UVs so existing texture packs still line up exactly.
+def fitting(name, stock, centre, degrees=0):
+    ref=next(p for p in parts if p['name']==stock)
+    half=[n/32 for n in ref['box'][3:]]
+    rotation={'axis':'y','degrees':degrees,'origin':centre} if degrees else None
+    box(name,[x-r for x,r in zip(centre,half)],[x+r for x,r in zip(centre,half)],ref['material'],'body',rotation)
+    parts[-1]['uv']=ref['uv']
+
+for side in (-1,1):
+    fitting(f'nose_handhold_{side}','rotor_pitch_link_0',[side*1.25,1.66,3.775],side*45)
+    fitting(f'nose_inner_bracket_{side}','rapid_pylon_-1',[side*1.067,1.566,3.759])
+    fitting(f'nose_outer_bracket_{side}','rapid_pylon_-1',[side*1.433,1.566,3.393])
 image=Image.frombytes('RGB',(1024,1024),bytes(pixels))
 model={'schemaVersion':1,'textureWidth':1024,'textureHeight':1024,'bones':bones,'parts':parts}
 for root in (ROOT,):

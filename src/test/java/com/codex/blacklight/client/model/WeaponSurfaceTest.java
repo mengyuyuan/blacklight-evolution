@@ -17,6 +17,20 @@ class WeaponSurfaceTest {
         return f.get(value);
     }
 
+    @Test void combinedDeformationMatchesIndependentPositionAndNormalSamples() {
+        var shape=new com.codex.blacklight.combat.WeaponAttackScales.Shape(.85F,1.2F,.44F,1.9F,.55F,1.3F);
+        var terms=new float[10];
+        for(float y:new float[]{-.4F,0,.15F,.28F,.295F,.3F,.36F,.38F,.4F,.75F}){
+            var point=new Vector3f(-.33F,y,.24F);
+            var expected=shape.point(new Vector3f(point));
+            var direction=new Vector3f(.9F,.54F,-.35F);
+            var normal=shape.normal(point.x,y,point.z,new Vector3f(direction));
+            shape.pointAndNormalTerms(point,terms,5);
+            assertEquals(expected,point);
+            assertEquals(normal,com.codex.blacklight.combat.WeaponAttackScales.Shape.normal(terms,5,direction));
+        }
+    }
+
     @Test void preservesTriangleWindingNormalsAndBothMaterials() throws Exception {
         PoseStack stack=new PoseStack();
         stack.translate(1.25,-.32,.71);
@@ -33,6 +47,25 @@ class WeaponSurfaceTest {
                 var all=(Object[])joint.getValue();
                 var pass=new java.util.ArrayList<Object>();
                 for(Object face:all) if ((boolean)field(face,"emissive")==glow) pass.add(face);
+                // Liquid motion samples only vertices referenced by this material.
+                // Contact and whip masks still use the original joint-local face ID.
+                assertEquals(!pass.isEmpty(),model.hasFaces(name,glow));
+                var mesh=((Map<?,?>)field(model,"rest")).get(name);
+                var batch=field(mesh,glow?"glow":"solid");
+                var faceIds=(int[])field(batch,"faceIds");
+                var vertexIds=(int[])field(batch,"vertexIds");
+                var at=(int[])field(batch,"at");
+                var referenced=new java.util.BitSet();
+                assertEquals(pass.size(),faceIds.length);
+                for(int f=0;f<pass.size();f++){
+                    assertSame(pass.get(f),all[faceIds[f]]);
+                    var ids=(int[])field(pass.get(f),"vertices");
+                    for(int i=0;i<3;i++){
+                        assertEquals(ids[i],vertexIds[at[f*3+i]/3]);
+                        referenced.set(ids[i]);
+                    }
+                }
+                assertEquals(referenced.cardinality(),vertexIds.length);
                 float length=name.startsWith("Arm")?1F:1.23F;
                 int[] count={0};
                 var sink=(VertexConsumer)Proxy.newProxyInstance(getClass().getClassLoader(),

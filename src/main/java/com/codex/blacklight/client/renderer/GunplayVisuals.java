@@ -17,7 +17,7 @@ import java.util.*;
 /** Bounded local geometry from server receipts; no damage, collision or client-to-server messages. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class GunplayVisuals {
-    private record Effect(GunplayFeedbackPayload data,double at,float yaw,ThermalCloud heat){}
+    private record Effect(GunplayFeedbackPayload data,double at,float yaw,ThermalCloud heat,Vec3 origin,Vec3 end){}
     private static final ArrayDeque<Effect> ACTIVE=new ArrayDeque<>();
     private record Muzzle(int weapon,Vec3 position,long tick){}
     private static final Map<com.codex.blacklight.entity.MilitarySoldier,Muzzle> MILITARY_MUZZLES=new WeakHashMap<>();
@@ -32,6 +32,32 @@ public final class GunplayVisuals {
         MILITARY_MUZZLES.put(actor,new Muzzle(GunplayEffects.weapon(weapon),position,actor.level().getGameTime()));
     }
     private static ClientLevel world;
+    private static Muzzle viewMuzzle;
+    private static float worldScaleX,worldScaleY;
+
+    /** The hand model may use a different FOV from the world. Keep its projected
+     * barrel tip for two ticks at most, for the local machine gun only. */
+    public static void machineGunMuzzle(PoseStack hand,Vec3 tip){
+        var mc=Minecraft.getInstance();
+        if(mc.level==null||mc.level!=world||mc.player==null||worldScaleX<=0||worldScaleY<=0)return;
+        var v=hand.last().pose().transformPosition(new org.joml.Vector3f((float)tip.x,(float)tip.y,(float)tip.z));
+        if(v.z>=-.05f)return;
+        var projection=com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix();
+        double x=v.x*projection.m00()/(-v.z*worldScaleX);
+        double y=v.y*projection.m11()/(-v.z*worldScaleY);
+        var camera=mc.gameRenderer.getMainCamera();
+        var f=camera.getLookVector();var l=camera.getLeftVector();var u=camera.getUpVector();
+        Vec3 ray=AutomaticTracer.barrelRay(new Vec3(f.x,f.y,f.z),new Vec3(l.x,l.y,l.z),new Vec3(u.x,u.y,u.z),x,y);
+        viewMuzzle=ray==null?null:new Muzzle(2,camera.getPosition().add(ray),mc.player.tickCount);
+    }
+    private static Vec3 muzzleAtShot(Minecraft mc,GunplayFeedbackPayload p,Vec3 origin,Vec3 end){
+        if(p.event()!=0||p.weapon()!=2||p.actor()!=mc.player.getId()||viewMuzzle==null||
+                !mc.options.getCameraType().isFirstPerson()||mc.getCameraEntity()!=mc.player)return origin;
+        long age=mc.player.tickCount-viewMuzzle.tick();
+        var muzzle=viewMuzzle.position();
+        if(age<0||age>2||muzzle.distanceToSqr(origin)>1.0||origin.distanceToSqr(end)<4)return origin;
+        return muzzle;
+    }
     private static long preparedAt=Long.MIN_VALUE;
     private static void primeLauncher(Minecraft mc){
         long tick=mc.level.getGameTime();
@@ -53,7 +79,7 @@ public final class GunplayVisuals {
     public static long received(){return received;}
     public static void accept(GunplayFeedbackPayload p){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!p.valid())return;
-        if(world!=mc.level){ACTIVE.clear();world=mc.level;window=-1;kickAt=-1000;}
+        if(world!=mc.level){ACTIVE.clear();world=mc.level;viewMuzzle=null;window=-1;kickAt=-1000;}
         var point=new Vec3(p.x(),p.y(),p.z());
         boolean own=p.actor()==mc.player.getId()||mc.player.getVehicle()!=null&&p.actor()==mc.player.getVehicle().getId();
         var end=new Vec3(p.endX(),p.endY(),p.endZ());
@@ -85,12 +111,12 @@ public final class GunplayVisuals {
         var heat=p.event()==1&&p.weapon()==6?new ThermalCloud(p):null;
         // Server time corrections after joining can skip, rewind or prematurely expire an effect.
         // Keep presentation on the local tick timeline. Hull simulation still uses world time above.
-        ACTIVE.addLast(new Effect(p,mc.player.tickCount,hull==null?Float.NaN:hull.getYRot(),heat));received++;
+        ACTIVE.addLast(new Effect(p,mc.player.tickCount,hull==null?Float.NaN:hull.getYRot(),heat,muzzleAtShot(mc,p,point,end),end));received++;
         if(own&&p.event()==0&&!(mc.player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)){
             kickAt=mc.player.tickCount;kickStrength=BallisticVisuals.kick(p.weapon());
         }
     }
-    @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload e){if(e.getLevel()==world){ACTIVE.clear();MILITARY_MUZZLES.clear();VEHICLE_MUZZLES.clear();world=null;kickAt=-1000;}}
+    @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload e){if(e.getLevel()==world){ACTIVE.clear();MILITARY_MUZZLES.clear();VEHICLE_MUZZLES.clear();viewMuzzle=null;world=null;kickAt=-1000;}}
     @SubscribeEvent public static void camera(ViewportEvent.ComputeCameraAngles e){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world||mc.player==null||mc.screen!=null||mc.isPaused()||!com.codex.blacklight.config.GunplayClientConfig.CAMERA_KICK.get()
                 ||!mc.options.getCameraType().isFirstPerson())return;
@@ -108,6 +134,8 @@ public final class GunplayVisuals {
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=world){ACTIVE.clear();world=mc.level;preparedAt=Long.MIN_VALUE;return;}
         if(mc.player==null)return;
+        worldScaleX=e.getProjectionMatrix().m00();
+        worldScaleY=e.getProjectionMatrix().m11();
         primeLauncher(mc);
         double now=(double)mc.player.tickCount+e.getPartialTick();ACTIVE.removeIf(f->now<f.at||now-f.at>(f.data.event()==GunplayFeedbackPayload.HULL_STRIKE?HullStrikeVisuals.LIFE:f.data.event()==1?(f.heat()!=null?40:f.data.weapon()==13?60:f.data.weapon()==7?36:f.data.weapon()==5?31:f.data.weapon()==14?20:24):f.data.weapon()==15?30:24));
         if(ACTIVE.isEmpty())return;
@@ -115,7 +143,7 @@ public final class GunplayVisuals {
         pose.pushPose();
         try(var effects=ShaderQuads.beginSpray(out)){
             pose.translate(-camera.x,-camera.y,-camera.z);
-            for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=new Vec3(p.x(),p.y(),p.z()),end=new Vec3(p.endX(),p.endY(),p.endZ());
+            for(var fx:ACTIVE){var p=fx.data;double age=now-fx.at;Vec3 start=fx.origin,end=fx.end;
                 if(p.event()!=1&&!HelicopterCannonTrace.visibleFrom(camera,start,end,120))continue;
                 if(p.event()==1&&start.distanceToSqr(camera)>300*300)continue;
                 if (p.event() == GunplayFeedbackPayload.HULL_STRIKE) {
@@ -139,17 +167,22 @@ public final class GunplayVisuals {
                 var axis=end.subtract(start).normalize();if(axis.lengthSqr()<.01)axis=new Vec3(0,0,1);
                 boolean local=mc.player!=null&&p.actor()==mc.player.getId()&&mc.options.getCameraType().isFirstPerson();
                 if(p.weapon()>=8&&p.weapon()<=12){
-                    var released=new Vec3(p.x(),p.y(),p.z());
+                    var released=fx.origin;
                     ArmorBlast.muzzle(pose,out,start,released,end.subtract(released).normalize(),p.weapon(),
                             age,p.seed(),camera.distanceToSqr(released)<56*56);
                 }else if(age<1.9&&!local&&camera.distanceToSqr(start)<96*96)
                     BallisticVisuals.flash(pose,out,start,axis,p.weapon(),age/1.9,p.seed(),false);
                 if(GunplayEffects.bullet(p.weapon())){
-                    if(com.codex.blacklight.config.GunplayClientConfig.TRACERS.get())
-                        BallisticVisuals.tracer(pose,out,start,end,axis,p.weapon(),age,camera);
+                    // The flash follows the rendered barrel. Keep the burst on its
+                    // fired ray as the player strafes or the turret slews.
+                    boolean automatic=AutomaticTracer.applies(p.weapon());
+                    if(com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){
+                        if(automatic)AutomaticTracer.draw(pose,out,fx.origin,end,p.weapon(),age,camera,local);
+                        else BallisticVisuals.tracer(pose,out,start,end,axis,p.weapon(),age,camera);
+                    }
                     if(p.weapon()!=15&&camera.distanceToSqr(start)<28*28&&com.codex.blacklight.config.GunplayClientConfig.CASINGS.get())
                         casing(pose,out,start,axis,p.seed(),age);
-                    double impactAge=age-BallisticVisuals.flightTime(p.weapon(),start.distanceTo(end));
+                    double impactAge=age-BallisticVisuals.flightTime(p.weapon(),(automatic?fx.origin:start).distanceTo(end));
                     if(p.impact()>0&&impactAge>=0&&impactAge<10)impact(pose,out,end,p,impactAge);
                 }
             }
@@ -164,8 +197,8 @@ public final class GunplayVisuals {
             if(age<0||p.event()>1||p.event()==0&&age>=14)continue;
             if(p.event()==0&&GunplayEffects.bullet(p.weapon())){
                 if(p.impact()==0)continue;
-                Vec3 hit=new Vec3(p.endX(),p.endY(),p.endZ());
-                double impact=age-BallisticVisuals.flightTime(p.weapon(),hit.distanceTo(new Vec3(p.x(),p.y(),p.z())));
+                Vec3 hit=fx.end;
+                double impact=age-BallisticVisuals.flightTime(p.weapon(),hit.distanceTo(fx.origin));
                 double distance=hit.distanceTo(camera);
                 if(impact>=0&&impact<6&&distance<=270){
                     if(gas==null)gas=new ArmorCloud(pose,buffers);

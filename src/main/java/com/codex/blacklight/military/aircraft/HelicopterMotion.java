@@ -42,6 +42,10 @@ public final class HelicopterMotion {
 
     public void tick(float rpm, boolean open, boolean landed, float gunYaw, float gunPitch,
                      double forwardTravel, double verticalTravel) {
+        // Interpolate the two mechanical stops, including the over-centre
+        // depression joint. Never treat a replicated angle as a free rotor.
+        gunYaw = Float.isFinite(gunYaw) ? Math.max(-HelicopterArmament.TRAVERSE, Math.min(HelicopterArmament.TRAVERSE, gunYaw)) : 0;
+        gunPitch = Float.isFinite(gunPitch) ? Math.max(HelicopterArmament.RAISE, Math.min(HelicopterArmament.DEPRESS, gunPitch)) : 0;
         if (!ready) {
             ready = true;
             yaw = gunYaw;
@@ -56,7 +60,7 @@ public final class HelicopterMotion {
         previousCompression = compression;
         previousYaw = yaw;
         previousPitch = pitch;
-        yaw += shortest(gunYaw - yaw);
+        yaw = gunYaw;
         pitch = gunPitch;
         door = approach(door, open ? 1 : 0, 1f / 14);
         load += (rpm - load) * .22f;
@@ -125,5 +129,4 @@ public final class HelicopterMotion {
     private static float approach(float value, float target, float step) {
         return value + Math.max(-step, Math.min(step, target - value));
     }
-    private static float shortest(float d) { return d - 360 * (float)Math.floor((d + 180) / 360); }
 }

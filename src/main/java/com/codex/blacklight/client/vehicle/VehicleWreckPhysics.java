@@ -51,6 +51,12 @@ public final class VehicleWreckPhysics {
     public Vec3 spin(){return spin;}
     public Vec3 point(Vec3 pivot){return at.add(rotate(pivot.subtract(shape.center)));}
     public Vec3 position(float alpha){return previous.lerp(at,alpha);}
+    /** Radius measured from every posed mesh corner around its own mass centre.
+     * Covers the entire part through rotation, including detached rotors and barrels. */
+    public AABB renderBounds(float alpha){
+        var center=position(alpha);
+        return new AABB(center,center).inflate(shape.radius+.125);
+    }
     public Quaternionf orientation(float alpha){return new Quaternionf(previousRotation).slerp(rotation,alpha);}
     /** Fade only the local component obscuring the eye or its view of
      * the dismounted player. Never change the trajectory for a camera. */

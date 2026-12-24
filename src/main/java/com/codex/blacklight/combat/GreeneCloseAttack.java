@@ -95,7 +95,7 @@ public final class GreeneCloseAttack {
         static final Map<String,SourceBossMotion.Clip> VALUES=load();
         private static Map<String,SourceBossMotion.Clip> load(){
             String path="/assets/blacklight/models/greene_close_source.json";
-            try(var in=Objects.requireNonNull(GreeneCloseAttack.class.getResourceAsStream(path));var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
+            try(var in=Objects.requireNonNull(com.codex.blacklight.util.CompactStreams.openRig(GreeneCloseAttack.class, path));var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
                 var root=JsonParser.parseReader(reader).getAsJsonObject();var gson=new Gson();var table=GreeneMotion.table();
                 if(!Arrays.equals(table.bones,gson.fromJson(root.get("bones"),String[].class))
                         ||!Arrays.equals(table.parents,gson.fromJson(root.get("parents"),int[].class))

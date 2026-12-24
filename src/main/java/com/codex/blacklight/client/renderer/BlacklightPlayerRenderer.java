@@ -28,8 +28,36 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
     public record RenderedView(com.codex.blacklight.client.animation.FirstPersonPose.Result result,double gameTime,String route) {
         public RenderedView(com.codex.blacklight.client.animation.FirstPersonPose.Result result,double gameTime){this(result,gameTime,"native arm");}
     }
-    private static final java.util.Map<AbstractClientPlayer,RenderedView> VIEWS=new java.util.WeakHashMap<>();
-    public static RenderedView renderedView(AbstractClientPlayer player){return VIEWS.get(player);}
+    /** Native shields need projected bounds only when a diagnostic reads this draw.
+     * Snapshot both matrices, since the hand and the projection can change before the read. */
+    static final class ViewCapture {
+        private final org.joml.Matrix4f frame=new org.joml.Matrix4f(), projection=new org.joml.Matrix4f();
+        private com.codex.blacklight.client.model.BlockShieldModel shield;
+        private double time;
+        private RenderedView view;
+        void arm(com.codex.blacklight.client.animation.FirstPersonPose.Result result,double now){
+            shield=null;
+            view=new RenderedView(result,now);
+        }
+        void shield(com.codex.blacklight.client.model.BlockShieldModel model,org.joml.Matrix4f base,
+                    org.joml.Matrix4f pose,org.joml.Matrix4f lens,double now){
+            frame.set(base).mul(pose);
+            projection.set(lens);
+            time=now;
+            shield=model;
+            view=null;
+        }
+        RenderedView read(){
+            if(view==null&&shield!=null)
+                view=new RenderedView(shield.projectedItem(frame,projection),time,"native shield item");
+            return view;
+        }
+    }
+    private static final java.util.Map<AbstractClientPlayer,ViewCapture> VIEWS=new java.util.WeakHashMap<>();
+    public static RenderedView renderedView(AbstractClientPlayer player){
+        var capture=VIEWS.get(player);
+        return capture==null?null:capture.read();
+    }
     private final com.codex.blacklight.client.renderer.layer.SymbioteLayer symbiote;
     private final BlacklightClawLayer biological;
     private final UtilityPowerLayer utility;
@@ -131,7 +159,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
             var matrices=com.codex.blacklight.animation.PlayerMotionController.skeleton().getPoseMatrices(pose);
             var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
             var side=left?com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.LEFT:com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.RIGHT;
-            var hammer=WeaponScaleRenderer.sample(player,partial)[left?1:0];
+            var hammer=WeaponScaleRenderer.hand(player,partial,left);
             var bounds=java.util.EnumSet.of(form);
             for(var part:morph.parts())if(part.uses(left))bounds.add(part.form());
             var view=com.codex.blacklight.client.animation.FirstPersonPose.projectArm(matrices,plated,
@@ -140,7 +168,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
                     com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),frame,form==PowerForm.HAMMERFISTS?hammer.maximumScale():1F,left,
                     bounds,.045F*morph.flow(),
                     weave != null && HeavyConsumeLinks.active(weave.visual().heavyMove()) ? weave.envelope() : 0);
-            VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial));
+            VIEWS.computeIfAbsent(player,k->new ViewCapture()).arm(view,player.level().getGameTime()+partial);
             if(weave!=null){
                 boolean useMesh=plated||morph.visible(left);
                 String suffix=left?"_L":"_R";
@@ -187,9 +215,9 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
         stack.pushPose();
         try {
             com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,activeShield.itemFrame());
-            var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
-            var view=activeShield.projectedItem(frame,com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
-            VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial,"native shield item"));
+            VIEWS.computeIfAbsent(player,k->new ViewCapture()).shield(activeShield,
+                    com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix(),stack.last().pose(),
+                    com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),player.level().getGameTime()+partial);
             activeShield.render(player,stack,buffers,light,partial,false,rightHand);
         }finally{stack.popPose();}
     }

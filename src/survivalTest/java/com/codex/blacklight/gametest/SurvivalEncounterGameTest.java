@@ -1,5 +1,7 @@
 package com.codex.blacklight.gametest;
 
+import com.codex.blacklight.military.vehicle.VehicleDefinition;
+import com.codex.blacklight.network.VehicleBoardingPayload;
 import com.codex.blacklight.entity.EncounterMob;
 import com.codex.blacklight.world.GreeneHost;
 import com.codex.blacklight.combat.ConsumeSystem;
@@ -203,14 +205,28 @@ public final class SurvivalEncounterGameTest {
         }).thenWaitUntil(()->{
             h.assertTrue(player.getPersistentData().getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG).contains("blacklight_dispatch_intersection"),
                     "following to the unloading point records the intersection, truck="+truck[0].position()+" stop="+truck[0].getPersistentData().getInt("DispatchStop")+" scout="+player.position());
-            var driver=truck[0].occupant(com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER);
+            var driver=truck[0].occupant(VehicleDefinition.Job.DRIVER);
             h.assertTrue(driver!=null,"dispatch driver remains aboard at delivery");
-            var seat=truck[0].definition().seats().stream().filter(s -> s.job()==com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER).findFirst().orElseThrow();
+            var seat=truck[0].definition().seats().stream().filter(s -> s.job()==VehicleDefinition.Job.DRIVER).findFirst().orElseThrow();
             var cab=truck[0].definition().mountWorld(seat.anchorId(),new com.codex.blacklight.military.vehicle.VehicleDefinition.Vec3(truck[0].getX(),truck[0].getY(),truck[0].getZ()),truck[0].getYRot(),0,0);
             player.moveTo(cab.x()+1.8,truck[0].getY(),cab.z(),90,0);
-            h.assertTrue(com.codex.blacklight.military.vehicle.VehicleHijackSystem.request(player,truck[0]),"normal cab hijack starts");
+            player.getInventory().selected=1; // Keep the starter manual in the first slot.
+            h.assertTrue(VehicleBoardingPayload.mount(truck[0].getUUID()).handle(player),"grab the dispatch cab");
         }).thenWaitUntil(()->{
-            h.assertTrue(player.getVehicle()==truck[0],"physical hijack transfers driver seat");
+            var b=truck[0].boarding();
+            h.assertTrue(b!=null&&b.canTakeover(city.getGameTime()),"wait for the dispatch cab handhold");
+        }).thenExecute(()->{
+            var b=truck[0].boarding();
+            var operator=truck[0].occupant(VehicleDefinition.Job.DRIVER);
+            h.assertTrue(b!=null&&operator!=null&&player.getVehicle()==truck[0]&&b.actor(player.getUUID())&&truck[0].playerOwner()==null
+                    &&truck[0].controlLease(player.getUUID())==null&&b.driver(operator.getUUID()),
+                    "the original driver stays aboard until confirmation");
+            h.assertTrue(VehicleBoardingPayload.takeover(truck[0].getUUID(),b.began()).handle(player),
+                    "one use confirms the dispatch truck takeover");
+        }).thenWaitUntil(()->{
+            h.assertTrue(player.getVehicle()==truck[0]&&truck[0].boarding()==null
+                    &&truck[0].occupant(VehicleDefinition.Job.DRIVER)==player&&player.getUUID().equals(truck[0].playerOwner())
+                    &&truck[0].controlLease(player.getUUID())!=null,"physical hijack transfers driver seat");
             state.setDisguised(false);
             var patrol=city.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,area,g->!g.isPassenger()).get(0);
             patrol.moveTo(truck[0].getX()+5,truck[0].getY(),truck[0].getZ(),90,0);

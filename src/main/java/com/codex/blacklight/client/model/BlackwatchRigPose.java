@@ -6,6 +6,9 @@ import com.codex.blacklight.animation.P1MilitaryMotion;
 public final class BlackwatchRigPose {
     public record Vec(double x,double y,double z){
         Vec add(Vec b){return new Vec(x+b.x,y+b.y,z+b.z);}Vec sub(Vec b){return new Vec(x-b.x,y-b.y,z-b.z);}
+        Vec addScaled(Vec b,double scale){
+            return new Vec(x+b.x*scale,y+b.y*scale,z+b.z*scale);
+        }
         Vec mul(double s){return new Vec(x*s,y*s,z*s);}double dot(Vec b){return x*b.x+y*b.y+z*b.z;}
         Vec cross(Vec b){return new Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}double length(){return Math.sqrt(dot(this));}
         Vec normal(){double n=length();return n>1e-9?mul(1/n):new Vec(0,1,0);}Vec mirror(){return new Vec(-x,y,z);}
@@ -36,6 +39,22 @@ public final class BlackwatchRigPose {
         }
         Matrix transpose(){return new Matrix(m00,m10,m20,m01,m11,m21,m02,m12,m22);}
         Matrix mirror(){return new Matrix(m00,-m01,-m02,-m10,m11,m12,-m20,m21,m22);}
+        // The common shoulder and head paths need only five entries of the
+        // product. Preserve mul()'s evaluation order, including signed zeros.
+        Vec productAngles(Matrix b){
+            double v20=0d+m20*b.m00+m21*b.m10+m22*b.m20;
+            double y=Math.asin(Math.max(-1,Math.min(1,-v20)));
+            if(Math.abs(Math.cos(y))>1e-7){
+                double v21=0d+m20*b.m01+m21*b.m11+m22*b.m21;
+                double v22=0d+m20*b.m02+m21*b.m12+m22*b.m22;
+                double v10=0d+m10*b.m00+m11*b.m10+m12*b.m20;
+                double v00=0d+m00*b.m00+m01*b.m10+m02*b.m20;
+                return new Vec(Math.atan2(v21,v22),y,Math.atan2(v10,v00));
+            }
+            double v01=0d+m00*b.m01+m01*b.m11+m02*b.m21;
+            double v11=0d+m10*b.m01+m11*b.m11+m12*b.m21;
+            return new Vec(0,y,Math.atan2(-v01,v11));
+        }
         Vec angles(){
             double y=Math.asin(Math.max(-1,Math.min(1,-m20)));
             return Math.abs(Math.cos(y))>1e-7?new Vec(Math.atan2(m21,m22),y,Math.atan2(m10,m00)):new Vec(0,y,Math.atan2(-m01,m11));
@@ -116,7 +135,8 @@ public final class BlackwatchRigPose {
     }
     private static Matrix betweenUnitAndTarget(Vec a,Vec to){
         Vec b=to.normal(),axis=a.cross(b);double c=Math.max(-1,Math.min(1,a.dot(b))),s=axis.length();
-        if(s<1e-8)return rotation(ZERO);axis=axis.mul(1/s);double t=1-c,x=axis.x,y=axis.y,z=axis.z;
+        if(s<1e-8)return rotation(ZERO);
+        double inv=1/s,t=1-c,x=axis.x*inv,y=axis.y*inv,z=axis.z*inv;
         return new Matrix(t*x*x+c,t*x*y-s*z,t*x*z+s*y,t*x*y+s*z,t*y*y+c,t*y*z-s*x,t*x*z-s*y,t*y*z+s*x,t*z*z+c);
     }
     /** Bend towards a target while preserving the reference elbow plane and wrist twist. */
@@ -126,8 +146,9 @@ public final class BlackwatchRigPose {
         Vec direction=length>1e-9?delta.mul(1/length):new Vec(0,1,0);
         Vec bend=reference.segment.sub(direction.mul(reference.segment.dot(direction)));
         if(bend.length()<1e-6)bend=new Vec(0,0,-1).sub(direction.mul(direction.z*-1));
-        Vec elbow=reference.shoulder.add(direction.mul(distance*.5)).add(bend.normal().mul(Math.sqrt(Math.max(0,36-distance*distance*.25))));
-        Vec wrist=reference.shoulder.add(direction.mul(distance));
+        Vec elbow=reference.shoulder.addScaled(direction,distance*.5)
+                .addScaled(bend.normal(),Math.sqrt(Math.max(0,36-distance*distance*.25)));
+        Vec wrist=reference.shoulder.addScaled(direction,distance);
         Matrix upper=betweenUnitAndTarget(reference.upperAxis,elbow.sub(reference.shoulder)).mul(reference.upper);
         Matrix lowerWorld=betweenUnitAndTarget(reference.lowerAxis,wrist.sub(elbow)).mul(reference.lowerWorld);
         return new Reference(reference.shoulder,upper,upper.transpose().mul(lowerWorld),elbow,wrist);
@@ -181,7 +202,7 @@ public final class BlackwatchRigPose {
         }
         Vec carryPos=IDLE_CARRY_POS.at(seconds).mul(1-move);
         Vec headAuth=IDLE_HEAD_ROT.at(seconds).mul(1-move);
-        if (move*run>0) headAuth=headAuth.add(RUN_HEAD_ROT.at(runClock).mul(move*run));
+        if (move*run>0) headAuth=headAuth.addScaled(RUN_HEAD_ROT.at(runClock),move*run);
         double crouchClock=movement>.04?seconds:0;
         if(crouch>0){
             bodyAuth=mix(bodyAuth,CROUCH_TORSO_ROT.at(crouchClock),crouch);
@@ -235,7 +256,7 @@ public final class BlackwatchRigPose {
         Reference posedMain=reach(mainReference,mainTarget),posedSupport=reach(supportReference,supportTarget);
         Arm right=poseArm(leftHanded?posedSupport:posedMain,torso,torsoPosition,weight);
         Arm left=poseArm(leftHanded?posedMain:posedSupport,torso,torsoPosition,weight);
-        Vec headRotation=torso.mul(rotation(nativeDegrees(headAuth))).angles()
+        Vec headRotation=torso.productAngles(rotation(nativeDegrees(headAuth)))
                 .add(new Vec(relativePitch,relativeYaw,0));
         Vec rLeg=ZERO,lLeg=ZERO,rPos=ZERO,lPos=ZERO;
         if(move>0){
@@ -253,7 +274,7 @@ public final class BlackwatchRigPose {
                 new Vec(1.9,12-lPos.y,lPos.z).add(bob),nativeDegrees(lLeg),ZERO,ZERO,ZERO,ZERO,leftHanded,1-release,weight);
     }
     private static Arm poseArm(Reference reference,Matrix torso,Vec torsoPosition,double weight){
-        return new Arm(torsoPosition.add(torso.point(reference.shoulder)),torso.mul(reference.upper).angles().mul(weight),reference.lower.angles().mul(weight));
+        return new Arm(torsoPosition.add(torso.point(reference.shoulder)),torso.productAngles(reference.upper).mul(weight),reference.lower.angles().mul(weight));
     }
     /** Retarget original wrist/spine motion onto fixed native shoulders and one rigid firearm. */
     public static Pose original(Pose fallback,P1MilitaryMotion.Frame frame,double influence,double reloadProgress,double yaw,double pitch){

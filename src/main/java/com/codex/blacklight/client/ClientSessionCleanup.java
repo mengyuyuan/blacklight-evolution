@@ -37,6 +37,7 @@ public final class ClientSessionCleanup {
     }
 
     public static void clearAll() {
+        com.codex.blacklight.client.vehicle.BoardingView.clearClientState();
         SupremeHunterBossBar.clearClientState();
         ConsumeStrikeEffects.clearClientState();
         CombatImpactRenderer.clearClientState();

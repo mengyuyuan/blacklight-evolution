@@ -38,13 +38,21 @@ public final class OrdnanceRenderer<T extends ThrowableItemProjectile> extends E
         if(thermal||infection||guided)GunplayGeometry.rod(pose,out,new Vec3(0,0,length*.09),new Vec3(0,0,length*.17),
                 radius*1.04,radius*1.04,band,LightTexture.FULL_BRIGHT);
         GunplayGeometry.box(pose,out,new Vec3(0,0,-length*.5),radius*1.4,radius*1.4,.03,0xff303239,light);
-        if(tracer&&!entity.isInWater()){
+        if(tracer&&!entity.isInWater()&&com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){
             double z=-length*.51;
-            double span=penetrator?3.3:id.equals("tank_he")?1.87:1.30;
-            GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span),new Vec3(0,0,z),
-                    0,radius*.95,penetrator?0xffc4e5ff:0xffffab36,LightTexture.FULL_BRIGHT);
-            GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span*.52),new Vec3(0,0,z+.01),
-                    0,radius*1.06,0xfffff3ce,LightTexture.FULL_BRIGHT);
+            double span=AutomaticTracer.shellSpan(id,velocity.length(),entity.tickCount-1+partial,-z);
+            if(span>.04){
+                double distance=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera()
+                        .getPosition().distanceTo(entity.position());
+                double r=(id.equals("autocannon")?.052:.084)+Math.min(.29,distance*.0019);
+                int flare=penetrator?0xff9ddbff:id.equals("tank_he")?0xffff721c:0xffffa42b;
+                GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span),new Vec3(0,0,z-span*.21),
+                        r*.06,r*.76,flare,LightTexture.FULL_BRIGHT);
+                GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span*.21),new Vec3(0,0,z),
+                        r*.76,r,penetrator?0xffe6f9ff:0xffffd073,LightTexture.FULL_BRIGHT);
+                GunplayGeometry.rod(pose,out,new Vec3(0,0,z-span*.39),new Vec3(0,0,z+.01),
+                        r*.10,r*1.05,0xfffff7db,LightTexture.FULL_BRIGHT);
+            }
         }
         if(rocket||thermal){
             GunplayGeometry.box(pose,out,new Vec3(0,0,-length*.35),hellfire?.2177034:rapid?.069204:.32,.025,.20,0xff3d4246,light);

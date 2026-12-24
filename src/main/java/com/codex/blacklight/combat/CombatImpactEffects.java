@@ -31,7 +31,15 @@ public final class CombatImpactEffects {
         // The pass belongs at the weapon, not underneath the listener's feet.
         var origin=p.getEyePosition().add(0,-.27,0).add(forward.normalize().scale(.56));
         float pitch=WeaponImpact.finisher(move) ? (form==PowerForm.BLADE?.97F:.92F) : 1F;
-        com.codex.blacklight.registry.ModWeaponSounds.play(p,form,"swing",origin,.75F,pitch);
+        if (move.airCombo()) {
+            float speed = switch(move) {
+                case AIR_AUTO1 -> 1.12F;
+                case AIR_AUTO2 -> 1.04F;
+                case AIR_AUTO3 -> .97F;
+                default -> .85F;
+            };
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_pass",origin,.72F,speed);
+        } else com.codex.blacklight.registry.ModWeaponSounds.play(p,form,"swing",origin,.75F,pitch);
     }
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward){return ground(p,move,forward,1F);}
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward,float heightScale){
@@ -53,7 +61,8 @@ public final class CombatImpactEffects {
         boolean hammer = form == PowerForm.HAMMERFISTS;
         float pitch = Math.max(.70F,(hammer?.92F:1F)-(scale-1F)*.16F);
         float volume = Math.min(1.25F,(move.quake()?.90F:1F)*Math.max(1F,scale*.85F));
-        TerrainImpactEffects.weaponGroundSound(p,form,hit,pitch,volume);
+        if(WeaponCombatSystem.audibleFloor(p,move))
+            TerrainImpactEffects.weaponGroundSound(p,form,hit,volume,pitch);
         var feedback=move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE
                 :hammer?PhysicalFeedbackPayload.Effect.HAMMER_SLAM:PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
         float intensity=Math.min(1.65F,(move.quake()?1F:hammer?.52F:.42F)*scale);

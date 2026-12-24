@@ -85,7 +85,8 @@ final class GraftAction {
             case PING -> SoundEvents.BAT_AMBIENT;
             case BRACE -> SoundEvents.SHIELD_BLOCK;
             case FLARE -> SoundEvents.FIRECHARGE_USE;
-            default -> SoundEvents.SLIME_SQUISH;
+            case KNIT -> com.codex.blacklight.registry.ModWeaponSounds.event("consume.weave");
+            default -> com.codex.blacklight.registry.ModWeaponSounds.event("skill.tendril");
         };
         level.playSound(null,p.blockPosition(),sound,SoundSource.PLAYERS,.8F,1.02F);
         level.sendParticles(type,where.x,where.y,where.z,action==Ability.CLOUD?32:9,.48,.37,.48,.08);

@@ -170,6 +170,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         var parts=morph.parts();
         var guard=parts.isEmpty()?null:guardEntry(player,partial,morph.materialTime());
         var hammer=com.codex.blacklight.client.renderer.WeaponScaleRenderer.sample(player,partial);
+        if(parts.isEmpty()&&!morph.transitioning())return;
         // All wave frequencies repeat after 50,000 ticks. Reduce before casting
         // to float so old worlds retain sub-tick liquid motion.
         float materialTime=(float)(morph.materialTime()%50_000D);
@@ -262,7 +263,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
             wristDelta=new org.joml.Matrix4f(relative).mul(new org.joml.Matrix4f(wrist.getLocalTransform()).invert());
         }
         boolean extendingWhip=authoritative&&!mirror&&com.codex.blacklight.client.renderer.WhipTetherRenderer.extended(player);
-        float whipLimit=model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)).y+.02F;
+        float whipLimit=extendingWhip?model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)).y+.02F:Float.POSITIVE_INFINITY;
         boolean extendingTendril=authoritative&&form==PowerForm.TENDRILS
                 &&!com.codex.blacklight.client.renderer.StandalonePlayerRendering.nativeHandPass()
                 &&com.codex.blacklight.client.renderer.WeaponAttackRenderer.tendrilArmExtended(player,mirror,partial);
@@ -313,8 +314,11 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
     private static void renderMesh(ClawArmModel model,String joint,PoseStack stack,MultiBufferSource buffers,int light,
                                    float progress,float length,org.joml.Matrix4f wrist,float limit,
                                    com.codex.blacklight.combat.WeaponAttackScales.Shape hammer,BiomassSurface.Frame surface,float time) {
-        var material=surface.liquid()?LiquidBiomassMaterial.mesh(TEXTURE):RenderType.entityCutoutNoCull(model.texture());
-        model.renderJoint(joint,stack,buffers.getBuffer(material),light,OverlayTexture.NO_OVERLAY,progress,length,wrist,limit,hammer,surface,time);
+        if(model.hasFaces(joint,false)){
+            var material=surface.liquid()?LiquidBiomassMaterial.mesh(TEXTURE):RenderType.entityCutoutNoCull(model.texture());
+            model.renderJoint(joint,stack,buffers.getBuffer(material),light,OverlayTexture.NO_OVERLAY,progress,length,wrist,limit,hammer,surface,time);
+        }
+        if(!model.hasFaces(joint,true))return;
         // Draw only the raised vein faces. Both passes sample identical deformation,
         // clipping and wrist/hammer transforms, so the glow cannot lag behind the limb.
         model.renderJoint(joint,stack,buffers.getBuffer(RenderType.entityTranslucentEmissive(model.emissiveTexture())),

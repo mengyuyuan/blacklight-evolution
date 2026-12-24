@@ -87,9 +87,16 @@ class ConsumeImpactKindTest {
         var events=json("sounds.json");var en=json("lang/en_us.json");var zh=json("lang/zh_cn.json");
         all.addAll(List.of("body_land_stone","body_land_wood","body_land_soil","body_land_metal"));
         var landing=events.getAsJsonObject("consume.body_land");
-        var fallback=landing.getAsJsonArray("sounds").get(0).getAsJsonObject();
-        assertEquals("event",fallback.get("type").getAsString());
-        assertEquals("blacklight:consume.body_land_stone",fallback.get("name").getAsString());
+        // The generic landing has its own bank for unclassified terrain. The old
+        // event alias shared the stone files and consumed the next stone take.
+        var fallback=landing.getAsJsonArray("sounds");
+        assertEquals(4,fallback.size());
+        for(var take:fallback) {
+            var file=take.getAsJsonObject();
+            assertFalse(file.has("type"));
+            assertTrue(file.get("name").getAsString().startsWith("blacklight:field/consume/body_land_"));
+        }
+        assertTrue(all.add("body_land"));
         assertTrue(en.has(landing.get("subtitle").getAsString()));
         assertTrue(zh.has(landing.get("subtitle").getAsString()));
         var hashes=new HashSet<String>();
@@ -107,7 +114,7 @@ class ConsumeImpactKindTest {
                 }
             }
         }
-        assertEquals(67,all.size());
+        assertEquals(68,all.size());
         assertEquals(all.size()*4,hashes.size());
     }
 }
