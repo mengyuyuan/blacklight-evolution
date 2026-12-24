@@ -1,6 +1,7 @@
 package com.codex.blacklight.firearms;
 
 import com.codex.blacklight.combat.CombatTargeting;
+import com.codex.blacklight.combat.TargetSelection;
 import com.codex.blacklight.military.aircraft.HelicopterShotPath;
 import com.codex.blacklight.military.vehicle.VehicleDamageBridge;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,12 +31,19 @@ public final class FirearmAim {
         return insideLockCone(view,point.subtract(player.getEyePosition()))
                 && start.distanceToSqr(point)>1e-8 && CombatTargeting.clearRay(player,start,point);
     }
+    /** Ephemeral result passed directly from the player's trigger to this projectile. */
+    record Shot(Vec3 direction,Vec3 origin,TargetSelection lock,Vec3 aim) {}
+
     public static Vec3 direction(ServerPlayer player,WeaponDefinition weapon){
+        return resolve(player,weapon).direction();
+    }
+
+    static Shot resolve(ServerPlayer player,WeaponDefinition weapon){
         Vec3 eye=player.getEyePosition(),start=eye.add(0,-.18,0);
         Vec3 look=view(player);
         var selection=CombatTargeting.lockedSelection(player);
-        if(selection!=null && selection.target()!=null && selection.visibleWithinRange(player,weapon.range())){
-            Vec3 point=selection.point(player);
+        Vec3 point=selection==null?null:selection.visibleAimPoint(player,weapon.range());
+        if(point!=null){
             // A shot placed on an ordinary target keeps its reticle height. Multi-part
             // locks and guided ordnance still use the selected joint and ballistic lead.
             boolean placed=weapon.kind()==WeaponDefinition.Kind.BULLET && !selection.regional()
@@ -43,7 +51,8 @@ public final class FirearmAim {
                     && !CombatTargeting.multipart(living)
                     && living.getBoundingBox().clip(eye,eye.add(look.scale(weapon.range()))).isPresent();
             if(!placed && mayGuide(player,look,start,point)){
-                return OrdnanceTuning.launch(start,point,OrdnanceTuning.leadVelocity(selection.target()),weapon.kind());
+                Vec3 direction=OrdnanceTuning.launch(start,point,OrdnanceTuning.leadVelocity(selection.target()),weapon.kind());
+                return new Shot(direction,start,selection,point);
             }
         }
         var level=player.serverLevel();
@@ -55,7 +64,7 @@ public final class FirearmAim {
         if(body!=null)end=body.getLocation();
         var hull=VehicleDamageBridge.nearest(level,player,VehicleDamageBridge.vehicle(player.getVehicle()),eye,end);
         if(hull!=null)end=hull.point();
-        if(eye.distanceToSqr(end)<.0025)return look;
-        return OrdnanceTuning.launch(start,end,Vec3.ZERO,weapon.kind());
+        Vec3 direction=eye.distanceToSqr(end)<.0025?look:OrdnanceTuning.launch(start,end,Vec3.ZERO,weapon.kind());
+        return new Shot(direction,start,null,null);
     }
 }

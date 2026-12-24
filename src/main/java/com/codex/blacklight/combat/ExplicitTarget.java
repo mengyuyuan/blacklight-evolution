@@ -146,8 +146,15 @@ public final class ExplicitTarget {
     public static boolean visibleWithinRange(Player p,Entity e,double range){
         if(!selectable(p,e)||range<0)return false;
         if(e instanceof LivingEntity living)return CombatTargeting.visibleWithinRange(p,living,range);
-        if(e instanceof BlackwatchHelicopter craft)return com.codex.blacklight.military.aircraft.HelicopterSkinContact.visiblePoint(p,craft,range)!=null;
-        return distanceSquared(p,e)<=range*range+1e-6&&CombatTargeting.clearRay(p,p.getEyePosition(),point(p,e));
+        return visibleHull(p,e,range)!=null;
+    }
+
+    /** For an already selectable mechanical target. Return the exact point that passed the ray. */
+    static Vec3 visibleHull(Player p,Entity e,double range){
+        if(e instanceof BlackwatchHelicopter craft)
+            return com.codex.blacklight.military.aircraft.HelicopterSkinContact.visiblePoint(p,craft,range);
+        Vec3 from=p.getEyePosition(),hit=point(p,e);
+        return from.distanceToSqr(hit)<=range*range+1e-6&&CombatTargeting.clearRay(p,from,hit)?hit:null;
     }
     public static List<Entity> candidates(Player p,double range){
         return candidates(p,range,t->true);

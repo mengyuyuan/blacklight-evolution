@@ -270,6 +270,12 @@ public final class SovereignWingModel implements WingSurface {
         for(var v:directions){
             v.a.skin.transformDirection(v.x,v.y,v.z,n);
             if(v.blend>0){v.b.skin.transformDirection(v.x,v.y,v.z,other);n.lerp(other,v.blend);}
+            // A tip can still be at zero scale while an adjacent face is growing.
+            // Its joint frame carries the rotation without the deployment scale.
+            if (!(n.lengthSquared() > 1e-20F)) {
+                var joint = v.blend > .5F ? v.b : v.a;
+                joint.frame.transformDirection(v.x,v.y,v.z,n);
+            }
             pose.normal().transform(n.normalize());
             viewPrepared[at]=n.x;viewPrepared[at+1]=n.y;viewPrepared[at+2]=n.z;at+=6;
         }

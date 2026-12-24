@@ -438,25 +438,33 @@ public final class CombatTargeting {
         return false;
     }
     public static boolean clearRay(Player player,Vec3 from,Vec3 to) {
+        return firstObstacle(player,from,to)==null;
+    }
+
+    /** The same loaded-only sight ray, including the blocking cell for exact hull tests. */
+    public static BlockHitResult firstObstacle(Player player,Vec3 from,Vec3 to) {
         // Nothing can occupy block space above the dimension's build height.
         // Clip that empty prefix before DDA; a retained high-altitude lock must
         // not walk millions of air blocks on either logical side.
         double ceiling=player.level().getMaxBuildHeight();
         if(from.y>ceiling){
-            if(to.y>=ceiling)return true;
+            if(to.y>=ceiling)return null;
             from=from.lerp(to,(from.y-ceiling)/(from.y-to.y));
         }
+        BlockHitResult hit;
         if(player.level() instanceof net.minecraft.server.level.ServerLevel level) {
             // A visibility check must not synchronously generate chunks between
             // distant loaded players. Treat missing terrain as an opaque boundary.
             var blocks=BLOCK_GETTER.get().begin(level);
             try {
-                return blocks.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
+                hit=blocks.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
             } finally {
                 blocks.end();
             }
+        }else{
+            hit=player.level().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
         }
-        return player.level().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
+        return hit.getType()==HitResult.Type.MISS?null:hit;
     }
     public static boolean visible(Player player,LivingEntity target) {
         var selected=selectionFor(player,target);if(selected!=null&&selected.regional())return selected.visibleWithinRange(player,Double.MAX_VALUE);

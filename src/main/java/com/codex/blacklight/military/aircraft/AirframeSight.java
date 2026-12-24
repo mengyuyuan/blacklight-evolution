@@ -31,6 +31,11 @@ public final class AirframeSight {
             new Vec3(-.75,3.55,-.62), new Vec3(.75,3.55,-.62),
             new Vec3(0,.94,3.32), new Vec3(0,2.57,2.95), new Vec3(0,.67,-2.32)));
 
+    /** Resolve the bundled rigid panels and their local aim points exactly once. */
+    public static void prepare() {
+        if (LOCAL.isEmpty()) throw new IllegalStateException("Missing helicopter sight points");
+    }
+
     // Cache only geometry. A changed wall or a second viewer always gets a fresh ray.
     // Values must not retain the weak key, its passengers or the level.
     private record Frame(Vec3 pos,float yaw,float bank,float heave,float nose,List<Vec3> sites) {}
