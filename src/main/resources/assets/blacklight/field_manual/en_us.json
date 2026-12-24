@@ -664,11 +664,11 @@
       ],
       [
         "Supplies and shells",
-        "Stop before resupplying. Exit with {blacklight:vehicle_repair_parts} or compatible ammunition and press {key.use} near the vehicle.\nCheck the vehicle and seat before selecting autocannon, armor-piercing or explosive ammunition."
+        "Stop before resupplying. Exit with {blacklight:vehicle_repair_parts} or compatible ammunition and press {key.use} near the vehicle.\nTank main gun uses HE or AP. Its coaxial gun takes {blacklight:machine_gun_round}. One iron ingot, one copper ingot and one gunpowder make 16.\nAPCs take autocannon rounds and {blacklight:rocket_round}. Add a second iron ingot for 8 autocannon rounds."
       ],
       [
         "Hijacking & Air Support",
-        "· In Prototype mode, empty your main hand. Approach an NPC vehicle and press {key.blacklight.grab} or {key.use} on the hull, wing or tail.\n· Hold {key.use} as you catch a helicopter to hang for up to 2 seconds. Release to climb or tap {key.jump} to jump clear before the breach.\n· Tap {key.attack} once per gold prompt for a harder pull and stronger impact feedback. Takeover timing stays the same. Press {key.sneak} to let go. Witnesses may retaliate.\n· Three automatic pulls open the tank hatch. You then drop inside. The muffled sound after it shuts confirms that you consumed the driver. On helicopters, consume the pilot before climbing in. Trucks and APCs eject the driver. Control begins in the driver’s seat. Ground vehicles keep their damage and ammo.\n· Helicopters: ensure rotor clearance. Jump climbs, Sprint descends, Sneak exits; a co-pilot gunner operates weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
+        "· In Prototype mode, empty your main hand and tap {key.blacklight.grab} at the hull, cockpit, wing or tail. You stay attached without holding the key. Empty vehicles seat you directly. Before boarding, {key.use} still delivers a heavy attack on the ground or in the air.\n· Enemy tank  Climb to the turret and grip the hatch. Tap {key.use} repeatedly to build force. Release between taps. Keep tapping until the latch gives way and you drop inside. Listen for the muffled absorption after it shuts.\n· Other vehicles  Once secure, tap {key.use} within 5 seconds. Tap {key.attack} at a gold prompt for a harder strike. On helicopters you consume the pilot before climbing in. Trucks and APCs eject the driver.\n· Release any held key before the first prompt. While waiting, jump clear with {key.jump} or detach with {key.sneak}. Waiting too long releases your grip. Witnesses may retaliate. Control starts in the driver’s seat. Ground vehicles keep damage and ammo.\n· After boarding, check rotor clearance. Press {key.jump} to climb, hold {key.sneak} to descend and tap {key.blacklight.firearm_reload} to exit. A seated copilot controls weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
       ]
     ],
     "links": [
@@ -748,12 +748,14 @@
       [
         "military_truck_chassis",
         "military_apc_chassis",
-        "military_tank_chassis"
+        "military_tank_chassis",
+        "machine_gun_round"
       ],
       [
         "blackwatch_truck_chassis",
         "blackwatch_apc_chassis",
-        "blackwatch_tank_chassis"
+        "blackwatch_tank_chassis",
+        "rocket_round"
       ],
       [
         "vehicle_repair_parts",

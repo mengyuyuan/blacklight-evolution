@@ -38,7 +38,8 @@ public final class FirearmItem extends Item {
         if(before.magazine()==0)return InteractionResultHolder.fail(stack);
         if(!before.canFire(now))return InteractionResultHolder.fail(stack);
         store(stack,before.fire(definition,now));
-        FirearmsCombat.fire(player,definition,player instanceof net.minecraft.server.level.ServerPlayer server?FirearmAim.direction(server,definition):player.getLookAngle(),1);
+        if(player instanceof net.minecraft.server.level.ServerPlayer server)FirearmsCombat.firePlayer(server,definition,1);
+        else FirearmsCombat.fire(player,definition,player.getLookAngle(),1);
         player.getCooldowns().addCooldown(this,definition.cooldownTicks());
         return InteractionResultHolder.success(stack);
     }

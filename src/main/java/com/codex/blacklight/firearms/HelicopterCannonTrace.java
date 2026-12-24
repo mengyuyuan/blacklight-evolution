@@ -6,7 +6,9 @@ import net.minecraft.world.phys.Vec3;
 public final class HelicopterCannonTrace {
     public static double travel(int id,double length){
         double speed=id==1?50:id==2||id==12?62:id==15?70:58;
-        return Math.max(.8,Math.max(0,length)/speed);
+        // A short automatic burst should be readable at 20-30 fps, including up close.
+        double minimum=id==12?1.45:id==2||id==15?1.35:.8;
+        return Math.max(minimum,Math.max(0,length)/speed);
     }
     public static double head(int id,double age,double length){
         return Math.min(length,Math.max(0,age)*length/travel(id,length));

@@ -74,8 +74,18 @@ public final class MotionLibrary {
         if (id == null) throw new IllegalArgumentException("Missing motion key");
         if (id.equals("groundspike") || id.equals("ground_spike")) return "legacy_claw_groundspike";
         if (id.equals("charged_jump")) return "basic_jump_charge";
-        if (!id.matches("[a-z0-9_]{1,80}")) throw new IllegalArgumentException("Invalid Blacklight motion key: " + id);
+        // Called by every pose and weapon pass. Keep the ASCII resource key
+        // contract without creating a Pattern and a Matcher at each sample.
+        if (!validKey(id)) throw new IllegalArgumentException("Invalid Blacklight motion key: " + id);
         return id;
+    }
+    private static boolean validKey(String id) {
+        if (id.isEmpty() || id.length()>80) return false;
+        for (int i=0;i<id.length();i++) {
+            char c=id.charAt(i);
+            if (c!='_' && !(c>='a' && c<='z') && !(c>='0' && c<='9')) return false;
+        }
+        return true;
     }
     public static Optional<MatrixMotionClip> find(String id) { return definition(id).map(Definition::clip); }
     public static MatrixMotionClip clip(String id) { return find(id).orElseThrow(() -> new IllegalStateException("Missing Blacklight motion: " + id)); }

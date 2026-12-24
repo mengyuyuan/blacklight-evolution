@@ -342,7 +342,7 @@ public final class SpiderPhase {
         if(!mob.getPersistentData().getBoolean(TUMOR)){
             mob.getPersistentData().putBoolean(TUMOR,true);
             mob.addTag(TUMOR);
-            mob.playSound(net.minecraft.sounds.SoundEvents.SLIME_SQUISH,.8F,.7F);
+            mob.playSound(com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.TENSION),.25F,1.14F);
         }
         return true;
     }

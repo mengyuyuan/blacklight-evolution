@@ -63,7 +63,14 @@ public final class FirearmsCombat {
                 ||owner instanceof Player allyOwner&&com.codex.blacklight.combat.MultiplayerRules.areAllies(allyOwner,target)
                 ||target instanceof Player p&&(p.isCreative()||p.isSpectator());
     }
+    public static void firePlayer(net.minecraft.server.level.ServerPlayer player,WeaponDefinition definition,float scale){
+        var shot=FirearmAim.resolve(player,definition);
+        fire(player,definition,shot.direction(),scale,definition==WeaponCatalog.MISSILE?shot:null);
+    }
     public static void fire(LivingEntity owner,WeaponDefinition definition,Vec3 direction,float scale){
+        fire(owner,definition,direction,scale,null);
+    }
+    private static void fire(LivingEntity owner,WeaponDefinition definition,Vec3 direction,float scale,FirearmAim.Shot shot){
         if(!(owner.level() instanceof ServerLevel level))return;
         if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.interceptOrdinaryBullet(owner,definition,direction,scale))return;
         Vec3 start=owner.getEyePosition().add(0,-.18,0),visualEnd=start.add(direction.normalize().scale(12)),normal=direction.normalize().scale(-1);int impact=0;
@@ -71,7 +78,8 @@ public final class FirearmsCombat {
             var projectile=new OrdnanceProjectile(level,owner,definition.kind());
             projectile.setPos(start);projectile.shoot(direction.x,direction.y,direction.z,
                     OrdnanceTuning.speed(definition.kind()),0);
-            projectile.configureFlight(start);
+            if(shot==null)projectile.configureFlight(start);
+            else projectile.configurePlayerFlight(start,shot);
             if(!level.addFreshEntity(projectile))return;
         }else{
             Vec3 end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,start,start.add(direction.normalize().scale(definition.range())));
@@ -99,15 +107,20 @@ public final class FirearmsCombat {
                                 com.codex.blacklight.infection.WorldOutbreakSystem.stage(level));
                     if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,owner,start,end,damage,4)){
                         var source=owner.damageSources().mobProjectile(owner,owner);
+                        boolean damaged;
                         var body=com.codex.blacklight.combat.AnimatedHurtBody.of(target);
                         if(body!=null){
                             var contact=com.codex.blacklight.combat.HydraHurtContact.ray(body.hurtRegions(0),start,rayEnd,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
-                            if(contact!=null)body.hurtAt(source,damage,contact);
-                        }else AutomaticFire.hit(hit.getEntity(),source,definition,damage);
+                            damaged=contact!=null&&body.hurtAt(source,damage,contact);
+                        }else damaged=AutomaticFire.hit(hit.getEntity(),source,definition,damage);
+                        if(damaged)com.codex.blacklight.combat.ContactAudio.bulletBody(owner,definition,target,end);
                     }
                 }
             }
-            if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos()))FirearmBlockDamage.bullet(owner,definition,wall);
+            if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos())){
+                com.codex.blacklight.combat.ContactAudio.bulletBlock(owner,definition,wall,direction);
+                FirearmBlockDamage.bullet(owner,definition,wall);
+            }
             visualEnd=end;
             if (hit != null) impact = hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter
                     || com.codex.blacklight.combat.ExternalHull.matches(hit.getEntity()) ? 3 : 2;

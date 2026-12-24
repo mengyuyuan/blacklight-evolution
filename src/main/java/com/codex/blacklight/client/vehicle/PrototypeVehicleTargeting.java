@@ -19,7 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
-/** Empty-hand vehicle use follows the displayed free camera, not the prototype's body yaw. */
+/** Resolve empty-hand vehicle use against actual body panels along the displayed ray. */
 public final class PrototypeVehicleTargeting {
     private PrototypeVehicleTargeting() {}
 
@@ -34,8 +34,10 @@ public final class PrototypeVehicleTargeting {
                 ||com.codex.blacklight.power.BiomassSystem.active(player))return;
         boolean freeCamera=mc.options.getCameraType()==CameraType.THIRD_PERSON_BACK&&camera.isDetached()
                 &&state.isInfected()&&state.isPrototypeMode();
-        boolean groundVehicleUse=freeCamera&&player.getMainHandItem().isEmpty();
-        boolean oldAircraft=mc.hitResult instanceof EntityHitResult old && old.getEntity() instanceof BlackwatchHelicopter;
+        boolean groundVehicleUse=(freeCamera||mc.options.getCameraType().isFirstPerson()
+                &&state.isInfected()&&state.isPrototypeMode())&&player.getMainHandItem().isEmpty();
+        var old=mc.hitResult instanceof EntityHitResult hit?hit.getEntity():null;
+        boolean correcting=old instanceof BlackwatchHelicopter||groundVehicleUse&&VehicleDamageBridge.vehicle(old)!=null;
 
 
         Vec3 eye=player.getEyePosition(partial),start=freeCamera?camera.getPosition():eye;
@@ -44,7 +46,8 @@ public final class PrototypeVehicleTargeting {
         if(!Double.isFinite(distance)||distance<=0||distance>64)return;
         Vec3 end=start.add(direction.scale(distance));
         var search=new AABB(start,end).inflate(1);
-        if(!freeCamera&&!oldAircraft&&mc.level.getEntitiesOfClass(BlackwatchHelicopter.class,search).isEmpty())return;
+        if(!freeCamera&&!correcting&&mc.level.getEntities(player,search,e->e instanceof BlackwatchHelicopter
+                ||groundVehicleUse&&e instanceof MilitaryVehicle).isEmpty())return;
         var wall=mc.level.clip(new ClipContext(start,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,player));
         double nearest=wall.getType()==HitResult.Type.MISS?distance:start.distanceTo(wall.getLocation());
         Entity winner=null;Vec3 contact=null;var seen=new HashSet<UUID>();
@@ -61,6 +64,10 @@ public final class PrototypeVehicleTargeting {
                 point=HelicopterSkinContact.raycast(craft,start,end).orElse(null);
                 if(point==null)continue;
             }else {
+                // Occupants are represented by the vehicle surface, never a seated NPC's
+                // standing pick box. A pedestrian or a player outside still wins normally.
+                if(entity instanceof com.codex.blacklight.entity.MilitarySoldier
+                        &&(entity.getVehicle() instanceof MilitaryVehicle||entity.getVehicle() instanceof BlackwatchHelicopter))continue;
                 var box=entity.getBoundingBox().inflate(entity.getPickRadius());
                 point=box.contains(start)?start:box.clip(start,end).orElse(null);
                 if(point==null)continue;
@@ -72,10 +79,10 @@ public final class PrototypeVehicleTargeting {
         boolean reachable=contact!=null&&eye.distanceToSqr(contact)<=reach*reach
                 &&mc.level.clip(new ClipContext(eye,contact,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player))
                     .getType()==HitResult.Type.MISS;
-        if(reachable&&(groundTarget||winner instanceof BlackwatchHelicopter||oldAircraft&&winner!=null)){
+        if(reachable&&(groundTarget||winner instanceof BlackwatchHelicopter||correcting&&winner!=null&&!(winner instanceof MilitaryVehicle))){
             mc.hitResult=new EntityHitResult(winner,contact);
             mc.crosshairPickEntity=winner;
-        }else if(oldAircraft||groundVehicleUse&&mc.hitResult instanceof EntityHitResult old&&VehicleDamageBridge.vehicle(old.getEntity())!=null){
+        }else if(correcting){
             mc.hitResult=wall.getType()!=HitResult.Type.MISS&&eye.distanceToSqr(wall.getLocation())<=reach*reach
                     ?wall:BlockHitResult.miss(end,Direction.getNearest(direction.x,direction.y,direction.z),BlockPos.containing(end));
             mc.crosshairPickEntity=null;

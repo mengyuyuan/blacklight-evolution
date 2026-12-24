@@ -456,6 +456,22 @@ public final class ClientMovementEvents {
             }
         }
 
+        // Predict only acknowledged glides. Dash, flight, wall traversal,
+        // weapon control and the vertical/fall-distance budget remain authoritative.
+        if (!wallHandled && jumpHeld && !dodgePressed && !detach && minecraft.screen==null
+                && !minecraft.player.isPassenger() && !minecraft.player.getAbilities().flying
+                && !minecraft.player.isFallFlying() && !minecraft.player.isSpectator()
+                && minecraft.player.getData(ModAttachments.GLIDE_UNTIL) > minecraft.player.level().getGameTime()
+                && isGliding(minecraft)) {
+            int mask=minecraft.player.getData(ModAttachments.PLAYER_STATE).getMovementUpgradeMask();
+            var velocity=minecraft.player.getDeltaMovement();
+            var forward=com.codex.blacklight.movement.TraversalSteering.forward(minecraft.player);
+            double cruise=MovementTuningSettings.glideMaxSpeed()*MovementUpgrade.glideSpeedScale(mask);
+            var glide=com.codex.blacklight.movement.GlideSteering.horizontal(velocity,forward,
+                    velocity.horizontalDistance(),cruise,forwardInput,sidewaysInput,false);
+            minecraft.player.setDeltaMovement(glide.x,velocity.y,glide.z);
+        }
+
         // Stabilize locomotion once per tick; the pose runtime keeps a continuing
         // stride on one clock even when terrain correction flickers for a frame.
         PrototypeAnimationController.tickLevel(minecraft, lastChargingAnimation&&!runningCharge,

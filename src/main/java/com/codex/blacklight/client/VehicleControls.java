@@ -42,33 +42,50 @@ public final class VehicleControls {
     private static boolean gripDown,suppressAttack,suppressUse;
     public static boolean primaryDown(){return !suppressAttack&&Minecraft.getInstance().options.keyAttack.isDown();}
     public static boolean secondaryDown(){return !suppressUse&&Minecraft.getInstance().options.keyUse.isDown();}
-    private static boolean jumpDown,useQueued;
-    private static long gripStart=Long.MIN_VALUE;
-    private static int gripHost=-1;
-    /** Only a new jump after the latch counts. Holding Jump to reach the aircraft must never throw you off. */
+    private static final BoardingInput boardingInput=new BoardingInput();
+    private static void useEdge(Minecraft mc,int action){
+        if((action!=GLFW.GLFW_PRESS&&action!=GLFW.GLFW_RELEASE)||mc.level==null||mc.player==null
+                ||mc.screen!=null||!mc.isWindowActive()||mc.getCameraEntity()!=mc.player)return;
+        var b=com.codex.blacklight.client.vehicle.BoardingPose.action(mc.player);
+        if(b==null||!b.actor(mc.player.getUUID())||!b.awaitingTakeover())return;
+        boardingInput.useEdge(b,mc.player.getVehicle().getUUID(),mc.level.getGameTime(),action==GLFW.GLFW_PRESS);
+    }
+    @SubscribeEvent public static void boardingMouse(InputEvent.MouseButton.Pre event){
+        var mc=Minecraft.getInstance();
+        if(riding()&&SkillBindings.mouse(mc.options.keyUse,event.getButton()))useEdge(mc,event.getAction());
+    }
+    @SubscribeEvent public static void boardingKey(InputEvent.Key event){
+        var mc=Minecraft.getInstance();
+        var use=mc.options.keyUse;
+        if(riding()&&use.matches(event.getKey(),event.getScanCode())&&use.getKeyModifier().isActive(use.getKeyConflictContext()))
+            useEdge(mc,event.getAction());
+    }
     private static void gripInput(Minecraft mc,com.codex.blacklight.military.vehicle.VehicleBoarding b,boolean use){
-        boolean jump=mc.options.keyJump.isDown();
         var host=mc.player.getVehicle();
-        if(b==null||!b.air()||host==null){gripStart=Long.MIN_VALUE;useQueued=false;jumpDown=jump;return;}
-        boolean fresh=gripStart!=b.began()||gripHost!=host.getId();
-        if(fresh){gripStart=b.began();gripHost=host.getId();useQueued=false;jumpDown=jump;}
-        int tick=b.tick(mc.level.getGameTime());
-        if(mc.screen==null&&jump&&!jumpDown&&b.canLeap(tick)){
-            PacketDistributor.sendToServer(new VehicleBoardingPayload(host.getUUID(),gripStart,VehicleBoardingPayload.Command.LEAP));
-        }
-        jumpDown=jump;
-        boolean holding=mc.screen==null&&use&&b.holdAvailable(mc.level.getGameTime());
-        if(holding!=useQueued){
-            useQueued=holding;
-            PacketDistributor.sendToServer(new VehicleBoardingPayload(host.getUUID(),gripStart,
-                    holding?VehicleBoardingPayload.Command.HOLD:VehicleBoardingPayload.Command.RELEASE));
+        if(b==null||host==null){boardingInput.reset();return;}
+        var input=boardingInput.sample(b,host.getUUID(),mc.level.getGameTime(),
+                mc.screen!=null||!mc.isWindowActive()||mc.getCameraEntity()!=mc.player||mc.options.keyShift.isDown(),use,
+                mc.options.keyJump.isDown(),mc.player.getYRot(),mc.player.getXRot(),
+                mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson()
+                        &&!com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView());
+        if(input.leap())PacketDistributor.sendToServer(new VehicleBoardingPayload(host.getUUID(),b.began(),
+                VehicleBoardingPayload.Command.LEAP));
+        if(input.pullId()>0)PacketDistributor.sendToServer(VehicleBoardingPayload.pull(host.getUUID(),b.began(),input.pullId()));
+        else if(input.takeover())PacketDistributor.sendToServer(VehicleBoardingPayload.takeover(host.getUUID(),b.began()));
+        if(input.faceControls()){
+            float yaw=-host.getYRot(),pitch=0;
+            if(host instanceof MilitaryVehicle v&&!v.definition().weapons().isEmpty()){
+                yaw-=v.turretYaw();pitch=v.gunPitch();
+            }
+            float facing=mc.player.getYRot()+Mth.wrapDegrees(yaw-mc.player.getYRot());
+            mc.player.setYRot(facing);mc.player.setYHeadRot(facing);mc.player.setXRot(pitch);
         }
     }
     private static void stroke(){
         var mc=Minecraft.getInstance();
         if(gripDown||mc.screen!=null||mc.player==null)return;
         var b=com.codex.blacklight.client.vehicle.BoardingPose.action(mc.player);
-        if(b==null||!b.actor(mc.player.getUUID()))return;
+        if(b==null||!b.actor(mc.player.getUUID())||b.awaitingTakeover()||b.pulls()>0)return;
         gripDown=true;
         PacketDistributor.sendToServer(new com.codex.blacklight.network.VehicleBoardingPayload(mc.player.getVehicle().getUUID(),b.began()));
     }
@@ -80,9 +97,23 @@ public final class VehicleControls {
     public static boolean seatUnbound(){return NEXT_SEAT.isUnbound();}
     static boolean interacting(){
         var mc=Minecraft.getInstance();
-        return mc.player!=null&&mc.player.getMainHandItem().isEmpty()
-                &&mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit
-                &&(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity())!=null||hit.getEntity() instanceof BlackwatchHelicopter);
+        if(mc.player==null||!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit))return false;
+        var ground=com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity());
+        var host=ground==null?hit.getEntity():ground;
+        if(ground==null&&!(host instanceof BlackwatchHelicopter))return false;
+        var stack=mc.player.getMainHandItem();
+        // Let actual resupply reach the vehicle before prototype heavy attack claims use.
+        if(!stack.isEmpty())return stack.getItem() instanceof com.codex.blacklight.military.vehicle.VehicleRegistry.SupplyItem;
+        var state=com.codex.blacklight.registry.ModAttachments.peekData(
+                mc.player,com.codex.blacklight.registry.ModAttachments.PLAYER_STATE,null);
+        boolean prototype=state!=null&&state.isInfected()&&state.isPrototypeMode();
+        boolean crew=host.getPassengers().stream().anyMatch(com.codex.blacklight.entity.MilitarySoldier.class::isInstance)
+                &&(ground==null?!((BlackwatchHelicopter)host).pilot().owned():ground.playerOwner()==null);
+        // Preserve the existing sneak inspection on the rear of a dispatch truck.
+        boolean cargo=ground!=null&&mc.player.isShiftKeyDown()&&"truck".equals(ground.chassisId())
+                &&com.codex.blacklight.military.vehicle.BoardingContact.local(ground,mc.player.position()).z
+                        <-ground.definition().length()*.15;
+        return BoardingInput.ordinaryUse(prototype,crew,cargo);
     }
     public static boolean ownsInput(){return riding()||interacting()&&SkillBindings.down(Minecraft.getInstance().options.keyUse);}
     @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
@@ -95,29 +126,29 @@ public final class VehicleControls {
         if(!mc.isPaused())com.codex.blacklight.client.vehicle.VehicleCamera.focusTick(mc);
         boolean attack=mc.options.keyAttack.isDown(),use=mc.options.keyUse.isDown();
         if(!attack){gripDown=false;suppressAttack=false;}
+        boolean boarding=com.codex.blacklight.client.vehicle.BoardingPose.attacking(mc.player);
+        // Personal combat deliberately clears the vanilla key flag. The physical binding
+        // still tells us if a heavy attack was held through the initial grab.
+        if(boarding||suppressUse)use=SkillBindings.down(mc.options.keyUse);
         if(!use)suppressUse=false;
-        if(!com.codex.blacklight.client.vehicle.BoardingPose.attacking(mc.player)){gripStart=Long.MIN_VALUE;useQueued=false;}
+        if(!boarding)boardingInput.reset();
         if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle current)||current.onGrip(mc.player.getUUID())){
             pressed=0;pressedLease=null;cannon.clear();VehicleSight.clear();
         }
-        if(com.codex.blacklight.client.vehicle.BoardingPose.attacking(mc.player)){
-            if(attack)stroke();
+        if(boarding){
             var b=com.codex.blacklight.client.vehicle.BoardingPose.action(mc.player);
-            gripInput(mc,b,use);
-            if(mc.screen==null&&b!=null&&!b.departing()&&b.tick(mc.level.getGameTime())>=b.entryStart()&&mc.options.getCameraType().isFirstPerson()
-                    &&!com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()){
-                // Return from the exterior composition facing the windshield, not the closed side panel.
-                float yaw=net.minecraft.util.Mth.rotLerp(.49f,mc.player.getYRot(),-mc.player.getVehicle().getYRot());
-                mc.player.setYRot(yaw);mc.player.setYHeadRot(yaw);
-                mc.player.setXRot(mc.player.getXRot()*.51f);
+            if(attack){
+                if(b.awaitingTakeover()||b.pulls()>0)gripDown=true;
+                else stroke();
             }
+            gripInput(mc,b,use);
             // A held grab / struggle button must never fire a rocket on handoff.
             suppressAttack=attack;suppressUse=use;nextAmmo=false;HelicopterControls.clear();
             while(NEXT_SEAT.consumeClick()){}while(NEXT_AMMO.consumeClick()){}
             return;
         }
         if(mc.player!=null&&mc.player.getVehicle() instanceof BlackwatchHelicopter craft){
-            if(mc.screen!=null)return;
+            if(mc.screen!=null){HelicopterControls.dropTriggers();return;}
             while(NEXT_SEAT.consumeClick())PacketDistributor.sendToServer(new VehicleSeatPayload(craft.getUUID()));
             while(NEXT_AMMO.consumeClick())HelicopterControls.requestWeaponSwitch();
             HelicopterControls.update(craft);return;
@@ -205,6 +236,11 @@ public final class VehicleControls {
                 pressedLease=lease;
                 if(event.isAttack()&&!suppressAttack)pressed|=VehicleControlAuthority.PRIMARY_FIRE;
                 if(event.isUseItem()&&!suppressUse)pressed|=VehicleControlAuthority.SECONDARY_FIRE;
+            }
+            if(player.getVehicle() instanceof BlackwatchHelicopter craft&&Minecraft.getInstance().screen==null
+                    &&!craft.pilot().hijack().active()){
+                HelicopterControls.tap(craft.pilot().lease(player.getUUID()),event.isAttack()&&!suppressAttack,
+                        event.isUseItem()&&!suppressUse);
             }
             event.setCanceled(true);event.setSwingHand(false);
         }

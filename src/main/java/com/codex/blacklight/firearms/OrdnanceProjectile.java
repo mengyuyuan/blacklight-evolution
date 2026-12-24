@@ -25,7 +25,7 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
         setNoGravity(!OrdnanceTuning.curved(kind));
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(KIND,WeaponDefinition.Kind.GRENADE.ordinal());}
-    public WeaponDefinition definition(){int index=entityData.get(KIND);return WeaponCatalog.projectile(index>=0&&index<WeaponDefinition.Kind.values().length?WeaponDefinition.Kind.values()[index]:WeaponDefinition.Kind.GRENADE);}
+    public WeaponDefinition definition(){return WeaponCatalog.projectileByIndex(entityData.get(KIND));}
     @Override protected Item getDefaultItem(){return Items.FIRE_CHARGE;}
     @Override protected boolean canHitEntity(Entity entity){return entity!=getOwner()&&super.canHitEntity(entity);}
     @Override protected void onHit(HitResult result){
@@ -102,31 +102,48 @@ public final class OrdnanceProjectile extends ThrowableItemProjectile {
     private UUID guidedTarget;
 
     void configureFlight(Vec3 origin){
+        configurePlayerFlight(origin,null);
+    }
+
+    void configurePlayerFlight(Vec3 origin,FirearmAim.Shot shot){
         shotStart=origin;
-        if(definition().kind()!=WeaponDefinition.Kind.MISSILE||!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player))return;
+        guidedTarget=null;
+        var weapon=definition();
+        if(weapon.kind()!=WeaponDefinition.Kind.MISSILE||!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player))return;
         var selected=CombatTargeting.lockedSelection(player);
-        if(selected!=null&&selected.target()!=null&&selected.visibleWithinRange(player,definition().range())){
-            Vec3 heading=selected.point(player).subtract(origin).normalize();
-            if(getDeltaMovement().normalize().dot(heading)>.75)guidedTarget=selected.target().getUUID();
+        if(selected==null)return;
+        Vec3 point;
+        if(shot!=null&&shot.origin().equals(origin)){
+            // Same trigger pull only. Never transfer a result to a new lock or to a later tick.
+            if(shot.lock()!=selected||shot.aim()==null)return;
+            point=shot.aim();
+        }else{
+            point=selected.visibleAimPoint(player,weapon.range());
+            if(point==null||!FirearmAim.mayGuide(player,FirearmAim.view(player),origin,point))return;
         }
+        Vec3 heading=point.subtract(origin).normalize();
+        if(getDeltaMovement().normalize().dot(heading)>.75)guidedTarget=selected.target().getUUID();
     }
     private void guide(ServerLevel level){
         if(guidedTarget==null||tickCount%2!=0)return;
+        var weapon=definition();
         if(!(getOwner() instanceof net.minecraft.server.level.ServerPlayer player)
-                ||!VehicleDamageBridge.valid(player,level)||definition().kind()!=WeaponDefinition.Kind.MISSILE){guidedTarget=null;return;}
+                ||!VehicleDamageBridge.valid(player,level)||weapon.kind()!=WeaponDefinition.Kind.MISSILE){guidedTarget=null;return;}
         var lock=CombatTargeting.lockedSelection(player);
-        if(lock==null||lock.target()==null||!guidedTarget.equals(lock.target().getUUID())
-                ||!lock.visibleWithinRange(player,definition().range())){guidedTarget=null;return;}
-        Vec3 aim=lock.point(player),from=position();
-        if(!com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,from,aim).equals(aim)
+        if(lock==null||lock.target()==null||!guidedTarget.equals(lock.target().getUUID())){guidedTarget=null;return;}
+        Vec3 aim=lock.visibleAimPoint(player,weapon.range()),from=position();
+        if(aim==null||!com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,from,aim).equals(aim)
                 ||level.clip(new ClipContext(from,aim,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()!=HitResult.Type.MISS){
             guidedTarget=null;return;
         }
         Vec3 v=getDeltaMovement();
-        double ahead=Math.min(12,from.distanceTo(aim)/Math.max(1,v.length()));
+        double speed=v.length();
+        double ahead=Math.min(12,from.distanceTo(aim)/Math.max(1,speed));
         Vec3 wanted=aim.add(OrdnanceTuning.leadVelocity(lock.target()).scale(ahead)).subtract(from);
-        if(wanted.lengthSqr()<1e-6||wanted.normalize().dot(v.normalize())<.65){guidedTarget=null;return;}
-        setDeltaMovement(v.normalize().lerp(wanted.normalize(),.38).normalize().scale(v.length()));
+        if(wanted.lengthSqr()<1e-6){guidedTarget=null;return;}
+        Vec3 desired=wanted.normalize(),current=v.normalize();
+        if(desired.dot(current)<.65){guidedTarget=null;return;}
+        setDeltaMovement(current.lerp(desired,.38).normalize().scale(speed));
     }
     private boolean ready(ServerLevel level){
         if(detonated||tickCount>=100||!Double.isFinite(position().lengthSqr()))return false;

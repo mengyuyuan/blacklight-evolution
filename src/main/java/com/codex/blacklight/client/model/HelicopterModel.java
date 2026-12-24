@@ -160,7 +160,7 @@ public final class HelicopterModel {
         // Rigid, undamaged geometry only. Dents need the per-bone vertex decorator.
         if(dents.isEmpty()){
             if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
-                try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                try(var page=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                     if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
                         boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
                         for(var part:renderParts)part.draw(stack,out,light,overlay,-1,far,false);
@@ -171,22 +171,27 @@ public final class HelicopterModel {
             root.render(stack,out,light,overlay);
             return;
         }
+        var local=new java.util.ArrayList<Dent>();
         for(var entry:bones.entrySet()){
             var bone=entry.getValue();if(!bone.visible)continue;
-            var local=dents.stream().filter(d->d.bone().equals(entry.getKey())).toList();
-            var vertices=out;
-            if(!local.isEmpty()){
-                stack.pushPose();
-                bone.translateAndRotate(stack);
-                vertices=new VehicleDentMesh(out,stack,local);
-                stack.popPose();
-            }
-            var prepared = byPart.get(bone);
-            if (prepared != null && out instanceof com.mojang.blaze3d.vertex.BufferBuilder) {
-                try (var page = com.codex.blacklight.client.renderer.ShaderQuads.begin(vertices)) {
-                    prepared.draw(stack,vertices,light,overlay,-1,false,false);
+            local.clear();
+            for(var dent:dents)if(dent.bone().equals(entry.getKey()))local.add(dent);
+            var prepared=byPart.get(bone);
+            boolean baked=prepared!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder;
+            // The downstream consumer owns the shader layout. Deform first, then
+            // append each complete quad to that page, including the bent cells.
+            try(var page=baked?com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out):null){
+                var vertices=out;
+                if(!local.isEmpty()){
+                    stack.pushPose();
+                    try{
+                        bone.translateAndRotate(stack);
+                        vertices=new VehicleDentMesh(out,stack,local,page);
+                    }finally{stack.popPose();}
                 }
-            } else bone.render(stack,vertices,light,overlay);
+                if(baked)prepared.draw(stack,vertices,light,overlay,-1,false,false);
+                else bone.render(stack,vertices,light,overlay);
+            }
         }
     }
 }

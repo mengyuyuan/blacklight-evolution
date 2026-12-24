@@ -200,7 +200,7 @@ public final class MilitaryVehicleModel {
     public void render(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay){
         if(dents.isEmpty()){
             if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
-                try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                try(var page=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                     if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
                         boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
                         boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
@@ -215,7 +215,7 @@ public final class MilitaryVehicleModel {
         // The output material stays constant across articulated bones. The
         // dent mesh converts to posed vertices before appending to this page.
         boolean nativeParts=renderParts!=null && out instanceof com.mojang.blaze3d.vertex.BufferBuilder;
-        try (var page = nativeParts ? com.codex.blacklight.client.renderer.ShaderQuads.begin(out) : null) {
+        try (var page = nativeParts ? com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out) : null) {
             boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
             renderBone("root",stack,out,light,overlay,nativeParts,page,cull);
         }

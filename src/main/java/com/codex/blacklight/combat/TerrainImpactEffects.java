@@ -24,11 +24,7 @@ public final class TerrainImpactEffects {
 
     static void weaponGroundSound(net.minecraft.server.level.ServerPlayer owner,
             com.codex.blacklight.power.PowerForm form,BlockHitResult hit,float gain,float pitch) {
-        if(hit.getType()!=HitResult.Type.BLOCK)return;
-        var pos=hit.getBlockPos();
-        var material=owner.level().getBlockState(pos).getSoundType(owner.level(),pos,owner);
-        com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,"ground",hit.getLocation(),
-                gain*material.getVolume(),pitch*material.getPitch());
+        ContactAudio.landing(owner,form,hit,gain,pitch);
     }
     static void surfaceSound(Entity actor, BlockHitResult contact, float volume, float pitch) {
         if (contact.getType() != HitResult.Type.BLOCK) return;
@@ -51,17 +47,18 @@ public final class TerrainImpactEffects {
                 at.x, at.y + .04, at.z, chips, .32, .055, .32, .095);
     }
 
+    private enum Wave { NONE, IMPULSE, WEAPON }
     public static boolean emit(Entity actor,BlockHitResult contact,float radius,boolean heavy) {
-        return emit(actor,contact,radius,heavy,true);
+        return emit(actor,contact,radius,heavy,Wave.IMPULSE);
     }
 
     static boolean emitWeapon(net.minecraft.server.level.ServerPlayer actor,BlockHitResult contact,float radius,WeaponMove move) {
         // The dive already sent its height-scaled wave at touchdown. Keep the
         // material debris and impulse, but don't stamp a second decal over it.
-        return emit(actor,contact,radius,move.quake(),move!=WeaponMove.BULLETDIVE_DROP);
+        return emit(actor,contact,radius,move.quake(),move==WeaponMove.BULLETDIVE_DROP?Wave.NONE:Wave.WEAPON);
     }
 
-    private static boolean emit(Entity actor,BlockHitResult contact,float radius,boolean heavy,boolean sendWave) {
+    private static boolean emit(Entity actor,BlockHitResult contact,float radius,boolean heavy,Wave wave) {
         if(!(actor.level() instanceof ServerLevel level)||!Float.isFinite(radius)||radius<=0
                 ||contact.getType()!=HitResult.Type.BLOCK||contact.getDirection()!=Direction.UP)return false;
         var center=contact.getLocation();
@@ -76,9 +73,10 @@ public final class TerrainImpactEffects {
             disturbItems(actor,center,radius,heavy?.35:.18);
             return true;
         }
-        if(sendWave){
+        if(wave!=Wave.NONE){
             PacketDistributor.sendToPlayersNear(level,null,center.x,center.y,center.z,80,
-                    new CombatImpactPayload(center.x,center.y,center.z,radius,true));
+                    wave==Wave.WEAPON?CombatImpactPayload.weaponDecal(center.x,center.y,center.z,radius):
+                            new CombatImpactPayload(center.x,center.y,center.z,radius,true));
         }
         var samples=surfaces(actor,center,radius);
         for(int i=0;i<samples.size();i+=3) {

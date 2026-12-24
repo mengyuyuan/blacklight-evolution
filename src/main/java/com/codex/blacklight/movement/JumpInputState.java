@@ -50,7 +50,7 @@ public final class JumpInputState {
     public boolean canGlide(Player player) {
         return held && !chargeGesture && !player.onGround()
                 && offGroundTicks > PrototypeLocomotion.CHARGE_GROUND_GRACE_TICKS
-                && player.getDeltaMovement().y < -.02 && !player.horizontalCollision
+                && player.getDeltaMovement().y < -1.0e-4 && !player.horizontalCollision
                 && !TerrainTraversal.supportBelow(player, 1.05);
     }
 

@@ -128,6 +128,7 @@ public final class SovereignWingMotion {
     /** Integrates frequency instead of multiplying absolute time by a changing speed. */
     public static final class Controller {
         private double lastTime=Double.NaN,phase;
+        public double phase(){return phase;}
         private float speed,forward,lateral,vertical,turn,brake,thrust;
         public Pose update(double time,float deployment,float air,float targetSpeed,float targetForward,
                            float targetLateral,float targetVertical,float targetTurn,float targetBrake) {

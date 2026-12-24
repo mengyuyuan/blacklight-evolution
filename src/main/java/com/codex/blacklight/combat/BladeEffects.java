@@ -41,7 +41,7 @@ public final class BladeEffects {
             com.codex.blacklight.movement.LandingDebrisSystem.fragment(player.serverLevel(),ground.getLocation().add(0,.19,0),state,side.add(0,.26+Math.abs(i)*.025,0),.25F*scale,12);
         }
         CombatEnvironmentEffects.disturbLooseItems(player,at,1.6*scale,.2*scale);
-        TerrainImpactEffects.weaponGroundSound(player,com.codex.blacklight.power.PowerForm.BLADE,surface,Math.max(.74F,.88F-(scale-1F)*.14F),Math.min(1.25F,scale));
+        TerrainImpactEffects.weaponGroundSound(player,com.codex.blacklight.power.PowerForm.BLADE,surface,Math.min(1.25F,scale),Math.max(.74F,.88F-(scale-1F)*.14F));
         if(scale>1.05F)
             PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_HEAVY,Math.min(1.45F,.65F*scale)));
         return true;

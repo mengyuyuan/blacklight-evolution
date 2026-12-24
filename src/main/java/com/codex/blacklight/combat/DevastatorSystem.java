@@ -49,7 +49,8 @@ public final class DevastatorSystem {
             definition=LocalWeaponMotion.find(move.id).orElseThrow();timing=DevastatorTiming.of(move);
             yaw=p.getData(ModAttachments.MOVEMENT_STATE).cameraYaw(p.getYRot());
             direction=Vec3.directionFromRotation(p.getXRot(),yaw).normalize();
-            origin=p.position();highest=p.getY();target=CombatTargeting.lockedEntity(p);
+            origin=p.position();highest=p.getY();
+            target=move==WeaponMove.BULLETDIVE_DROP?CombatTargeting.diveTarget(p):CombatTargeting.lockedEntity(p);
         }
     }
     public record Snapshot(String move,int phase,boolean spent,int hits,boolean landed,long session,long released,double age,double fallHeight,double peakDown) { }
@@ -93,15 +94,13 @@ public final class DevastatorSystem {
         if(!eligible(p)||!keys.pressedSince(before)||!WeaponCombatSystem.canSkillInterrupt(p))return false;
         var state=p.getData(ModAttachments.PLAYER_STATE);var movement=p.getData(ModAttachments.MOVEMENT_STATE);
         boolean glide=movement.mode()==MovementState.Mode.GLIDE||p.getData(ModAttachments.GLIDE_UNTIL)>p.level().getGameTime();
-        // Bulletdive needs a real glide (or wing flight). A plain fall or jump apex is not a glide.
-        boolean wings=com.codex.blacklight.movement.WingFlightSystem.flying(p);
-        if(!glide&&!p.onGround()&&wings)glide=true;
+        boolean flying=p.getAbilities().flying||p.getData(ModAttachments.WING_FLIGHT).flying();
         if(special&&!attack&&!action&&!p.onGround()&&before.special()!=special)
-            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Air special routing for {}: glide={}, mode={}, glideUntil={}, now={}, bulletUnlocked={}, power={}",
-                    p.getGameProfile().getName(),glide,movement.mode(),p.getData(ModAttachments.GLIDE_UNTIL),p.level().getGameTime(),
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Air special routing for {}: glide={}, flying={}, mode={}, glideUntil={}, now={}, bulletUnlocked={}, power={}",
+                    p.getGameProfile().getName(),glide,flying,movement.mode(),p.getData(ModAttachments.GLIDE_UNTIL),p.level().getGameTime(),
                     state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP),state.getActivePower());
         WeaponMove move=null;WeaponMove.Input input=keys.intent();
-        if(special&&!attack&&!action&&!p.onGround()&&glide&&state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP)){
+        if(keys.startsBulletdive(before,p.onGround(),glide,flying)&&state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP)){
             move=WeaponMove.BULLETDIVE_DROP;input=WeaponMove.Input.SPECIAL;
         }else if(input!=null&&input.chord()&&(action||state.getActivePower()!=PowerForm.BACKSPINES)
                 &&state.hasCombatSkill(skill(input))&&CriticalMassSystem.ready(p)){
@@ -109,7 +108,6 @@ public final class DevastatorSystem {
             move=move(input,!p.onGround());
         }
         if(move==null||LocalWeaponMotion.find(move.id).isEmpty()||LocalWeaponMotion.find(move.id).orElseThrow().charge().isEmpty())return false;
-        if(move==WeaponMove.BULLETDIVE_DROP&&wings)com.codex.blacklight.movement.WingFlightSystem.stop(p);
         WeaponCombatSystem.cancel(p);
         // cancel does not retain uncommitted ordinary input or traversal leases.
         INPUT.put(p,new Held(keys,p.tickCount));
@@ -142,6 +140,15 @@ public final class DevastatorSystem {
                 ||p.getY()<p.level().getMinBuildHeight()-64){cancel(p);return;}
         if(!s.bodyRecovered)p.fallDistance=0;
         s.highest=Math.max(s.highest,p.getY());
+        // Never keep steering after a release or swap. A retained identity behind
+        // cover is not a live guidance point, even during charge and takeoff.
+        boolean diveChanged=false;
+        if(s.move==WeaponMove.BULLETDIVE_DROP&&!s.landed){
+            Entity current=CombatTargeting.diveTarget(p);
+            diveChanged=s.target!=current;
+            s.target=current;
+            if(diveChanged&&s.phase!=FLIGHT)publish(p,s);
+        }
         if(s.phase==CHARGE){
             var input=INPUT.get(p);if(input==null||p.tickCount-input.tick()>25){cancel(p);return;}
             if(s.move!=WeaponMove.BULLETDIVE_DROP&&!CriticalMassSystem.ready(p)){cancel(p);return;}
@@ -175,6 +182,8 @@ public final class DevastatorSystem {
                     p.setDeltaMovement(0,p.onGround()?0:-.015,0);p.hurtMarked=true;return;
                 }
                 s.phase=FLIGHT;s.phaseTick=p.tickCount;
+                if (s.move==WeaponMove.BULLETDIVE_DROP)
+                    com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.dive_start",p.position(),.71F,1F);
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Devastator flight {} session={} y={} released={} flightTick={}",
                         s.move.id,s.id,p.getY(),s.released,p.level().getGameTime());
                 float offset=s.definition.charge().orElseThrow().releaseTime()+(float)((p.level().getGameTime()-s.released)/20D);
@@ -204,18 +213,14 @@ public final class DevastatorSystem {
                 s.peakDown=Math.max(s.peakDown,down);
                 Vec3 horizontal=Vec3.ZERO;
                 if(s.move==WeaponMove.BULLETDIVE_DROP){
-                    // Keep the dive target for the whole fall even if the lock UI drops it near the ground.
-                    var locked=CombatTargeting.lockedEntity(p);
-                    if(locked!=null)s.target=locked;
-                    else if(s.target!=null&&(!s.target.isAlive()||s.target.level()!=p.level()))s.target=null;
                     var movement=p.getData(ModAttachments.MOVEMENT_STATE);var input=movement.wallInput();
                     if(s.target!=null)horizontal=BulletdiveSteering.guided(p.position(),s.target.position(),
                             s.target.position().subtract(s.target.xo,s.target.yo,s.target.zo),falling,movement.cameraYaw(p.getYRot()),input.forward(),input.sideways());
                     else horizontal=BulletdiveSteering.horizontal(p.position(),p.getDeltaMovement(),movement.cameraYaw(p.getYRot()),
-                            input.forward(),input.sideways(),s.target==null?null:s.target.position());
+                            input.forward(),input.sideways(),null);
                 }
                 p.setDeltaMovement(horizontal.x,-down,horizontal.z);p.hurtMarked=true;
-                if(p.tickCount%2==0)publish(p,s);
+                if(diveChanged||p.tickCount%2==0)publish(p,s);
                 return;
             }
         }
@@ -284,7 +289,7 @@ public final class DevastatorSystem {
             var focus=CombatTargeting.lockedSelection(p);
             s.painFocus=focus!=null&&focus.visibleWithinRange(p,s.timing.radius())?focus:null;
             s.target=s.painFocus==null?null:s.painFocus.target();
-        }else if(s.painFocus==null||!s.painFocus.selectable(p))return;
+        }else if(s.painFocus==null||!s.painFocus.visibleWithinRange(p,s.timing.radius()))return;
         Vec3 ray=s.painFocus!=null?s.painFocus.point(p)
                 .subtract(p.getEyePosition()).normalize():Vec3.directionFromRotation(p.getXRot(),p.getData(ModAttachments.MOVEMENT_STATE).cameraYaw(p.getYRot()));
         if(prior==s.target&&ray.distanceToSqr(s.direction)<.000001&&p.tickCount%10!=0)return;

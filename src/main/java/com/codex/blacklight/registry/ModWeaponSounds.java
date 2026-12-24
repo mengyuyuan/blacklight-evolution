@@ -19,6 +19,11 @@ public final class ModWeaponSounds {
         for(String form:List.of("none","claws","blade","hammerfists","whipfist","muscle_mass","tendrils"))
             registerWeaponCues(form,List.of("swing","hit","heavy","ground","morph"));
         registerWeaponCues("backspines",List.of("draw","swing","hit","heavy","ground","morph"));
+        for(String tool:List.of("none","claws","blade","hammerfists","whipfist","muscle_mass","tendrils","backspines","round"))
+            registerWeaponCues(tool,com.codex.blacklight.combat.ContactResponse.SOLIDS);
+        registerWeaponCues("round",List.of("flesh"));
+        for(String profile:List.of("edge","blunt"))
+            registerWeaponCues(profile,com.codex.blacklight.combat.ContactResponse.GLANCING);
     }
     private static void registerWeaponCues(String form,List<String> cues){
         for(String cue:cues){
@@ -42,6 +47,18 @@ public final class ModWeaponSounds {
         }
         for(String cue:com.codex.blacklight.combat.ConsumeImpactKind.registeredCues()) {
             String id="consume."+cue;
+            EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id))));
+        }
+        for(String id : List.of(
+                "move.jump_ready", "move.jump", "move.dash", "move.wall_start",
+                "move.wall_step", "move.vault", "move.glide", "move.sprint",
+                "move.stride", "move.water", "move.brake", "move.collision",
+                "move.land", "move.land_heavy", "move.land_crater", "move.wing_open",
+                "move.wing_fold", "move.wing_flap", "move.wing_launch", "move.wing_boost",
+                "move.wing_brake", "move.wing_sonic", "move.dive_start", "defense.shield.rebuild",
+                "sense.open", "sense.close", "focus.lock", "focus.switch",
+                "vehicle.boarding_grab", "vehicle.boarding_kick", "vehicle.boarding_ready",
+                "move.air_pass", "move.air_slam", "move.air_chase")){
             EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id))));
         }
         for(String form:List.of("armor","shield"))

@@ -232,10 +232,12 @@ public final class BlockArmorModel {
         double distanceSq=camera==null?0:player.distanceToSqr(camera);
         boolean near=firstPerson||distanceSq<=32*32;
         boolean silhouette=VisionPowerRenderer.drawingSilhouettes();
-        boolean head=ArmorFlow.visible(player,EquipmentSlot.HEAD);
-        boolean chest=ArmorFlow.visible(player,EquipmentSlot.CHEST);
-        boolean legs=ArmorFlow.visible(player,EquipmentSlot.LEGS);
-        boolean shoes=ArmorFlow.visible(player,EquipmentSlot.FEET);
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        // The translucent flow follows the opaque shell and casts no independent shadow.
+        boolean head=!shadow&&ArmorFlow.visible(player,EquipmentSlot.HEAD);
+        boolean chest=!shadow&&ArmorFlow.visible(player,EquipmentSlot.CHEST);
+        boolean legs=!shadow&&ArmorFlow.visible(player,EquipmentSlot.LEGS);
+        boolean shoes=!shadow&&ArmorFlow.visible(player,EquipmentSlot.FEET);
         boolean flow=head||chest||legs||shoes;
         float phase=flow?ArmorFlow.phase(player,partial):0;
         int overlay=OverlayTexture.pack(0,player.hurtTime>0);
@@ -279,7 +281,7 @@ public final class BlockArmorModel {
                         if(pass==SHELL||pass==FLOW)drawBase(batch,stack.last(),bone,current,weapon,coverage,light,
                                 pass==FLOW,ink,shoes,phase,silhouette);
                         if(pass!=SHELL)drawCuts(batch,stack.last(),bone,weapon,coverage,light,
-                                near&&!silhouette,pass==FLOW,ink,shoes,phase);
+                                near&&!silhouette&&!shadow,pass==FLOW,ink,shoes,phase);
                     }finally{
                         if(poses!=null||move)stack.popPose();
                     }
@@ -355,11 +357,16 @@ public final class BlockArmorModel {
         final ShaderQuads page;
         final int overlay;
         final Vector3f position=new Vector3f(),normal=new Vector3f();
-        Batch(VertexConsumer out,int overlay){this.out=out;this.overlay=overlay;page=ShaderQuads.begin(out);}
-        void normal(PoseStack.Pose pose,Vector3f n){pose.normal().transform(n,normal).normalize();}
+        private int packed;
+        Batch(VertexConsumer out,int overlay){this.out=out;this.overlay=overlay;page=ShaderQuads.beginModel(out);}
+        void normal(PoseStack.Pose pose,Vector3f n){
+            pose.normal().transform(n,normal).normalize();
+            if(page!=null)packed=ShaderQuads.normal(normal.x,normal.y,normal.z);
+        }
         void vertex(PoseStack.Pose pose,float x,float y,float z,int color,float u,float v,int light){
             pose.pose().transformPosition(x,y,z,position);
-            if(page!=null)page.vertex(position.x,position.y,position.z,color,u,v,overlay,light,normal.x,normal.y,normal.z);
+            if(page!=null)page.packed(position.x,position.y,position.z,
+                    (color&0xff00ff00)|((color&255)<<16)|((color>>>16)&255),u,v,overlay,light,packed);
             else out.addVertex(position.x,position.y,position.z).setColor(color).setUv(u,v).setOverlay(overlay)
                     .setLight(light).setNormal(normal.x,normal.y,normal.z);
         }

@@ -257,8 +257,7 @@ public final class HeavyBlow {
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.REDSTONE_BLOCK.defaultBlockState()),c.x,c.y,c.z,(int)(30*size),size*.3,size*.35,size*.3,.25);
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.NETHER_WART_BLOCK.defaultBlockState()),c.x,c.y,c.z,(int)(20*size),size*.25,size*.3,size*.25,.2);
         level.sendParticles(ParticleTypes.DAMAGE_INDICATOR,c.x,c.y,c.z,6,.3,.3,.3,.15);
-        level.playSound(null,c.x,c.y,c.z,SoundEvents.SLIME_SQUISH,SoundSource.HOSTILE,1.2F,.55F);
-        level.playSound(null,c.x,c.y,c.z,SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR,SoundSource.HOSTILE,.7F,.8F);
+        level.playSound(null,c.x,c.y,c.z,com.codex.blacklight.registry.ModWeaponSounds.event("consume.crush"),SoundSource.HOSTILE,.40F,1.04F);
         // Loot and death events already ran; only the collapsing body is hidden.
         v.setInvisible(true);
         return true;
@@ -288,8 +287,7 @@ public final class HeavyBlow {
             var vel=flat.scale(.2+level.random.nextDouble()*.15).add((level.random.nextDouble()-.5)*.25,.2+level.random.nextDouble()*.2,(level.random.nextDouble()-.5)*.25);
             com.codex.blacklight.movement.LandingDebrisSystem.fragment(level,at,Blocks.NETHER_WART_BLOCK.defaultBlockState(),vel,.1F+.04F*i,22);
         }
-        level.playSound(null,at.x,at.y,at.z,SoundEvents.SLIME_SQUISH,SoundSource.HOSTILE,1F,.7F);
-        level.playSound(null,at.x,at.y,at.z,SoundEvents.PLAYER_ATTACK_CRIT,SoundSource.HOSTILE,.8F,.6F);
+        level.playSound(null,at.x,at.y,at.z,com.codex.blacklight.registry.ModWeaponSounds.event("consume.tear"),SoundSource.HOSTILE,.40F,1.04F);
     }
     public static final int DISMEMBER_HEAD=1,DISMEMBER_RIGHT_ARM=2,DISMEMBER_LEFT_ARM=4;
 }

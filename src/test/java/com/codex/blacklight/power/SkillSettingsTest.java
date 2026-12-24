@@ -17,8 +17,8 @@ class SkillSettingsTest {
     }
 
     @Test void disablingBlockBreakingSurvivesSaveAndNetworkRoundTrips() {
-        for (boolean enabled : new boolean[]{false, true}) for(boolean borer:new boolean[]{false,true}) for(boolean pickup:new boolean[]{false,true}) for(boolean precision:new boolean[]{false,true}) {
-            var settings = new SkillSettings(enabled,borer,pickup,35,precision);
+        for (boolean enabled : new boolean[]{false, true}) for(boolean borer:new boolean[]{false,true}) for(boolean pickup:new boolean[]{false,true}) for(boolean precision:new boolean[]{false,true}) for(boolean blocks:new boolean[]{false,true}) {
+            var settings = new SkillSettings(enabled,borer,pickup,35,precision,blocks);
             var saved = SkillSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).getOrThrow();
             assertEquals(settings, SkillSettings.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow());
             var packet = Unpooled.buffer();
@@ -68,6 +68,25 @@ class SkillSettingsTest {
         assertTrue(SkillSettings.CODEC.parse(JsonOps.INSTANCE,
                 JsonParser.parseString("{\"bulletdive_block_breaking\":\"invalid\"}")).error().isPresent());
     }
+    @Test void blockDropsAreOptInEvenForExistingSaves() {
+        var old = SkillSettings.CODEC.parse(JsonOps.INSTANCE,
+                JsonParser.parseString("{\"prototype_item_pickup\":true,\"wing_speed_percent\":45}")).getOrThrow();
+        for (var defaults : java.util.List.of(SkillSettings.DEFAULT,old)) {
+            assertTrue(defaults.allowsPrototypePickup(false));
+            assertFalse(defaults.allowsPrototypePickup(true));
+            var request = new com.codex.blacklight.network.SkillSettingsPayload(
+                    com.codex.blacklight.network.SkillSettingsPayload.Setting.PROTOTYPE_BLOCK_PICKUP,true);
+            var enabled = request.apply(defaults);
+            assertTrue(enabled.allowsPrototypePickup(true));
+            assertEquals(defaults,enabled.withPrototypeBlockPickup(false));
+            var masterOff = enabled.withPrototypeItemPickup(false);
+            assertFalse(masterOff.allowsPrototypePickup(true));
+            assertFalse(masterOff.allowsPrototypePickup(false));
+            assertTrue(masterOff.withPrototypeItemPickup(true).withWingSpeed(70).withPrecisionWings(true)
+                    .withBulletdive(false).withShieldBorer(true).allowsPrototypePickup(true));
+        }
+    }
+
     @Test void changingAnotherSettingPreservesPersonalWingSpeed(){
         var slow=SkillSettings.DEFAULT.withWingSpeed(25);
         assertEquals(25,slow.withBulletdive(false).withShieldBorer(true).withPrototypeItemPickup(false).wingSpeedPercent());

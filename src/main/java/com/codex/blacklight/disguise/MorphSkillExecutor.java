@@ -1153,7 +1153,7 @@ public final class MorphSkillExecutor {
                 pod.setPos(eye.add(look.scale(1.1D)));
                 pod.shoot(look.x, look.y + 0.12D, look.z, (float) (1.25D * speedScale), 2.0F);
                 level.addFreshEntity(pod);
-                level.playSound(null, player.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 1.1F, 0.6F);
+                level.playSound(null, player.blockPosition(), com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.LAUNCH), SoundSource.PLAYERS, .89F, .93F);
                 yield true;
             }
             case "preset:amalgam_seismic_slam" -> {
@@ -1559,7 +1559,6 @@ public final class MorphSkillExecutor {
             }
         }
         level.playSound(null, player.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.PLAYERS, 0.9F, 0.85F);
-        level.playSound(null, player.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.75F, 1.1F);
     }
 
     private static void fireSonicShriek(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,

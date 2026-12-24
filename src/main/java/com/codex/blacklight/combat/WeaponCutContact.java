@@ -239,7 +239,9 @@ public final class WeaponCutContact {
         /** Project the travel of the closest material point, using the same
          * consecutive samples that produced the hull test. Never extend a hit
          * or advance the animation clock to obtain an effect direction. */
-        Vec3 plateTravel(Vec3 contact) {
+        Vec3 plateTravel(Vec3 contact) { return sampleTravel(contact,false); }
+        Vec3 contactVelocity(Vec3 contact) { return sampleTravel(contact,true); }
+        private Vec3 sampleTravel(Vec3 contact,boolean perTick) {
             double best = Double.POSITIVE_INFINITY;
             Vec3 travel = Vec3.ZERO;
             for (int i=1;i<frames.size();i++) {
@@ -259,7 +261,7 @@ public final class WeaponCutContact {
                         var delta=point.subtract(prev.lash.get(j-1).lerp(prev.lash.get(j),t));
                         if (delta.lengthSqr()<1e-8) continue;
                         best=dist;
-                        travel=delta;
+                        travel=perTick?delta.scale(1/Math.max(1.e-6,now.alpha-prev.alpha)):delta;
                     }
                 } else if (now.faces.size()==prev.faces.size()) {
                     for (int j=0;j<now.faces.size();j++) {
@@ -277,7 +279,7 @@ public final class WeaponCutContact {
                         var delta=point.subtract(old.root.lerp(old.tip,t));
                         if (delta.lengthSqr()<1e-8) continue;
                         best=dist;
-                        travel=delta;
+                        travel=perTick?delta.scale(1/Math.max(1.e-6,now.alpha-prev.alpha)):delta;
                     }
                 }
             }

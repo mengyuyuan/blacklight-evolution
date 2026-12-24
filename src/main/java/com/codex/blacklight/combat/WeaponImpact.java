@@ -43,7 +43,7 @@ public final class WeaponImpact {
                         report);
         }
         if(v.isAlive()&&!GroundSpikePin.held(v))HitStop.victim(v,tier.hitstop);
-        float pitch=switch(tier){case LIGHT->1.1F;case MEDIUM->1F;case HEAVY->.88F;case FINISHER->.78F;};
+        float pitch=switch(tier){case LIGHT->1.1F;case MEDIUM->1F;case HEAVY->.965F;case FINISHER->.915F;};
         var at = report.contacts().isEmpty() ? v.getBoundingBox().getCenter() : report.contacts().get(0).point();
         contactSound(p,v,at,soundForm==null?PowerForm.NONE:soundForm,
                 tier.atLeast(ImpactTier.HEAVY),first,.84F,pitch,tier,false);
@@ -56,16 +56,14 @@ public final class WeaponImpact {
                 .5F*tier.effectScale,report);
         if(first&&p!=null&&effect!=null)PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(effect,tier.feedback));
     }
-    /** Select layered contact cues: keep weapon weight audible under armor, and soften multi-target cleave echoes. */
+    /** Resolve the struck material once and soften multi-target cleave echoes. */
     private static void contactSound(ServerPlayer owner,LivingEntity victim,Vec3 at,PowerForm form,
                                      boolean heavy,boolean first,float gain,float pitch,
                                      ImpactTier tier,boolean chargedCrush) {
         var material=PlayerHitEffects.hardContactSound(victim,at);
         if(material!=null) {
-            victim.level().playSound(null,at.x,at.y,at.z,material,SoundSource.PLAYERS,first?.72F:.30F,pitch);
-            if(first && owner!=null) {
-                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain*.45F,pitch);
-            }
+            if(owner!=null)ContactAudio.shell(owner,form,at,material,heavy,first?gain:gain*.27F,pitch);
+            else victim.level().playSound(null,at.x,at.y,at.z,material,SoundSource.PLAYERS,first?.72F:.30F,pitch);
         } else if(owner!=null) {
             if(first) {
                 com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain,pitch);
@@ -73,7 +71,10 @@ public final class WeaponImpact {
                 com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,"hit",at,gain*.23F,pitch*1.035F);
             }
         }
-        if(material==null && first && owner!=null && (tier==ImpactTier.FINISHER || chargedCrush)) {
+        // Those two banks already include the contact edge, load and recoil of the fist.
+        // An additional crush here masked their different attacks on a fully charged hit.
+        if(material==null && first && owner!=null && form!=PowerForm.HAMMERFISTS && form!=PowerForm.MUSCLE_MASS
+                && (tier==ImpactTier.FINISHER || chargedCrush)) {
             String layer=switch(form){
                 case BLADE -> "consume.slash";
                 case CLAWS,WHIPFIST,TENDRILS -> "consume.tear";
@@ -173,7 +174,14 @@ public final class WeaponImpact {
         boolean solidHit = !move.lightLash() && (tier.atLeast(ImpactTier.HEAVY) || heavy || slam || chargedCrush);
         float pitch = switch (tier) { case LIGHT -> 1.055F; case MEDIUM -> 1F; case HEAVY -> .975F; case FINISHER -> .935F; };
         if (chargedCrush) pitch = Math.min(pitch, .92F);
-        contactSound(p,v,soundPoint,form,solidHit,first,solidHit?.88F:.74F,pitch,tier,chargedCrush);
+        float energy=1;
+        if(!impact.contacts().isEmpty()){
+            var primary=impact.contacts().get(0);
+            energy=ContactResponse.bodyGain(primary.travel(),primary.normal(),charge);
+        }
+        if (first && move==WeaponMove.AIR_AUTO4 && PlayerHitEffects.hardContactSound(v,soundPoint)==null)
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_slam",soundPoint,.93F*energy,pitch);
+        else contactSound(p,v,soundPoint,form,solidHit,first,(solidHit?.88F:.74F)*energy,pitch,tier,chargedCrush);
         if(first && (move==WeaponMove.AIR_KICK || move==WeaponMove.CLAW_POUNCE || move.divingStrike() || move.uncharged()==WeaponMove.WHIP_AIR || move==WeaponMove.TENDRIL_AIR_WEB)
                 && PlayerHitEffects.hardContactSound(v,soundPoint)==null){
             var cue=switch(form){

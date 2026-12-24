@@ -19,6 +19,11 @@ public record WeaponButtons(boolean attack, boolean special, boolean action, boo
             case CLAP -> special&&action;
         };
     }
+    /** Only a fresh, unchorded press made during a glide can commit the dive.
+     * Wing takeoff, hover and boost outrank any remaining glide grace ticks. */
+    boolean startsBulletdive(WeaponButtons before, boolean grounded, boolean glide, boolean flying) {
+        return special && !before.special && !attack && !action && !grounded && glide && !flying;
+    }
     public boolean pressedSince(WeaponButtons before) {
         return attack&&!before.attack||special&&!before.special||action&&!before.action;
     }

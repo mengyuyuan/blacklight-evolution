@@ -32,7 +32,6 @@ public final class PrototypeChaseCamera {
     private static final TraversalLens travel = new TraversalLens();
     private static final SourceActionCamera action=new SourceActionCamera();
     private static final SourceCameraOrbit orbit=new SourceCameraOrbit();
-    private static final SourceTargetFramer framer=new SourceTargetFramer();
     private static final SourceCameraFilm film=new SourceCameraFilm();
     private static SourceCameraFilm.Frame filmFrame;
     private static LocalPlayer previousPlayer;
@@ -72,6 +71,9 @@ public final class PrototypeChaseCamera {
         return !orbit.manual()&&lastOffset!=null&&filmFrame==null?lastPitch:orbit.controlPitch();
     }
     public static boolean mouse(double x,double y) {
+        // Mouse ownership is per explicit selection, including when a foreign
+        // camera or first-person view receives the original mouse delta.
+        if(Double.isFinite(x)&&Double.isFinite(y)&&Math.abs(x)+Math.abs(y)>1e-8)ClientTargetLock.manualLook();
         if(com.codex.blacklight.client.VehicleControls.riding()){reset();return false;}
         if(CameraCompatibility.externalOwnsView()){reset();return false;}
         if(!ownsView()) {
@@ -96,7 +98,7 @@ public final class PrototypeChaseCamera {
         }
         if(!orbit.manual()||filmFrame!=null||handoffOffset!=null&&handoffAngles) {
             orbit.takeControl(lastOffset!=null?lastYaw:orbit.controlYaw(),lastOffset!=null?lastPitch:orbit.controlPitch());
-            lookYaw=lookPitch=0;framer.reset();
+            lookYaw=lookPitch=0;
             if(filmFrame!=null){beginHandoff(false);SourceCameraViewport.handoff();}
             handoffAngles=false;
         }
@@ -130,7 +132,7 @@ public final class PrototypeChaseCamera {
         vehicles.reset();
         travel.reset();framing.reset();focusBand.reset();
         previousPlayer=null;previousLevel=null;previousEye=null;previousNanos=0;
-        applied=false;lookYaw=lookPitch=0;zoom=1;action.reset();framer.reset();film.reset();filmFrame=null;collisionDistance=0;
+        applied=false;lookYaw=lookPitch=0;zoom=1;action.reset();film.reset();filmFrame=null;collisionDistance=0;
         wasOwned=inputSeeded=suspendedManual=externalSeeded=false;lastOffset=handoffOffset=null;anchorOffset=Vec3.ZERO;morphExtraDist=morphYBoost=0;
         SourceCameraViewport.reset();
     }
@@ -244,7 +246,7 @@ public final class PrototypeChaseCamera {
                     ((PrototypeCameraAccess)camera).blacklight$setRotation(lastYaw,lastPitch,0);
                 }
                 beginHandoff(true);SourceCameraViewport.handoff();
-                travel.reset();framing.reset();focusBand.reset();action.reset();framer.reset();film.reset();filmFrame=null;zoom=1;
+                travel.reset();framing.reset();focusBand.reset();action.reset();film.reset();filmFrame=null;zoom=1;
             }
             wasOwned=inputSeeded=applied=false;
             finishFrame(camera,player,eye,dt);return;
@@ -317,12 +319,13 @@ public final class PrototypeChaseCamera {
         elevation=SourceCameraMath.approach(elevation,profile.elevation(),profile.elevationRate(),dt,profile.elevationSlow());
         boolean targeting=com.codex.blacklight.client.ClientTargetLock.hasValidLock();
         net.minecraft.world.entity.Entity target=targeting?ClientTargetLock.entityTarget():null;
-        if(amount>0&&!targeting&&action.hint("AutoTarget")) {
-            var accepted=player.level().getEntity(player.getData(ModAttachments.WEAPON_VISUAL).targetId());
-            if(accepted instanceof net.minecraft.world.entity.LivingEntity living&&living.distanceToSqr(player)<4096
-                    &&player.hasLineOfSight(living))target=living;
-        }
+        // An attack's suggested target must not redirect a free camera.
         if(target!=null&&(!target.isAlive()||target.level()!=player.level()))target=null;
+        // lastYaw is the visible pre-shake heading. Cinematics and camera
+        // handoffs must never seed a new movement heading.
+        float visibleYaw=lastOffset!=null&&filmFrame==null&&handoffOffset==null?lastYaw:Float.NaN;
+        boolean holdGroundYaw=orbit.holdGroundYaw(state,player.onGround(),targeting||target!=null,
+                player.input.forwardImpulse,player.input.leftImpulse,visibleYaw);
         var pose=orbit.update(player,state,anchor,distance,elevation,target,partial,dt);
         float yaw=pose.yaw(),pitch=pose.pitch();
         boolean manual=orbit.manual();
@@ -338,7 +341,7 @@ public final class PrototypeChaseCamera {
                 ?Math.copySign(profile.yaw()*fraction(Math.abs(side),profile.yawMin(),profile.yawMax()),side):0;
         double pitchTarget=up>0?profile.pitchUp()*fraction(up,profile.pitchUpMin(),profile.pitchUpMax())
                 :-profile.pitchDown()*fraction(-up,profile.pitchDownMin(),profile.pitchDownMax());
-        lookYaw=manual?0:SourceCameraMath.approach(lookYaw,targeting?0:yawTarget,profile.yaw()==0?30:profile.yawRate(),dt,profile.yaw()==0?2:profile.yawSlow());
+        lookYaw=manual||holdGroundYaw?0:SourceCameraMath.approach(lookYaw,targeting?0:yawTarget,profile.yaw()==0?30:profile.yawRate(),dt,profile.yaw()==0?2:profile.yawSlow());
         lookPitch=manual?0:SourceCameraMath.approach(lookPitch,targeting?0:pitchTarget,profile.pitchRate()==0?30:profile.pitchRate(),dt,profile.pitchRate()==0?2:profile.pitchSlow());
         var access=(PrototypeCameraAccess)camera;
         // The movement/input API sees the same base orbit as the rendered camera.
@@ -377,8 +380,7 @@ public final class PrototypeChaseCamera {
             access.blacklight$setPosition(safeFrame);
             if (focus.distanceToSqr(safeFrame) > .001) desiredLook=focus.subtract(safeFrame).normalize();
         }
-        desiredLook=framer.aim(camera.getPosition(),desiredLook,player,manual?null:target,partial,dt);
-        if(!manual&&actionValues.reAim()>0) {
+        if(!manual&&!targeting&&!action.hint("AutoTarget")&&actionValues.reAim()>0) {
             Vec3 offset=actorVector(actionValues.offset(),action.facing()).scale(player.getScale());
             Vec3 aim=player.getPosition(partial).add(offset).subtract(camera.getPosition()).normalize();
             if(aim.lengthSqr()>.0001)desiredLook=desiredLook.lerp(aim,actionValues.reAim()).normalize();

@@ -245,14 +245,34 @@ public final class VehicleKinematics {
                 }
         return highest;
     }    private static VehicleDefinition.Vec3 point(Vec3 position) { return new VehicleDefinition.Vec3(position.x,position.y,position.z); }
-    /** getChunkNow is a non-loading lookup; never replace this with getChunk/heightmap navigation. */
+    public enum Terrain { UNLOADED, CHECK_SHAPES, EMPTY }
+
     public static boolean loaded(Level level,AABB box) {
-        if (!(level instanceof ServerLevel server)) return false;
+        return survey(level,box,false)!=Terrain.UNLOADED;
+    }
+
+    /** A proof for this call only. The caller includes the one-block shape halo.
+     * Never cache an empty section: blocks and fluids can change within the same tick. */
+    public static Terrain survey(Level level,AABB box) {
+        return survey(level,box,true);
+    }
+
+    private static Terrain survey(Level level,AABB box,boolean inspectAir) {
+        if (!(level instanceof ServerLevel server)) return Terrain.UNLOADED;
         int minX=net.minecraft.util.Mth.floor(box.minX)>>4,maxX=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))>>4;
         int minZ=net.minecraft.util.Mth.floor(box.minZ)>>4,maxZ=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))>>4;
-        if (maxX-minX>8 || maxZ-minZ>8 || box.minY<level.getMinBuildHeight() || box.maxY>level.getMaxBuildHeight()) return false;
-        for (int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) if(server.getChunkSource().getChunkNow(x,z)==null)return false;
-        return true;
+        if (maxX-minX>8 || maxZ-minZ>8 || box.minY<level.getMinBuildHeight() || box.maxY>level.getMaxBuildHeight())
+            return Terrain.UNLOADED;
+        int first=inspectAir?level.getSectionIndex(net.minecraft.util.Mth.floor(box.minY)):0;
+        int last=inspectAir?level.getSectionIndex(net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))):0;
+        for (int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) {
+            var chunk=server.getChunkSource().getChunkNow(x,z);
+            if(chunk==null)return Terrain.UNLOADED;
+            if(inspectAir) for(int i=first;i<=last;i++) {
+                if(!chunk.getSection(i).hasOnlyAir()){inspectAir=false;break;}
+            }
+        }
+        return inspectAir?Terrain.EMPTY:Terrain.CHECK_SHAPES;
     }
     public static StopReason checkEnvelope(MilitaryVehicle vehicle,VehicleHullShape.Bounds envelope) {
         AABB box=new AABB(envelope.minX()+EPSILON,envelope.minY()+EPSILON,envelope.minZ()+EPSILON,envelope.maxX()-EPSILON,envelope.maxY()-EPSILON,envelope.maxZ()-EPSILON);

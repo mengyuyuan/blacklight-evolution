@@ -75,19 +75,25 @@ public final class VehicleAttackService {
             }else if(target!=null&&!FirearmsCombat.protectedTarget(actor,target)&&(!(actor instanceof Player p)||!(target instanceof Player q)||p.canHarmPlayer(q)&&level.getServer().isPvpAllowed()))
                 if(!(target instanceof ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,actor,start,end,definition.damage(),4))
                     hurtContact(origin,actor,surface.getEntity(),target,start,end,definition);
-        }else if(wall.getType()==HitResult.Type.BLOCK){impact=1;normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());FirearmBlockDamage.bullet(actor,definition,wall);}
+        }else if(wall.getType()==HitResult.Type.BLOCK){
+            impact=1;normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());
+            com.codex.blacklight.combat.ContactAudio.bulletBlock(actor,definition,wall,direction);
+            FirearmBlockDamage.bullet(actor,definition,wall);
+        }
         GunplayEffects.shot(actor,origin,definition,start,end,impact,normal);
     }
     private static void hurtContact(MilitaryVehicle origin,LivingEntity actor,net.minecraft.world.entity.Entity first,
                                     LivingEntity target,Vec3 from,Vec3 to,WeaponDefinition gun){
         float damage=gun.damage();
         var source=actor.damageSources().mobProjectile(origin,actor);
+        boolean damaged;
         var body=AnimatedHurtBody.of(target);
         if(body!=null){
             // The vehicle muzzle and native narrowed surface are authoritative, not the driver's eye/look ray.
             var contact=HydraHurtContact.ray(body.hurtRegions(0),from,to.add(to.subtract(from).normalize().scale(.0001)),
                     com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
-            if(contact!=null)body.hurtAt(source,damage,contact);
-        }else AutomaticFire.hit(first,source,gun,damage);
+            damaged=contact!=null&&body.hurtAt(source,damage,contact);
+        }else damaged=AutomaticFire.hit(first,source,gun,damage);
+        if(damaged)com.codex.blacklight.combat.ContactAudio.bulletBody(actor,gun,target,to);
     }
 }

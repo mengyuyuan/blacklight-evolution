@@ -298,6 +298,27 @@ def verify_retired_model(repo: Path, names: set[str]) -> None:
         require(name not in names, f'Retired model leaked into JAR: {name}')
 
 
+def run_visual_verifier(java: str, jar: Path, classes: Path, args: list[str], timeout: int) -> subprocess.CompletedProcess:
+    """Execute the shipped decoders using the same embedded XZ dependency as the game."""
+    with tempfile.TemporaryDirectory(dir=classes.parent.parent) as directory:
+        library = Path(directory) / 'xz.jar'
+        with ZipFile(jar) as archive:
+            metadata = json.loads(archive.read('META-INF/jarjar/metadata.json'))
+            libraries = [item for item in metadata['jars']
+                         if item['identifier'] == {'group': 'org.tukaani', 'artifact': 'xz'}]
+            require(len(libraries) == 1 and libraries[0]['version']['artifactVersion'] == '1.10',
+                    'Missing tested visual decoder dependency')
+            name = libraries[0]['path']
+            require(name.startswith('META-INF/jarjar/') and '..' not in name.split('/'), 'Invalid XZ library path')
+            payload = archive.read(name)
+            require(digest(payload) == XZ_DEPENDENCY_SHA256,
+                    'Unexpected XZ library bytes')
+            library.write_bytes(payload)
+        return subprocess.run([java, '-Xmx384m', '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=2',
+                               '-cp', os.pathsep.join(map(str, (jar, classes, library))), *args],
+                              capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+
+
 def verify_compact_visuals(repo: Path, build: Path, jar: Path, names: set[str]) -> set[str]:
     """Only accept replacements checked against every source pixel, delay and decoded mesh byte."""
     root = repo / 'src/main/resources'
@@ -307,21 +328,21 @@ def verify_compact_visuals(repo: Path, build: Path, jar: Path, names: set[str]) 
             'Missing, duplicate or unexpected tutorial clip')
     classes = build / 'classes/java/resourceTools'
     require((classes / 'CompactAssetPacker.class').is_file(), 'Compile resourceTools before checking visuals')
-    for decoder in ('TutorialFrames', 'PackedGeometry'):
+    for decoder in ('TutorialFrames', 'PackedGeometry', 'CompactStreams'):
         require(f'com/codex/blacklight/util/{decoder}.class' in names, f'Missing visual decoder: {decoder}')
     home = os.environ.get('JAVA_HOME')
     java = str(Path(home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')) if home else shutil.which('java')
     require(bool(java), 'A Java runtime is required to check visuals')
-    result = subprocess.run([java, '-Xmx384m', '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=2',
-                             '-cp', os.pathsep.join((str(jar), str(classes))),
-                             'CompactAssetPacker', '--verify', str(jar), str(root)],
-                            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
+    result = run_visual_verifier(java, jar, classes, ['CompactAssetPacker', '--verify', str(jar), str(root)], 600)
     require(result.returncode == 0, f'Compact visual restoration failed: {result.stdout}\n{result.stderr}')
     require(re.findall(r'^VERIFIED tutorials=(\d+) ', result.stdout, re.MULTILINE) == [str(len(clips))],
             'Incomplete tutorial verification')
     models = set(re.findall(r'^VERIFIED model=(\S+) raw=', result.stdout, re.MULTILINE))
     require(models == GEOMETRY, 'Incomplete geometry verification')
-    return clips | {'assets/blacklight/' + model for model in models}
+    rigs = set(re.findall(r'^VERIFIED rig=(\S+) raw=', result.stdout, re.MULTILINE))
+    require(len(rigs) == 9 and {'assets/blacklight/' + rig + '.blx' for rig in rigs}
+            == {n for n in names if n.endswith('.blx')}, 'Incomplete, duplicated or unexpected compact rig')
+    return clips | {'assets/blacklight/' + model for model in models | rigs}
 
 
 def geographic_city_selected(repo: Path, archive: ZipFile, verified_maps: set[str] | None = None) -> bool:
@@ -360,9 +381,7 @@ def verify_compact_molt(repo: Path, build: Path, jar: Path) -> set[str]:
         require('com/codex/blacklight/util/MoltAnimationData.class' in archive.namelist(),
                 'Missing shipped Greene animation decoder')
     # Load the decoder shipped in the mod and the build-only verifier from resourceTools.
-    result = subprocess.run([java, '-Xmx384m', '-XX:ActiveProcessorCount=2', '-cp', os.pathsep.join((str(jar), str(classes))),
-                             'CompactMoltPacker', '--verify', str(repo / 'src/main/resources'), str(jar)],
-                            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180)
+    result = run_visual_verifier(java, jar, classes, ['CompactMoltPacker', '--verify', str(repo / 'src/main/resources'), str(jar)], 180)
     require(result.returncode == 0, f'Exact Greene clip restoration failed: {result.stdout}\n{result.stderr}')
     clips = set(re.findall(r'^VERIFIED (\S+) decodedBytes=', result.stdout, re.MULTILINE))
     require(clips == {'scene.bin.gz', 'clamber.bin.gz'}, 'Incomplete Greene clip verification')

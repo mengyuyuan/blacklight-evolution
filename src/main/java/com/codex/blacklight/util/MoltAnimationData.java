@@ -1,12 +1,9 @@
 package com.codex.blacklight.util;
 
-import java.io.BufferedInputStream;
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.zip.GZIPInputStream;
 
 /** Decodes the two Greene molt resources. Their logical names and GZIP envelopes stay stable
  * so legacy resource packs, filters and reloads keep Minecraft's ordinary priority rules. */
@@ -19,11 +16,13 @@ public final class MoltAnimationData {
     private MoltAnimationData() {}
 
     public static byte[] read(InputStream source) throws IOException {
-        try (source; var input = new DataInputStream(new BufferedInputStream(new GZIPInputStream(source, 65536), 65536))) {
+        try (source; var input = CompactStreams.planes(source)) {
             input.mark(4);
             if (input.readInt() != PACKED_MAGIC) {
                 input.reset();
-                return input.readAllBytes();
+                byte[] raw = input.readNBytes(MAX_BYTES + 1);
+                if (raw.length > MAX_BYTES) throw new IOException("Oversized Greene source clip");
+                return raw;
             }
             int size = input.readInt();
             int prefix = input.readInt();

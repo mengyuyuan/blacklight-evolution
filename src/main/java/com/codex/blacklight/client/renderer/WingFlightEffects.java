@@ -10,10 +10,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
+import com.codex.blacklight.client.audio.ActionAudio;
+import com.codex.blacklight.client.audio.WingBeatAudio;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -35,6 +34,8 @@ public final class WingFlightEffects {
         Vec3[][] edges;Vec3[] relativeTips;double edgeAt;
         final float[] downstroke=new float[2];
         double shockBorn=-100;
+        final WingBeatAudio audio=new WingBeatAudio();
+        long nextAccent;
         final com.codex.blacklight.movement.WingFlightTuning.SonicGate sonic=new com.codex.blacklight.movement.WingFlightTuning.SonicGate();
     }
     private static final Map<Player,Track> TRACKS=new WeakHashMap<>();
@@ -121,7 +122,11 @@ public final class WingFlightEffects {
             }
             if(state.phase()==WingFlightState.TAKEOFF&&now-state.started()>=WingFlightState.WINDUP_TICKS&&track.launch!=state.started()){
                 track.launch=state.started();pulse(now,player.position().add(0,.08,0),new Vec3(0,1,0),.7F,true);
-                dust(player,.7);flap(player,.32F,.85F);
+                dust(player,.7);
+                if (now-state.started() <= WingFlightState.WINDUP_TICKS+3) {
+                    track.audio.accent(now);track.nextAccent=now+10;
+                    ActionAudio.wing(player,"move.wing_launch",.72F,1F);
+                }
             }
             if(state.phase()==WingFlightState.LAND&&track.phase!=WingFlightState.LAND&&track.phase>=0){
                 pulse(now,player.position().add(0,.06,0),new Vec3(0,1,0),landing.pulse,true);
@@ -129,14 +134,28 @@ public final class WingFlightEffects {
             }
             // First hard push and the high-speed threshold have different bursts.
             if(state.flying()&&visual.thrust()>.60F&&track.thrust<=.60F&&visual.speed()>.35F){
-                pulse(now,player.position().add(0,1,0),direction,.45F,false);flap(player,.22F,1.15F);
+                pulse(now,player.position().add(0,1,0),direction,.45F,false);
+                if (now>=track.nextAccent) {
+                    track.audio.accent(now);track.nextAccent=now+12;
+                    ActionAudio.wing(player,"move.wing_boost",.52F,1.03F);
+                }
             }
             if(state.flying()&&visual.flow()>.80F&&!track.fast){
                 track.fast=true;pulse(now,player.position().add(0,1,0),direction,.8F,false);
             }
             if(visual.flow()<.55F)track.fast=false;
-            if(state.flying()&&visual.brake()>.65F&&track.brake<=.65F&&visual.speed()>.3F)
+            if(state.flying()&&visual.brake()>.65F&&track.brake<=.65F&&visual.speed()>.3F) {
                 pulse(now,player.position().add(0,1,0).add(direction.scale(.4)),direction,.3F,false);
+                if(now>=track.nextAccent){
+                    track.audio.accent(now);track.nextAccent=now+10;
+                    ActionAudio.wing(player,"move.wing_brake",.45F,.98F);
+                }
+            }
+            boolean stroking=state.flying() && state.phase()!=WingFlightState.TAKEOFF && visual.streamline()<.82F;
+            if(track.audio.beat(now,stroking,
+                    com.codex.blacklight.client.animation.WingAnimationSnapshot.recentPhase(player),velocity.y)) {
+                ActionAudio.wing(player,"move.wing_flap",.22F+.14F*visual.thrust(),.98F+visual.flow()*.09F);
+            }
             track.thrust=visual.thrust();track.brake=visual.brake();track.phase=state.phase();
         }
     }
@@ -151,9 +170,6 @@ public final class WingFlightEffects {
             double angle=i*Math.PI/4,x=Math.cos(angle),z=Math.sin(angle);
             p.level().addParticle(ParticleTypes.POOF,p.getX()+x*.5,p.getY()+.1,p.getZ()+z*.5,x*.09*force,.025,z*.09*force);
         }
-    }
-    private static void flap(Player p,float volume,float pitch){
-        p.level().playLocalSound(p.getX(),p.getY(),p.getZ(),SoundEvents.ENDER_DRAGON_FLAP,SoundSource.PLAYERS,volume,pitch,false);
     }
     @SubscribeEvent(priority=EventPriority.LOWEST) public static void fov(ViewportEvent.ComputeFov event){
         if(!event.usedConfiguredFov())return;
@@ -183,6 +199,7 @@ public final class WingFlightEffects {
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();stack.pushPose();
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();
         VertexConsumer out=null;
+        ShaderQuads page=null;
         try{
             stack.translate(-camera.x,-camera.y,-camera.z);
             for(var player:TRACKS.keySet()){
@@ -191,7 +208,7 @@ public final class WingFlightEffects {
                 var track=TRACKS.get(player);
                 var wakeVelocity=player.isControlledByLocalInstance()?player.getDeltaMovement():player.position().subtract(player.xo,player.yo,player.zo);
                 if(track.edges!=null&&now-track.edgeAt<1&&wakeVelocity.lengthSqr()>.0025){
-                    if(out==null)out=buffers.getBuffer(type);
+                    if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                     wingAir(out,stack,track,wakeVelocity.normalize(),now,visual.flow(),visual.thrust(),visual.streamline(),camera);
                 }
                 if(visual.mach()<.18F)continue;
@@ -199,7 +216,7 @@ public final class WingFlightEffects {
                 if(velocity.lengthSqr()<.01)continue;
                 var center=track.head!=null&&now-track.headAt<1?track.head:player.getEyePosition(event.getPartialTick().getGameTimeDeltaPartialTick(false));
                 var direction=velocity.normalize();
-                if(out==null)out=buffers.getBuffer(type);
+                if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                 headStreams(out,stack,center,direction,now,Math.clamp((visual.mach()-.18F)/.82F,0,1),camera);
                 if(visual.mach()>.55F){
                     float condensation=Math.clamp((visual.mach()-.55F)/.45F,0,1);
@@ -219,7 +236,7 @@ public final class WingFlightEffects {
                         float fade=(float)Math.clamp(1-(now-current.time)/life,0,1);
                         float strength=fade*fade*(float)Math.sqrt(current.flow)*(i%2==0?1:.5F);
                         if(strength<.01F)continue;
-                        if(out==null)out=buffers.getBuffer(type);
+                        if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                         strip(out,stack,a,b,width.scale(.012+.018*strength),((int)(80*strength)<<24)|0xd6dfe8);
                         if(current.flow>.06F)strip(out,stack,a,b,width.scale(.005+.006*strength),((int)(110*strength)<<24)|0xc62436);
                     }
@@ -228,7 +245,7 @@ public final class WingFlightEffects {
             }
             for(var p:PULSES){
                 double age=(now-p.born)/12;if(age<0||age>1)continue;
-                if(out==null)out=buffers.getBuffer(type);
+                if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                 var basis=p.normal.cross(Math.abs(p.normal.y)>.9?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();
                 var other=p.normal.cross(basis).normalize();
                 double radius=.45+age*(p.ground?2.2:1.6)*p.strength;
@@ -243,7 +260,7 @@ public final class WingFlightEffects {
                             center.add(v.scale(radius+width)),center.add(v.scale(radius-width)),alpha<<24|0xd4c7cd);
                 }
             }
-        }finally{stack.popPose();if(out!=null)buffers.endBatch(type);}
+        }finally{stack.popPose();if(page!=null)page.close();if(out!=null)buffers.endBatch(type);}
     }
     private static void strip(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 width,int color){quad(out,stack,a.subtract(width),a.add(width),b.add(width),b.subtract(width),color);}
     private static void headStreams(VertexConsumer out,PoseStack stack,Vec3 head,Vec3 forward,double now,float force,Vec3 camera){
@@ -332,19 +349,17 @@ public final class WingFlightEffects {
         }
     }
     private static void fadeStrip(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 c,Vec3 d,int leading,int trailing,int rgb){
-        var pose=stack.last();
         int front=(leading<<24)|rgb,back=(trailing<<24)|rgb;
-        out.addVertex(pose,(float)a.x,(float)a.y,(float)a.z).setColor(front).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)b.x,(float)b.y,(float)b.z).setColor(front).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)c.x,(float)c.y,(float)c.z).setColor(back).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)d.x,(float)d.y,(float)d.z).setColor(back).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)a.x,(float)a.y,(float)a.z,front,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)b.x,(float)b.y,(float)b.z,front,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)c.x,(float)c.y,(float)c.z,back,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)d.x,(float)d.y,(float)d.z,back,0xf000f0,0,1,0);
     }
     private static void quad(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 c,Vec3 d,int color){
-        var pose=stack.last();
-        out.addVertex(pose,(float)a.x,(float)a.y,(float)a.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)b.x,(float)b.y,(float)b.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)c.x,(float)c.y,(float)c.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
-        out.addVertex(pose,(float)d.x,(float)d.y,(float)d.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)a.x,(float)a.y,(float)a.z,color,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)b.x,(float)b.y,(float)b.z,color,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)c.x,(float)c.y,(float)c.z,color,0xf000f0,0,1,0);
+        ShaderQuads.effect(out,stack.last(),(float)d.x,(float)d.y,(float)d.z,color,0xf000f0,0,1,0);
     }
     private WingFlightEffects(){}
 }

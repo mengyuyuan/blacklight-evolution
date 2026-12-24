@@ -11,14 +11,104 @@ import net.minecraft.world.phys.Vec3;
  * This is not a seat, a control token, or a persistent vehicle property.
  */
 public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, int side, Vec3 start,
-                              Vec3 port, Vec3 seat, long began, int early, int late, int paused, int leapAt) {
+                              Vec3 port, Vec3 seat, long began, int early, int late, int paused, int leapAt,
+                              HatchPry pry) {
+    // Retain the constructor used by non-interactive previews and add-ons.
+    public VehicleBoarding(UUID actor,UUID driver,Route route,Kind kind,int side,Vec3 start,Vec3 port,
+                           Vec3 seat,long began,int early,int late,int paused,int leapAt) {
+        this(actor,driver,route,kind,side,start,port,seat,began,early,late,paused,leapAt,HatchPry.NONE);
+    }
+
     public enum Route { CAB, FLANK, BOW, STERN, UNDER_GUN, TOP, COCKPIT, NOSE, WING, ROOF, TAIL }
     public enum Kind { TRUCK, APC, TANK, AIR }
     public enum Stage { CATCH, CROSS, BREAK, WRENCH, THROW, ENTER, HANG, LEAP, PRY, SEIZE, ABSORB }
     public enum Stroke { NONE, BREAK, PULL }
 
+    private static final int WAIT_FOR_USE = -3;
+    public static final int GRIP_TIMEOUT = 100;
+
+    /** The server times each distinct use. Only a new edge can add force. A brief
+     * missed beat is harmless, longer pauses bleed tension. The ratchet keeps
+     * the current handhold, never the stored energy, when the player rests.
+     * All times here are relative to began. No charge value is sent by the rider. */
+    public record HatchPry(int taps,int last,int force,int delay,int limit) {
+        private static final HatchPry NONE=new HatchPry(0,0,0,0,0);
+        static final int BREAKOUT=100, PUSH=18, GRACE=8, LOSS=2;
+
+        int retained(int age) {
+            return Math.max(0,force-LOSS*Math.max(0,age-last-GRACE));
+        }
+        HatchPry pull(VehicleBoarding b,int age) {
+            int load=Math.min(BREAKOUT,retained(age)+PUSH);
+            int frame=taps==0?b.catchAt():Math.min(limit,age-delay);
+            // Feed the next movement without skipping contact frames, even
+            // when several clicks arrive before the first recoil finishes.
+            int end=load>=BREAKOUT?b.complete():
+                    load>=90?b.secondPull()+5:load>=72?b.secondPull()+4:
+                    load>=50?b.secondPull()+3:load>=34?b.firstPull()+4:b.firstPull()+3;
+            return new HatchPry(taps+1,age,load,age-frame,Math.max(limit,end));
+        }
+        private static HatchPry read(CompoundTag tag) {
+            if(!tag.contains("Pry"))return NONE;
+            int[] p=tag.getIntArray("Pry");
+            if(p.length!=5 || p[0]<1 || p[0]>512 || p[1]<0 || p[1]>512
+                    || p[2]<PUSH || p[2]>BREAKOUT || p[3]<0 || p[3]>p[1] || p[4]<1 || p[4]>256)
+                throw new IllegalArgumentException("invalid hatch pull");
+            return new HatchPry(p[0],p[1],p[2],p[3],p[4]);
+        }
+    }
+
+    public VehicleBoarding awaitTakeover(){
+        if(paused!=0||departing()||pulls()>0)return this;
+        return withGrip(WAIT_FOR_USE,-1);
+    }
+    public boolean awaitingTakeover(){return paused==WAIT_FOR_USE;}
+    public int pulls(){return pry.taps();}
+    public boolean pulling(long now){
+        return awaitingTakeover()&&pulls()>0&&now-began-pry.delay()<pry.limit();
+    }
+    /** When the latch resists a weak fresh pull, flex on the planted frame.
+     * This never crosses an integer beat or repeats a latch/entry sound. */
+    private boolean againstStop(){
+        return awaitingTakeover()&&pulls()>0&&pry.last()-pry.delay()==pry.limit();
+    }
+    float flex(float t){
+        return againstStop()&&t<pry.limit()+1?.72f*(float)clamp(t-pry.limit(),0,.86f):0;
+    }
+    public boolean gripExpired(long now){
+        if(!awaitingTakeover())return false;
+        long age=now-began;
+        // Failed, isolated tugs cannot hold a crew hostage indefinitely.
+        return age>=(pulls()>0?pry.last():catchAt())+GRIP_TIMEOUT
+                || tank()&&age>=catchAt()+2*GRIP_TIMEOUT;
+    }
+    public boolean gripReady(long now){
+        return awaitingTakeover()&&now-began>=catchAt()&&!gripExpired(now);
+    }
+    public boolean canTakeover(long now){
+        return gripReady(now)&&(pulls()==0||now-began>pry.last());
+    }
+    public VehicleBoarding takeover(long now){
+        if(!canTakeover(now))return this;
+        if(tank()){
+            var next=pry.pull(this,(int)(now-began));
+            boolean won=next.force()>=HatchPry.BREAKOUT;
+            int wait=won?(next.delay()==0?-2:next.delay()):WAIT_FOR_USE;
+            // Use the actual effort to load the two failed pulls, including
+            // when a fast burst preloads the second while the first plays.
+            int first=early<0?approach():early;
+            int second=late<0&&next.limit()>secondPull()?firstPull()+4:late;
+            return new VehicleBoarding(actor,driver,route,kind,side,start,port,seat,began,
+                    first,second,wait,-1,next);
+        }
+        int waited=pausedTicks(now);
+        return withGrip(waited==0?-2:waited,-1);
+    }
+
     public VehicleBoarding {
         if (actor == null || driver == null || actor.equals(driver) || Math.abs(side) != 1
+                || pry==null || pry.taps()>0 && (kind!=Kind.TANK || leapAt>=0 ||
+                    (paused==WAIT_FOR_USE)!=(pry.force()<HatchPry.BREAKOUT))
                 || (kind == Kind.AIR) != (route.ordinal() >= Route.COCKPIT.ordinal()))
             throw new IllegalArgumentException("invalid boarding");
     }
@@ -92,7 +182,7 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
                     ? new Vec3(side*1.39,2.12,clamp(start.z,-5.64,-5.18))
                     : new Vec3(side*.47,2.28,clamp(start.z,-4.53,-3.38));
             case ROOF -> new Vec3(side*1.32,2.9,clamp(start.z,-1.7,1.61));
-            case NOSE -> new Vec3(side*.81,1.68,3.8);
+            case NOSE -> new Vec3(side*1.25,1.66,3.775);
             case WING -> new Vec3(side*2.84,1.79,.82);
             case COCKPIT -> port.add(side*.03,.81,.52);
         };
@@ -175,7 +265,11 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
     public int holdAt() {
         return Math.round(approach() * (route==Route.COCKPIT?.46f:route==Route.TAIL?.24f:.38f));
     }
+    /** A tank must be climbed all the way to the lid before the first pull. */
+    public int catchAt() { return tank()?approach():air()?holdAt():Math.max(1,Math.round(approach()*.25f)); }
     public float handPlant(float t) {
+        if(tank()&&(awaitingTakeover()||pulls()>0))
+            return ease(t/approach(),.77f,1)*(1-ease(t,impact()+1.15f,impact()+2.51f));
         if(!air())return 0;
         int at=holdAt();
         return ease(t,at-3.5f,at)*(1-ease(t,at+1,at+4.5f));
@@ -201,24 +295,27 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
     }
     public boolean departing(){return leapAt>=0;}
     public float leapPhase(float t){return (float)clamp((t-leapAt)/leapLength(),0,1);}
-    public boolean hanging(float t){return paused==-1 && t>=holdAt() && t<holdAt()+1;}
+    public boolean hanging(float t){
+        return awaitingTakeover()?t>=(pulls()>0?pry.limit():catchAt()):paused==-1 && t>=holdAt() && t<holdAt()+1;
+    }
     // Jumping remains possible after the initial grip. The hold binding does not.
     public boolean holdAvailable(long now) {
-        if(!air() || departing() || now<began) return false;
+        if(!air() || awaitingTakeover() || departing() || now<began) return false;
         long age=now-began;
         return paused==0 ? age<=holdAt() : paused==-1 && age<holdAt()+holdLimit();
     }
     public boolean canLeap(float t){return air()&&!departing()&&t<approach()&&early<0;}
-    // 0 fresh, -1 armed, -2 released before contact, positive = actual held ticks.
+    // 0 fresh, -1 legacy hold, -2 released at contact, -3 waiting for use, positive = actual held ticks.
     // The hold has a hard server expiry even if a release packet is lost.
     private int pausedTicks(long now) {
+        if(awaitingTakeover())return (int)clamp(now-began-catchAt(),0,GRIP_TIMEOUT);
         return paused==-1?(int)clamp(now-began-holdAt(),0,holdLimit()):Math.max(0,paused);
     }
     private VehicleBoarding withGrip(int pause,int leap) {
-        return new VehicleBoarding(actor,driver,route,kind,side,start,port,seat,began,early,late,pause,leap);
+        return new VehicleBoarding(actor,driver,route,kind,side,start,port,seat,began,early,late,pause,leap,pry);
     }
     public VehicleBoarding hold(long now,boolean down) {
-        if(!air()||departing()||now<began)return this;
+        if(!air()||awaitingTakeover()||departing()||now<began)return this;
         if(down)return paused==0&&now-began<=holdAt()?withGrip(-1,-1):this;
         if(paused!=-1)return this;
         int ticks=pausedTicks(now);
@@ -226,10 +323,16 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
     }
     public VehicleBoarding leap(long now) {
         int t=tick(now);
-        return now>=began&&canLeap(t)?withGrip(pausedTicks(now),Math.max(t,holdAt())):this;
+        return now>=began&&!gripExpired(now)&&canLeap(t)?withGrip(pausedTicks(now),Math.max(t,holdAt())):this;
     }
     public float time(long now,float partial) {
         float raw = (now-began)+partial;
+        if(awaitingTakeover()){
+            if(pulls()==0)return (float)clamp(raw,0,catchAt());
+            if(againstStop()&&raw>=pry.last())
+                return pry.limit()+.86f*peak(raw-pry.last(),0,1.45f,4);
+            return (float)clamp(raw-pry.delay(),0,pry.limit());
+        }
         if(paused==-1) {
             float hanging=raw-holdAt();
             if(hanging>=0&&hanging<holdLimit()){
@@ -244,7 +347,7 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
     /** Kept for add-ons that query the previous time bonus. Input no longer advances the clock. */
     @Deprecated public int strokeGain() { return 0; }
     public Stroke window(float t) {
-        if(departing()||hanging(t))return Stroke.NONE;
+        if(awaitingTakeover()||pulls()>0||departing()||hanging(t))return Stroke.NONE;
         if(tank()){
             if(early<0 && t>=approach()-4 && t<firstPull()+1)return Stroke.BREAK;
             if(late<0 && t>=firstPull()+1 && t<impact()-1)return Stroke.PULL;
@@ -299,6 +402,7 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
         tag.putString("Via",route.name());tag.putString("Kind",kind.name());tag.putInt("Side",side);
         tag.putLong("Start",began);tag.putInt("Early",early);tag.putInt("Late",late);
         tag.putInt("Pause",paused);tag.putInt("Leap",leapAt+1);
+        if(pulls()>0)tag.putIntArray("Pry",new int[]{pulls(),pry.last(),pry.force(),pry.delay(),pry.limit()});
         put(tag,"P",start);put(tag,"H",port);put(tag,"S",seat);
         return tag;
     }
@@ -307,7 +411,7 @@ public record VehicleBoarding(UUID actor, UUID driver, Route route, Kind kind, i
         try {
             return new VehicleBoarding(tag.getUUID("Actor"),tag.getUUID("Driver"),Route.valueOf(tag.getString("Via")),
                     Kind.valueOf(tag.getString("Kind")),tag.getInt("Side"),get(tag,"P"),get(tag,"H"),get(tag,"S"),
-                    tag.getLong("Start"),tag.getInt("Early"),tag.getInt("Late"),tag.getInt("Pause"),tag.getInt("Leap")-1);
+                    tag.getLong("Start"),tag.getInt("Early"),tag.getInt("Late"),tag.getInt("Pause"),tag.getInt("Leap")-1,HatchPry.read(tag));
         } catch (IllegalArgumentException ignored) { return null; }
     }
     private static void put(CompoundTag tag,String key,Vec3 pos) {

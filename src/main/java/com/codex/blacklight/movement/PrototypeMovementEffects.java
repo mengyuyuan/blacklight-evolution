@@ -2,7 +2,6 @@ package com.codex.blacklight.movement;
 
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.power.MovementUpgrade;
-import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.registry.ModParticles;
 import com.codex.blacklight.registry.ModWeaponSounds;
@@ -13,7 +12,6 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -59,9 +57,7 @@ public final class PrototypeMovementEffects {
                 4 + (int)(charge * 7.0D), 0.34D, 0.08D, 0.34D, 0.055D + charge * 0.035D);
         level.sendParticles(BIOMASS_RED, player.getX(), player.getY() + 0.25D, player.getZ(),
                 4 + (int)(charge * 9.0D), 0.30D, 0.34D, 0.30D, 0.045D);
-        level.playSound(null, player.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM,
-                SoundSource.PLAYERS, 0.45F + (float)charge * 0.5F,
-                1.08F - (float)charge * 0.28F);
+        ModWeaponSounds.spatial(player,"move.jump",player.position(),.46F+(float)charge*.33F,1.12F-(float)charge*.19F);
         feedback(player, PhysicalFeedbackPayload.Effect.JUMP_LAUNCH,
                 0.35F + (float)charge * 0.55F);
     }
@@ -73,7 +69,7 @@ public final class PrototypeMovementEffects {
                 14, 0.38D, 0.48D, 0.38D, 0.13D);
         level.sendParticles(BIOMASS_RED, origin.x, origin.y, origin.z,
                 18, 0.32D, 0.52D, 0.32D, 0.08D);
-        ModWeaponSounds.play(player, PowerForm.NONE, "swing", origin, 0.72F, 0.78F);
+        ModWeaponSounds.spatial(player,"move.dash",origin,0.65F,1F);
         feedback(player, PhysicalFeedbackPayload.Effect.AIR_DASH, 0.92F);
     }
 
@@ -105,8 +101,7 @@ public final class PrototypeMovementEffects {
             level.sendParticles(ModParticles.IMPACT_SMOKE.get(),
                     contact.x, contact.y, contact.z, 1,
                     0.05D, 0.10D, 0.05D, 0.01D);
-            level.playSound(null, wallPos, wallState.getSoundType().getStepSound(),
-                    SoundSource.PLAYERS, 0.42F, 0.72F + level.random.nextFloat() * 0.18F);
+            ModWeaponSounds.spatial(player,"move.wall_step",contact,.36F,.98F+level.random.nextFloat()*.06F);
         }
     }
 
@@ -123,8 +118,7 @@ public final class PrototypeMovementEffects {
         level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),
                 contact.x, contact.y, contact.z, 2,
                 0.10D, 0.22D, 0.10D, 0.025D);
-        level.playSound(null, wallPos, SoundEvents.MACE_SMASH_GROUND,
-                SoundSource.PLAYERS, 0.62F, 0.82F);
+        ModWeaponSounds.spatial(player,"move.wall_start",contact,.57F,1F);
         feedback(player, PhysicalFeedbackPayload.Effect.WALL_RUN_START, 0.86F);
     }
 
@@ -135,7 +129,7 @@ public final class PrototypeMovementEffects {
                 3, .19, .04, .19, .025);
         level.sendParticles(BIOMASS_RED, edge.x, edge.y, edge.z,
                 6, .22, .12, .22, .045);
-        ModWeaponSounds.play(player, PowerForm.NONE, "swing", edge, 0.45F, 1.10F);
+        ModWeaponSounds.spatial(player,"move.vault",edge,0.45F,1F);
         BlockPos edgePos = BlockPos.containing(edge);
         BlockState edgeState = level.getBlockState(edgePos);
         if (edgeState.isAir()) edgeState = level.getBlockState(player.blockPosition().below());
@@ -149,7 +143,7 @@ public final class PrototypeMovementEffects {
         var tail = player.position().add(0, 1, 0).subtract(forward.scale(.4));
         level.sendParticles(ParticleTypes.CLOUD, tail.x, tail.y, tail.z, 9, .45, .18, .45, .035);
         level.sendParticles(BIOMASS_RED, tail.x, tail.y, tail.z, 12, .4, .4, .4, .025);
-        ModWeaponSounds.play(player, PowerForm.NONE, "swing", tail, 0.48F, 0.88F);
+        ModWeaponSounds.spatial(player,"move.glide",tail,0.5F,1F);
     }
 
     public static void tickGlide(ServerPlayer player, Vec3 forward) {
@@ -180,9 +174,7 @@ public final class PrototypeMovementEffects {
         level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),
                 player.getX(), player.getY() + 0.035D, player.getZ(),
                 1, 0.0D, 0.0D, 0.0D, 0.0D);
-        ModWeaponSounds.play(player, PowerForm.NONE, "swing", burst, 0.56F, 0.76F);
-        level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_STEP,
-                SoundSource.PLAYERS, 0.42F, 0.88F);
+        ModWeaponSounds.spatial(player,"move.sprint",burst,.62F,1F);
         feedback(player, PhysicalFeedbackPayload.Effect.SPRINT_START, 0.95F);
     }
 
@@ -203,8 +195,7 @@ public final class PrototypeMovementEffects {
             level.sendParticles(ParticleTypes.SPLASH, foot.x, player.getY() + .025, foot.z,
                     5 + Math.round(intensity * 7), .22, .035, .22, .06);
             if (player.tickCount % (interval * 2) == 0)
-                level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_SPLASH,
-                        SoundSource.PLAYERS, .25F, 1.3F);
+                ModWeaponSounds.spatial(player,"move.water",foot,.32F,1.04F);
             return;
         }
         int footDebris = 4 + Math.round(intensity * 7.0F);
@@ -243,9 +234,7 @@ public final class PrototypeMovementEffects {
             }
         }
         if (player.tickCount % (interval * 2) == 0) {
-            level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_STEP,
-                    SoundSource.PLAYERS, 0.12F + intensity * 0.26F,
-                    1.22F - intensity * 0.36F);
+            ModWeaponSounds.spatial(player,"move.stride",foot,.13F+intensity*.24F,1.09F-intensity*.12F);
         }
     }
 
@@ -269,9 +258,7 @@ public final class PrototypeMovementEffects {
         level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),
                 contact.x, contact.y, contact.z, 2,
                 0.16D, 0.28D, 0.16D, 0.035D);
-        level.playSound(null, wall, SoundEvents.MACE_SMASH_GROUND_HEAVY,
-                SoundSource.PLAYERS, 0.48F + intensity * 0.45F,
-                0.72F - intensity * 0.16F);
+        ModWeaponSounds.spatial(player,"move.collision",contact,.43F+intensity*.36F,1.06F-intensity*.16F);
         feedback(player, PhysicalFeedbackPayload.Effect.SPRINT_COLLISION,
                 0.55F + intensity * 0.65F);
     }
@@ -390,25 +377,14 @@ public final class PrototypeMovementEffects {
             default -> PhysicalFeedbackPayload.Effect.LIGHT_LANDING;
         };
         float intensity = impact.intensity();
-        level.playSound(null, centerSurface,
-                strength == LandingImpact.Strength.LIGHT
-                        ? SoundEvents.PLAYER_SMALL_FALL : SoundEvents.PLAYER_BIG_FALL,
-                SoundSource.PLAYERS, 0.7F + intensity * 0.35F,
-                strength == LandingImpact.Strength.DEVASTATING ? 0.62F : 0.82F);
-        level.playSound(null, centerSurface, SoundEvents.RAVAGER_STEP,
-                SoundSource.PLAYERS, 0.35F + intensity * 0.42F,
-                0.92F - Math.min(0.3F, intensity * 0.15F));
-        if (strength != LandingImpact.Strength.LIGHT) {
-            level.playSound(null, centerSurface, SoundEvents.MACE_SMASH_GROUND_HEAVY,
-                    SoundSource.PLAYERS, 0.62F + intensity * 0.35F,
-                    strength == LandingImpact.Strength.DEVASTATING ? 0.55F : 0.72F);
-        }
-        if (strength == LandingImpact.Strength.DEVASTATING) {
-            level.playSound(null, centerSurface, SoundEvents.GENERIC_EXPLODE.value(),
-                    SoundSource.PLAYERS, Math.min(1.5F, 0.55F + intensity * 0.48F), 0.58F);
-            level.playSound(null, centerSurface, SoundEvents.WARDEN_SONIC_BOOM,
-                    SoundSource.PLAYERS, 0.16F + intensity * 0.08F, 0.68F);
-        }
+        // One designed impact per landing. The client's existing contact layer adds local surface grain.
+        String cue=switch(strength){
+            case HEAVY -> "move.land_heavy";
+            case DEVASTATING -> "move.land_crater";
+            default -> "move.land";
+        };
+        ModWeaponSounds.spatial(player,cue,Vec3.atCenterOf(centerSurface),
+                Math.min(1.13F,.51F+intensity*.36F),1.06F-Math.min(.18F,intensity*.09F));
         feedback(player, feedback, intensity);
         return impact;
     }
@@ -491,7 +467,7 @@ public final class PrototypeMovementEffects {
                 6 + Math.round(intensity * 8.0F), 0.24D, 0.30D, 0.24D, 0.05D);
         level.sendParticles(ParticleTypes.CLOUD, contact.x, contact.y, contact.z,
                 3, 0.20D, 0.22D, 0.20D, 0.03D);
-        level.playSound(null, target.blockPosition(), SoundEvents.PLAYER_ATTACK_KNOCKBACK,
+        level.playSound(null, target.blockPosition(), ModWeaponSounds.event("weapon.none.heavy"),
                 SoundSource.PLAYERS, 0.55F + 0.40F * intensity, 0.85F - 0.15F * intensity);
         feedback(player, PhysicalFeedbackPayload.Effect.SPRINT_COLLISION,
                 0.30F + 0.45F * intensity);

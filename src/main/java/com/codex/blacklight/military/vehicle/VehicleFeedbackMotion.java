@@ -57,7 +57,8 @@ public final class VehicleFeedbackMotion {
                     +(.78+.27*action.secondEffort(t))*spring(t-action.secondPull());
             // Body weight compresses the near suspension before the hinge releases it.
             contact+=.32*TankHatch.brace(action,t-.16f);
-            breach=1.26*breach-.84*spring(t-action.stop())+attempts;
+            double heave=action.secondEffort(t);
+            breach=(1.26+.19*heave)*breach-(.84+.22*heave)*spring(t-action.stop())+attempts;
         }
         double pull=action.tank()?.58*spring(t-action.secondPull()-.88):spring(t-action.release())*(.58+.25*action.secondEffort(t));
         double scale=action.cab()?1.41:action.kind()==VehicleBoarding.Kind.APC?1.04:.73;

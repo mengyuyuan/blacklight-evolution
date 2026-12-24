@@ -185,7 +185,7 @@ public final class ClientClawEvents {
         if (VehicleControls.riding() && !TARGET_LOCK.matches(event.getKey(),event.getScanCode())
                 || minecraft.options.keyUse.matches(event.getKey(),event.getScanCode()) && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
         if(minecraft.screen==null && (minecraft.options.keyAttack.matches(event.getKey(),event.getScanCode()) || minecraft.options.keyUse.matches(event.getKey(),event.getScanCode()))){
-            ClientWeaponCombat.poll();tickGrabButtons();
+            tickGrabButtons();ClientWeaponCombat.poll();
         }
         if (event.getAction() == GLFW.GLFW_RELEASE && GRAB.matches(event.getKey(),event.getScanCode())) lastGrabDown=false;
         if (event.getAction() != GLFW.GLFW_PRESS || minecraft.player == null
@@ -268,6 +268,17 @@ public final class ClientClawEvents {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
         if (MorphKeyRouter.claimsMouse(event.getButton())) return;
+        // Keyboard lock works in a vehicle too. Respect a dedicated mouse
+        // binding without stealing either fire control if bindings overlap.
+        if (VehicleControls.riding() && event.getAction()==GLFW.GLFW_PRESS
+                && SkillBindings.mouse(TARGET_LOCK,event.getButton())
+                && !SkillBindings.mouse(minecraft.options.keyAttack,event.getButton())
+                && !SkillBindings.mouse(minecraft.options.keyUse,event.getButton())
+                && ClientTargetLock.active()) {
+            toggleTargetLock(minecraft);
+            event.setCanceled(true);
+            return;
+        }
         if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) {
             if (event.getAction() == GLFW.GLFW_PRESS
                     && (SkillBindings.mouse(TARGET_LOCK, event.getButton()) || SkillBindings.mouse(UPGRADE_PANEL, event.getButton()))) {
@@ -288,6 +299,11 @@ public final class ClientClawEvents {
         }
         var state = minecraft.player.getData(ModAttachments.PLAYER_STATE);
         if (SkillBindings.mouse(minecraft.options.keyUse,event.getButton()) && com.codex.blacklight.item.GreeneTissueItem.held(minecraft.player) && !minecraft.player.getData(ModAttachments.CONSUMING)) return;
+        if (SkillBindings.mouse(minecraft.options.keyUse,event.getButton())
+                && bridgeGrabUse(minecraft,SkillBindings.down(minecraft.options.keyAttack),event.getAction()==GLFW.GLFW_PRESS)) {
+            event.setCanceled(true);
+            return;
+        }
         if(ClientWeaponCombat.active()&&(SkillBindings.mouse(minecraft.options.keyAttack,event.getButton())||SkillBindings.mouse(minecraft.options.keyUse,event.getButton()))){
             event.setCanceled(true);ClientWeaponCombat.poll();return;
         }
@@ -354,6 +370,7 @@ public final class ClientClawEvents {
 
     private static void tickGrabButtons(boolean left, boolean right) {
         var mc=Minecraft.getInstance();
+        if(bridgeGrabUse(mc,left,right))return;
         if(ClientBlockThrowInput.poll(left,right)){lastGrabLeft=left;lastGrabRight=right;return;}
         if (right && !lastGrabRight && mc.player != null && mc.level != null && mc.screen == null && mc.isWindowActive()
                 && !mc.level.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,mc.player.getBoundingBox().inflate(70),
@@ -371,10 +388,11 @@ public final class ClientClawEvents {
             boolean holding=com.codex.blacklight.combat.ConsumeVisual.holding(stage);
             boolean throwable = com.codex.blacklight.combat.ConsumeVisual.carrying(stage)
                     || stage == com.codex.blacklight.combat.ConsumeVisual.CAPTURE;
-            if(right&&!lastGrabRight&&(holding||com.codex.blacklight.combat.ConsumeVisual.acquiring(stage))){
+            boolean finishing=com.codex.blacklight.combat.ConsumeVisual.consumeStage(stage);
+            if(right&&!lastGrabRight&&(holding||com.codex.blacklight.combat.ConsumeVisual.acquiring(stage)||finishing)){
                 if(grabThrowCharging)PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_CANCEL));
                 grabThrowCharging=false;
-                PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.CONSUME));
+                PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRIP_CONFIRM));
             }
             else if (stage == com.codex.blacklight.combat.ConsumeVisual.MOUNT_HOLD && left && !lastGrabLeft && !right) {
                 PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.THROW));
@@ -394,6 +412,7 @@ public final class ClientClawEvents {
                     mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(
                             aimYaw, aimPitch, mc.player.onGround()));
                     ClientMovementEvents.sendAttackDirection(mc);
+                    ClientTargetLock.sync();
                     PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_RELEASE));grabThrowCharging=false;
                 }
             }
@@ -403,6 +422,41 @@ public final class ClientClawEvents {
             grabThrowCharging=false;
         }
         lastGrabLeft=left;lastGrabRight=right;
+    }
+
+    // Between E and the server's grip acknowledgement a fast use press belongs to the grip.
+    // Holding E with a mouse button during the two-tick chord window still selects a weapon combo.
+    private static int grabAckUntil=-1;
+    private static boolean useClaimed;
+    static boolean gripOwnsUse(){return useClaimed;}
+    private static boolean bridgeGrabUse(Minecraft mc,boolean left,boolean right) {
+        if(mc.player==null||mc.player!=inputOwner||mc.screen!=null||!mc.isWindowActive()||mc.getConnection()==null
+                ||!mc.player.isAlive()||mc.player.isPassenger()){
+            grabAckUntil=-1;
+            useClaimed=false;
+            return false;
+        }
+        if(!right){
+            if(useClaimed){useClaimed=false;lastGrabRight=false;}
+            return false;
+        }
+        if(useClaimed){
+            mc.options.keyUse.setDown(false);
+            return true;
+        }
+        if(left||lastGrabRight||mc.player.getData(ModAttachments.CONSUMING)||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player)
+                ||com.codex.blacklight.combat.BlockThrowSystem.held(mc.player)!=null)return false;
+        if(deferredGrabTick>=0){
+            if(physicalGrabDown())return false;
+            deferredGrabTick=-1;
+            sendGrab(mc);
+        }
+        if(mc.player.tickCount>grabAckUntil)return false;
+        grabAckUntil=-1;
+        lastGrabRight=useClaimed=true;
+        mc.options.keyUse.setDown(false);
+        PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRIP_CONFIRM));
+        return true;
     }
 
     private static int deferredGrabTick=-1,grabThrowSentAt,grabThrowAimSentAt=-10;
@@ -417,6 +471,7 @@ public final class ClientClawEvents {
         clearLeftAttackHold();
         groundSpikeHeld=groundSpikePosePaused=groundSpikeAutoReleased=groundSpikeReversing=false;
         groundSpikeEruptionTicks=groundSpikeStartupWaitTicks=0;
+        grabAckUntil=-1;useClaimed=false;
         deferredGrabTick=-1;grabThrowCharging=false;lastGrabDown=physicalGrabDown();
         lastPhysicalLeftDown=lastGrabLeft=lastGrabRight=false;
     }
@@ -428,6 +483,7 @@ public final class ClientClawEvents {
         lastGrabDown=down;
         if(!pressed||mc.player==null||mc.getConnection()==null||mc.screen!=null||!mc.isWindowActive()
                 ||!mc.player.isAlive()||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
+        grabAckUntil=-1;
         if (com.codex.blacklight.client.vehicle.BoardingView.grab(mc)) {
             deferredGrabTick = -1;
         } else if(mc.player.getData(ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.BACKSPINES){
@@ -441,10 +497,14 @@ public final class ClientClawEvents {
     private static void sendGrab(Minecraft mc){
         ClientMovementEvents.sendAttackDirection(mc);
         ClientTargetLock.sync();
-        boolean holding = com.codex.blacklight.combat.ConsumeVisual.holding(mc.player.getData(ModAttachments.GRAB_STAGE));
-        if(!holding&&com.codex.blacklight.combat.BlockThrowSystem.canUse(mc.player)&&com.codex.blacklight.combat.BlockThrowSystem.held(mc.player)==null)ClientTerrainGrab.arm();
-        PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB));
-        ClientTerrainGrab.tick();
+        int stage=mc.player.getData(ModAttachments.GRAB_STAGE);
+        boolean following=com.codex.blacklight.combat.ConsumeVisual.consumeStage(stage);
+        boolean empty=stage==0 && com.codex.blacklight.combat.BlockThrowSystem.held(mc.player)==null;
+        if(empty && com.codex.blacklight.combat.BlockThrowSystem.canUse(mc.player))ClientTerrainGrab.arm();
+        grabAckUntil=empty||following?mc.player.tickCount+6:-1;
+        PacketDistributor.sendToServer(new ClawActionPayload(following
+                ?ClawActionPayload.Action.FOLLOWUP_GRAB:ClawActionPayload.Action.GRAB));
+        if(empty)ClientTerrainGrab.tick();
     }
     public static KeyMapping grabBinding(){return GRAB;}
     static boolean physicalGrabDown(){return SkillBindings.down(GRAB);}
@@ -638,6 +698,9 @@ public final class ClientClawEvents {
         if (VehicleControls.riding() || event.isUseItem() && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
         var state = minecraft.player.getData(ModAttachments.PLAYER_STATE);
         if (event.isUseItem() && com.codex.blacklight.item.GreeneTissueItem.held(minecraft.player) && !minecraft.player.getData(ModAttachments.CONSUMING)) return;
+        if(event.isUseItem() && bridgeGrabUse(minecraft,SkillBindings.down(minecraft.options.keyAttack),true)){
+            event.setSwingHand(false);event.setCanceled(true);return;
+        }
         if(ClientWeaponCombat.active()) {event.setSwingHand(false);event.setCanceled(true);ClientWeaponCombat.poll();return;}
         if(state.isPrototypeMode()&&minecraft.player.getData(ModAttachments.CONSUMING)) {
             event.setSwingHand(false);event.setCanceled(true);tickGrabButtons();return;

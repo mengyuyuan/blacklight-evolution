@@ -8,8 +8,6 @@ import com.codex.blacklight.military.vehicle.VehicleFeedbackMotion;
 import com.codex.blacklight.network.GunplayFeedbackPayload;
 import com.codex.blacklight.power.PowerForm;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -147,17 +145,7 @@ public enum HullImpact {
                 point.x, point.y, point.z, chassis.x, chassis.y, chassis.z, (float)n.x, (float)n.y, (float)n.z,
                 size, strike.token());
         if (event.valid()) PacketDistributor.sendToPlayersNear(level, null, point.x, point.y, point.z, 80, event);
-        var cue = switch (this) {
-            case CLAWS, TENDRILS -> SoundEvents.CHAIN_BREAK;
-            case WHIP -> SoundEvents.TRIDENT_HIT_GROUND;
-            case HAMMER, BLAST -> SoundEvents.ANVIL_LAND;
-            case BLADE -> SoundEvents.ANVIL_HIT;
-            case MUSCLE, FIST -> SoundEvents.IRON_GOLEM_HURT;
-        };
-        float volume = Math.min(1.28F, size) * (first ? .94F : .36F);
-        level.playSound(null, point.x, point.y, point.z, cue, SoundSource.PLAYERS, volume, this.pitch);
-        if (first) level.playSound(null, point.x, point.y, point.z, SoundEvents.IRON_TRAPDOOR_CLOSE,
-                SoundSource.PLAYERS, .54F * volume, this == WHIP || this == CLAWS ? 1.36F : .73F);
+        ContactAudio.hull(player,this,point,n,travel,size,first,pitch);
         return true;
     }
 }

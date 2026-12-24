@@ -65,6 +65,7 @@ public final class FirearmItemRendering {
     public static void render(Minecraft mc,PoseStack pose,MultiBufferSource buffers,ItemStack item,ItemDisplayContext context,boolean left,int light,double reload,double shotAge){
         String weapon=((FirearmItem)item.getItem()).definition().id();var model=mc.getItemRenderer().getModel(item,mc.level,mc.player,0);var mesh=mesh(mc,model,weapon);
         pose.pushPose();model.getTransforms().getTransform(context).apply(left,pose);pose.translate(-.5,-.5,-.5);
+        if("military_machine_gun".equals(weapon))GunplayVisuals.machineGunMuzzle(pose,mesh.muzzle);
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS));
         for(var quad:mesh.body)out.putBulkData(pose.last(),quad,1,1,1,1,light,OverlayTexture.NO_OVERLAY);
         var frame=FirearmReloadMotion.sample(reload);

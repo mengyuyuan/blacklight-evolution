@@ -71,7 +71,8 @@ public final class BattleWounds {
         level.sendParticles(plate ? ParticleTypes.CRIT : ParticleTypes.CRIMSON_SPORE,
                 point.x, point.y, point.z, 7, .09, .10, .09, .055);
         level.playSound(null, point.x, point.y, point.z,
-                plate ? SoundEvents.SHIELD_BREAK : SoundEvents.SLIME_SQUISH, SoundSource.HOSTILE, .52F, plate ? .89F : .64F);
+                plate ? SoundEvents.SHIELD_BREAK : com.codex.blacklight.registry.ModWeaponSounds.event("consume.tear"),
+                SoundSource.HOSTILE, plate ? .42F : .26F, plate ? .98F : 1.09F);
     }
 
     private static Timers timer(Mob mob) { return ACTIVE.computeIfAbsent(mob, ignored -> new Timers()); }

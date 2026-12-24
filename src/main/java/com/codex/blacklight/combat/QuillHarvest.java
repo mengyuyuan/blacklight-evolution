@@ -274,19 +274,15 @@ public final class QuillHarvest {
         selected.sort(Comparator.comparingDouble(q->q.distanceToSqr(p)));
         if (selected.isEmpty()) {
             double fallbackRange = Math.min(12.0D, radius);
-            double fallbackR2 = fallbackRange * fallbackRange;
             Mob fallback = null;
-            if (CombatTargeting.locked(p) instanceof Mob locked && canRecallFallback(p, locked, now)
-                    && CombatTargeting.distanceSquared(p.getEyePosition(), locked) <= fallbackR2
-                    && CombatTargeting.visibleWithinRange(p, locked, fallbackRange)) {
-                fallback = locked;
+            var lock=CombatTargeting.lockedSelection(p);
+            if (lock != null) {
+                if (lock.target() instanceof Mob locked && canRecallFallback(p,locked,now)
+                        && lock.visibleWithinRange(p,fallbackRange)) fallback=locked;
             } else {
-                fallback = CombatTargeting.candidates(p, p.getBoundingBox().inflate(fallbackRange),
-                                e -> e instanceof Mob m && canRecallFallback(p, m, now)
-                                        && CombatTargeting.visibleWithinRange(p, m, fallbackRange))
-                        .stream().map(Mob.class::cast)
-                        .min(Comparator.comparingDouble(m -> CombatTargeting.distanceSquared(p.getEyePosition(), m)))
-                        .orElse(null);
+                var sight=new ReticleAssist.Ray(p.getEyePosition(),ReticleAssist.look(p),fallbackRange,ReticleAssist.Profile.GRAB);
+                var pick=sight.first(p,-1,e->e instanceof Mob mob && canRecallFallback(p,mob,now));
+                if(pick!=null)fallback=(Mob)pick.target();
             }
             if (fallback != null) {
                 var q = attach(p, fallback, CombatTargeting.closestPoint(p.getEyePosition(), fallback), 0);
@@ -387,13 +383,17 @@ public final class QuillHarvest {
     }
     static TargetSelection attackTarget(ServerPlayer p, double range, boolean orbit,int preferredId) {
         var lock = CombatTargeting.lockedSelection(p);
-        if (lock != null && !protectedPet(lock.target())
-                && (!orbit || (!ConsumeLastChance.awaitingFinisher(lock.target()) && !isExtracting(lock.target())))
-                && lock.visibleWithinRange(p, range)) return lock;
-
+        if (lock != null) {
+            if (protectedPet(lock.target()) || !lock.visibleWithinRange(p,range)
+                    || orbit && (ConsumeLastChance.awaitingFinisher(lock.target()) || isExtracting(lock.target())))return null;
+            return lock;
+        }
+        // Hand-fired attacks follow the sight, independently of autonomous orbit defence.
+        if(!orbit)return aimedQuill(p,range,preferredId,false);
         var candidates = p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(range),
-                mob -> CombatTargeting.selectable(p, mob) && !protectedPet(mob)
-                        && (!orbit || (!ConsumeLastChance.awaitingFinisher(mob) && !isExtracting(mob) && (mob instanceof Enemy || mob.getTarget() == p))));
+                mob -> (mob instanceof Enemy || mob.getTarget()==p) && ExplicitTarget.exposed(mob)
+                        && CombatTargeting.selectable(p, mob) && !protectedPet(mob)
+                        && !ConsumeLastChance.awaitingFinisher(mob) && !isExtracting(mob));
 
         if (candidates.isEmpty()) return null;
         Set<UUID> incoming = new HashSet<>();
@@ -406,46 +406,61 @@ public final class QuillHarvest {
         TargetSelection selected = null;
         int bestPriority = Integer.MAX_VALUE;
         float lowest = Float.POSITIVE_INFINITY;
-        int tied = 0;
+        double nearest = Double.POSITIVE_INFINITY;
         for (var mob : candidates) {
             int priority = 0;
-            // Within each coverage group, prioritize enemies over peaceful mobs.
             if (mob.getPersistentData().contains(MARK) && mark(mob).hasUUID("owner")) priority = 4;
             else if (incoming.contains(mob.getUUID())) priority = 2;
-            if (!(mob instanceof Enemy) && mob.getTarget()!=p) priority++;
             float hp = mob.getHealth();
-            if (priority>bestPriority || (priority==bestPriority && hp>lowest)) continue;
+            double distance=p.distanceToSqr(mob);
+            if (priority>bestPriority || priority==bestPriority && (hp>lowest || hp==lowest
+                    && (distance>nearest || distance==nearest && selected!=null && mob.getId()>=selected.target().getId()))) continue;
             var visible = TargetSelection.choices(p,mob).stream().filter(part -> part.visibleWithinRange(p,range)).findFirst().orElse(null);
             if (visible==null) continue;
-            if (priority<bestPriority || hp<lowest) {
-                selected=visible;
-                bestPriority=priority;
-                lowest=hp;
-                tied=1;
-            } else if (mob.getId()==preferredId || (selected.target().getId()!=preferredId && p.getRandom().nextInt(++tied)==0)) {
-                selected=visible;
-            }
+            selected=visible;
+            bestPriority=priority;
+            lowest=hp;
+            nearest=distance;
         }
         return selected;
     }
+
+    private static TargetSelection aimedQuill(ServerPlayer p, double range, int preferredId, boolean orbit) {
+        var sight=new ReticleAssist.Ray(p.getEyePosition(),ReticleAssist.look(p),range,
+                orbit?ReticleAssist.Profile.DIRECT:ReticleAssist.Profile.RANGED);
+        var choice=sight.first(p,preferredId,e->CombatTargeting.selectable(p,e)
+                && (!orbit || !ConsumeLastChance.awaitingFinisher(e) && !isExtracting(e)));
+        // Real hull intersections take precedence over a soft shoulder correction.
+        double limit=choice!=null&&choice.match().direct()?choice.match().depth():range;
+        Entity hull=null;
+        for(var actor:ExplicitTarget.hullsIn(p,new net.minecraft.world.phys.AABB(sight.eye,sight.end).inflate(.01))){
+            for(var box:ExplicitTarget.hullBoxes(actor)){
+                Vec3 hit=box.clip(sight.eye,sight.end).orElse(null);
+                if(hit==null)continue;
+                double depth=sight.eye.distanceTo(hit);
+                if(depth>=limit || !CombatTargeting.clearRay(p,sight.eye,hit))continue;
+                limit=depth;
+                hull=actor;
+            }
+        }
+        if(hull!=null){
+            var result=new TargetSelection(hull,-1);
+            return result.visibleWithinRange(p,range)?result:null;
+        }
+        if(choice==null)return null;
+        if(preferredId>=0 && preferredId!=choice.target().getId() && !choice.match().direct())return null;
+        var selection=new TargetSelection(choice.target(),-1);
+        if(selection.regional())
+            return TargetSelection.aimedBoss(p,List.of(choice.target()),sight.eye,sight.end,0,range);
+        return selection;
+    }
+
     static TargetSelection focus(ServerPlayer p, double range) {
         var lock=CombatTargeting.lockedSelection(p);
-        if(lock!=null && !protectedPet(lock.target())
-                && lock.visibleWithinRange(p,range))return lock;
-        var eye=p.getEyePosition();
-        var wall=p.pick(range,1,false).getLocation();
-        var box=new net.minecraft.world.phys.AABB(eye,wall).inflate(1);
-        var candidates=p.level().getEntities(p,box,e->ExplicitTarget.selectable(p,e)
-                && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e) && !isExtracting(e));
-        var boss=TargetSelection.aimedBoss(p,candidates,eye,wall,1,range);
-        if(boss!=null)return boss;
-        var hit=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(p.level(),p,eye,wall,box,
-                e->e.isPickable() && !(e instanceof com.codex.blacklight.entity.GreenePart)
-                        && !new TargetSelection(e,-1).regional() && ExplicitTarget.selectable(p,e)
-                        && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e) && !isExtracting(e));
-        if(hit==null)return null;
-        var aimed=TargetSelection.fromHit(hit.getEntity());
-        return aimed.visibleWithinRange(p,range)?aimed:null;
+        if(lock==null)return aimedQuill(p,range,-1,true);
+        return !protectedPet(lock.target()) && !isExtracting(lock.target())
+                && (!ConsumeLastChance.awaitingFinisher(lock.target()) || CombatTargeting.orderedFinisher(p,lock))
+                && lock.visibleWithinRange(p,range)?lock:null;
     }
     public static void dispatch(ServerPlayer p) {
         long now=p.level().getGameTime();
