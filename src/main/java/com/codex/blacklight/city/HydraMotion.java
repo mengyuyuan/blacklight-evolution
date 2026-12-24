@@ -15,7 +15,7 @@ public final class HydraMotion {
     private final float[][] pivots;
     private final Map<String,float[][][]> clips=new HashMap<>();
     private HydraMotion(){
-        try(var in=Objects.requireNonNull(HydraMotion.class.getResourceAsStream("/assets/blacklight/models/hydra_motion.json"));
+        try(var in=Objects.requireNonNull(com.codex.blacklight.util.CompactStreams.openRig(HydraMotion.class, "/assets/blacklight/models/hydra_motion.json"));
             var reader=new InputStreamReader(in,StandardCharsets.UTF_8)){
             var root=JsonParser.parseReader(reader).getAsJsonObject();var gson=new Gson();
             bones=gson.fromJson(root.get("bones"),String[].class);parents=gson.fromJson(root.get("parents"),int[].class);

@@ -1,6 +1,4 @@
 import com.codex.blacklight.util.MoltAnimationData;
-import java.io.BufferedOutputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -10,9 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
-import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipFile;
 
 /** Build-only, lossless filter for the authored Greene scene and infection climb captures. */
@@ -20,13 +16,6 @@ public final class CompactMoltPacker {
     private static final String RESOURCE_DIR = "assets/blacklight/greene/molt/";
     private static final List<String> CLIPS = List.of("scene.bin.gz", "clamber.bin.gz");
     private record Layout(int prefix, int frames, int order) {}
-
-    private static final class BestGzip extends GZIPOutputStream {
-        BestGzip(OutputStream output) throws IOException {
-            super(output, 65536);
-            def.setLevel(Deflater.BEST_COMPRESSION);
-        }
-    }
 
     private static Layout layout(byte[] raw, String name) throws IOException {
         if (raw.length < 16) throw new IOException("Missing Greene clip header");
@@ -89,7 +78,7 @@ public final class CompactMoltPacker {
 
     private static void encode(byte[] raw, String name, Path target) throws IOException {
         Layout layout = layout(raw, name);
-        try (var envelope = new DataOutputStream(new BufferedOutputStream(new BestGzip(Files.newOutputStream(target)), 65536))) {
+        try (var envelope = CompactRigPacker.planes(Files.newOutputStream(target))) {
             envelope.writeInt(MoltAnimationData.PACKED_MAGIC);
             envelope.writeInt(raw.length);
             envelope.writeInt(layout.prefix());
@@ -110,7 +99,7 @@ public final class CompactMoltPacker {
             for (String name : CLIPS) {
                 var entry = archive.getEntry(RESOURCE_DIR + name);
                 if (entry == null) throw new IOException("Missing packaged " + name);
-                try (var header = new java.io.DataInputStream(new GZIPInputStream(archive.getInputStream(entry)))) {
+                try (var header = com.codex.blacklight.util.CompactStreams.planes(archive.getInputStream(entry))) {
                     if (header.readInt() != MoltAnimationData.PACKED_MAGIC)
                         throw new IOException("Unconverted animation in JAR: " + name);
                 }

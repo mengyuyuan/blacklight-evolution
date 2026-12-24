@@ -6,18 +6,11 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Transpose repeated channels before DEFLATE. The four original binary formats stay unchanged on disk. */
+/** Transpose repeated channels before lossless compression. The four original binary formats stay unchanged on disk. */
 final class CompactGeometryPacker {
     private static final List<String> PATHS = List.of("models/greene_fullbody.mesh.gz",
             "models/greene_outbreak_fullbody.mesh.gz", "models/greene_execution_strands.bin.gz",
             "wing_models/precision_rigid.bin.gz");
-
-    private static final class Compressed extends GZIPOutputStream {
-        Compressed(OutputStream out) throws IOException {
-            super(out, 65536);
-            def.setLevel(Deflater.BEST_COMPRESSION);
-        }
-    }
 
     private record Vertex(long positionXY, long positionZNormalX, long normalYZ) {}
     private static List<Run> layout(byte[] raw) throws IOException {
@@ -105,8 +98,7 @@ final class CompactGeometryPacker {
         var view = ByteBuffer.wrap(raw.clone());
         var dictionary = new HashMap<Vertex, Integer>();
         var output = new ByteArrayOutputStream();
-        try (var gzip = new Compressed(output);
-             var out = new DataOutputStream(new BufferedOutputStream(gzip, 65536))) {
+        try (var out = CompactRigPacker.planes(output)) {
             out.writeInt(MAGIC);
             out.writeInt(raw.length);
             out.writeInt(runs.size());

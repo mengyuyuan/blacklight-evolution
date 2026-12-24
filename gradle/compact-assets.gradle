@@ -1,7 +1,7 @@
 // Keep original capture files in the source tree. Only the generated resources enter the jar.
 sourceSets.resourceTools.java.include 'com/codex/blacklight/util/TutorialFrames.java',
         'com/codex/blacklight/util/PackedGeometry.java',
-        'CompactAssetPacker.java', 'CompactGeometryPacker.java', 'CompactTutorialPacker.java'
+        'CompactAssetPacker.java', 'CompactGeometryPacker.java', 'CompactRigPacker.java', 'CompactTutorialPacker.java'
 
 def sourceResources = file('src/main/resources')
 def compactSources = fileTree(sourceResources) {
@@ -9,6 +9,15 @@ def compactSources = fileTree(sourceResources) {
             'assets/blacklight/models/greene_fullbody.mesh.gz', 'assets/blacklight/models/greene_outbreak_fullbody.mesh.gz',
             'assets/blacklight/models/greene_execution_strands.bin.gz'
 }
+// Keep ordinary JSON available to tooling and dev tests. Only distributable jars
+// substitute classpath rigs, never vanilla block/item or resource-pack JSON.
+def rigPaths = [
+        'models/encounter_elizabeth_greene_source.json', 'models/encounter_goliath_source.json',
+        'models/encounter_flyer_source.json', 'models/encounter_juggernaut_source.json',
+        'models/encounter_leader_hunter_source.json', 'models/greene_close_source.json',
+        'models/hydra_motion.json', 'models/supreme_hunter_block.json',
+        'wing_models/sovereign_wings.json'
+].collect { 'assets/blacklight/' + it }
 def originals = compactSources.files
 def generated = layout.buildDirectory.dir('generated/compactVisualAssets')
 def packAssets = tasks.register('encodeCompactVisualAssets', JavaExec) {
@@ -16,6 +25,7 @@ def packAssets = tasks.register('encodeCompactVisualAssets', JavaExec) {
     mainClass = 'CompactAssetPacker'
     args sourceResources.absolutePath, generated.get().asFile.absolutePath
     inputs.files(compactSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rigPaths.collect { new File(sourceResources,it) }).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generated)
     maxHeapSize = '384m'
     jvmArgs '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=3'
@@ -24,6 +34,9 @@ def packAssets = tasks.register('encodeCompactVisualAssets', JavaExec) {
 sourceSets.main.resources {
     srcDir(packAssets)
     exclude { entry -> originals.contains(entry.file) }
+}
+tasks.withType(Jar).matching { it.name in ['jar', 'jarJar'] }.configureEach {
+    exclude rigPaths
 }
 def verifyVisuals = tasks.register('verifyCompactVisualAssets', JavaExec) {
     group = 'verification'

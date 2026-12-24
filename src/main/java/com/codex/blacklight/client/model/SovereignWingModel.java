@@ -75,7 +75,7 @@ public final class SovereignWingModel implements WingSurface {
     private static final int[][] FACES={{0,3,2,1},{4,5,6,7},{0,4,7,3},{1,2,6,5},{0,1,5,4},{3,7,6,2}};
     private static final String[] DIRECTIONS={"north","south","west","east","down","up"};
     public SovereignWingModel(){
-        try(var in=getClass().getResourceAsStream("/assets/blacklight/wing_models/sovereign_wings.json")){
+        try(var in=com.codex.blacklight.util.CompactStreams.openRig(getClass(), "/assets/blacklight/wing_models/sovereign_wings.json")){
             if(in==null)throw new IllegalStateException("Missing sovereign wing model");
             var data=JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonObject();
             for(var item:data.getAsJsonArray("bones")){

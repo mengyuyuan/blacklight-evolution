@@ -32,5 +32,6 @@ public final class CompactAssetPacker {
     private static void run(Path source, Path output, ZipFile archive) throws IOException {
         CompactTutorialPacker.run(source, output, archive);
         CompactGeometryPacker.run(source, output, archive);
+        CompactRigPacker.run(source, output, archive);
     }
 }
