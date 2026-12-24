@@ -11,6 +11,18 @@ public final class WeaponCatalog {
     public static final WeaponDefinition THERMOBARIC=new WeaponDefinition("thermobaric_launcher","thermobaric_round",1,25,70,48,160,WeaponDefinition.Kind.THERMOBARIC,5);
     public static final WeaponDefinition INFECTION=new WeaponDefinition("infection_launcher","infection_round",1,25,60,0,80,WeaponDefinition.Kind.INFECTION,5);
     public static final List<WeaponDefinition> ALL=List.of(RIFLE,CARBINE,MACHINE_GUN,GRENADE,ROCKET,MISSILE,THERMOBARIC,INFECTION);
-    public static WeaponDefinition projectile(WeaponDefinition.Kind kind){return ALL.stream().filter(d->d.kind()==kind).findFirst().orElse(GRENADE);}
+    private static final WeaponDefinition[] PROJECTILES=new WeaponDefinition[WeaponDefinition.Kind.values().length];
+    static {
+        for(var weapon:ALL){
+            int index=weapon.kind().ordinal();
+            if(PROJECTILES[index]==null)PROJECTILES[index]=weapon;
+        }
+    }
+    static WeaponDefinition projectileByIndex(int index){
+        return index>=0&&index<PROJECTILES.length&&PROJECTILES[index]!=null?PROJECTILES[index]:GRENADE;
+    }
+    public static WeaponDefinition projectile(WeaponDefinition.Kind kind){
+        return kind==null?GRENADE:projectileByIndex(kind.ordinal());
+    }
     private WeaponCatalog(){}
 }

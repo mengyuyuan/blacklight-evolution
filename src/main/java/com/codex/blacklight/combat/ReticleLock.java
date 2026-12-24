@@ -17,6 +17,14 @@ import net.minecraft.world.phys.Vec3;
 public final class ReticleLock {
     private ReticleLock() {}
     private record Pick(TargetSelection selection, ReticleOrder.Rank rank, Vec3 point) {}
+    private static final Comparator<Pick> INITIAL_ORDER =
+            Comparator.comparing(Pick::rank, ReticleOrder.order(null, false));
+
+    /** Initialize immutable ranking and aircraft geometry off the input path.
+     * No candidate lookup, player state or world rays are cached. */
+    public static void prepare() {
+        AirframeSight.prepare();
+    }
 
     public static TargetSelection acquire(Player player, Vec3 from, Vec3 forward, Vec3 up,
                                           double halfHeight, double aspect, float partial, double range,
@@ -132,7 +140,8 @@ public final class ReticleLock {
                     :view.hull(point,depth,switching,entity.getId());
             if (rank!=null) picks.add(new Pick(whole,rank,point));
         }
-        picks.sort(Comparator.comparing(Pick::rank,ReticleOrder.order(pivot,manualLook)));
+        picks.sort(pivot == null ? INITIAL_ORDER
+                : Comparator.comparing(Pick::rank, ReticleOrder.order(pivot, manualLook)));
         // Only the best geometrical candidates need world-ray checks. Require
         // both camera and player sight so a shoulder view cannot peek through cover.
         for (var pick : picks)

@@ -13,11 +13,12 @@ import java.nio.IntBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
-/** Emit complete model quads through the optional Sodium API. Its Iris
- * serializer owns the tangent, midpoint UV, entity IDs and actual target stride.
- * A scope is shorter than a material/actor change, including in the shadow map. */
+/** A scope ends before the material or actor changes, including in shadow maps.
+ * Compatible shader entity buffers can accept prepacked complete quads. Wrappers
+ * and unknown formats retain their own model serializer. */
 public final class ShaderQuads implements AutoCloseable,PackedFaces {
-    private static final int WORDS=9,COUNT=1024;
+    private static final int WORDS=9;
+    static final int COUNT=1024;
     private static final boolean DISABLED=Boolean.getBoolean("blacklight.disableShaderQuads");
     private static ShaderQuads active;
     private final int[] page=new int[COUNT*WORDS];
@@ -364,6 +365,8 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         int n=used;used=0;
         if(n==0)return;
         if((n&3)!=0)throw new IllegalStateException("Incomplete model quad");
+        if(target!=null&&writer==target&&target.getClass()==BufferBuilder.class&&ShaderPackCompat.active()
+                &&ShaderEntitySink.submit(writer,page,n))return;
         data.clear().put(page,0,n*WORDS).flip();
         // Outline and glint writers may duplicate the input onto LWJGL's stack for each delegate.
         int block = blockSize;

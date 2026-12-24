@@ -159,6 +159,14 @@ public record TargetSelection(Entity target,int region) {
         return boxes().stream().mapToDouble(b->player.getEyePosition().distanceToSqr(b.nearest(player.getEyePosition())))
                 .min().orElse(Double.POSITIVE_INFINITY);
     }
+    /** Resolve once per attack. Living joints retain their own visibility and focus rules. */
+    public Vec3 visibleAimPoint(Player player,double range){
+        if(target instanceof net.minecraft.world.entity.LivingEntity)
+            return visibleWithinRange(player,range)?point(player):null;
+        if(!Double.isFinite(range)||range<0||!selectable(player))return null;
+        return ExplicitTarget.visibleHull(player,target,range);
+    }
+
     public boolean visibleWithinRange(Player player,double range){
         if(!Double.isFinite(range)||range<0||!selectable(player))return false;
         if(!regional())return ExplicitTarget.visibleWithinRange(player,target,range);

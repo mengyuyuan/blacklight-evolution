@@ -165,7 +165,6 @@ public final class DisguiseSystem {
         var old=p.getData(ModAttachments.DISGUISE_LIBRARY);var next=old.upsertCapture(identity);
         if(next!=old){
             p.setData(ModAttachments.DISGUISE_LIBRARY,next);
-            p.syncData(ModAttachments.DISGUISE_LIBRARY);
         }
         return next.identities().stream()
                 .filter(entry -> entry.matchesAppearance(identity))
@@ -182,7 +181,6 @@ public final class DisguiseSystem {
         var next = old.rebindSkill(revision, identityIndex, skillIndex, newKeyCode);
         if (next == old) return;
         p.setData(ModAttachments.DISGUISE_LIBRARY, next);
-        p.syncData(ModAttachments.DISGUISE_LIBRARY);
         syncActiveIdentityFromLibrary(p, next, identityIndex);
     }
     public static void libraryAction(ServerPlayer p, int revision, int identityIndex, int action) {
@@ -204,7 +202,6 @@ public final class DisguiseSystem {
         };
         if (next == old) return;
         p.setData(ModAttachments.DISGUISE_LIBRARY, next);
-        p.syncData(ModAttachments.DISGUISE_LIBRARY);
         if (action == 0 || action == 1 || action == MorphLoadout.CYCLE) {
             syncActiveIdentityFromLibrary(p, next, identityIndex);
             if(action==MorphLoadout.CYCLE && active(p)) {

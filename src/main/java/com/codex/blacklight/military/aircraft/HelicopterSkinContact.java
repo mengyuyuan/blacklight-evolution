@@ -1,5 +1,6 @@
 package com.codex.blacklight.military.aircraft;
 
+import com.codex.blacklight.combat.CombatTargeting;
 import com.codex.blacklight.combat.HydraContact;
 import com.codex.blacklight.combat.ProjectileSphereContact;
 import com.codex.blacklight.entity.BlackwatchHelicopter;
@@ -186,14 +187,58 @@ public final class HelicopterSkinContact {
     }
 
     public static Vec3 closestPoint(BlackwatchHelicopter craft,Vec3 from){return boxes(craft).stream().map(b->b.nearest(from)).min(Comparator.comparingDouble(from::distanceToSqr)).orElse(craft.position());}
+    /** Start with the tightest lower bound, then refine only the panels that
+     * could still win. Keep the original last-panel tie break for sight rays. */
+    static Vec3 nearestWithin(List<HydraContact.Box> panels,Vec3 from,double limit){
+        int first=-1;
+        double lower=limit+1e-6;
+        for(int i=0;i<panels.size();i++){
+            double bound=panels.get(i).bounds.distanceToSqr(from);
+            if(bound<=lower){first=i;lower=bound;}
+        }
+        if(first<0)return null;
+        Vec3 result=panels.get(first).nearest(from);
+        double best=from.distanceToSqr(result);
+        if(!(best<=limit)){best=limit;result=null;}
+        int winner=result==null?-1:first;
+        for(int i=0;i<panels.size();i++){
+            var box=panels.get(i);
+            if(i==first||box.bounds.distanceToSqr(from)>best+1e-6)continue;
+            Vec3 point=box.nearest(from);
+            double distance=from.distanceToSqr(point);
+            if(distance<best||(distance==best&&i>winner)){
+                result=point;best=distance;winner=i;
+            }
+        }
+        return result;
+    }
+
     public static Vec3 visiblePoint(net.minecraft.world.entity.player.Player player,BlackwatchHelicopter craft,double range){
-        var from=player.getEyePosition();Vec3 result=null;double best=range*range+1e-6;
-        for(var box:boxes(craft)){
-            if(box.bounds.distanceToSqr(from)>best+1e-6)continue;
-            var p=box.nearest(from);double d=from.distanceToSqr(p);
-            if(d<=best&&com.codex.blacklight.combat.CombatTargeting.clearRay(player,from,p)){result=p;best=d;}
-            else if(d<=best)for(var corner:box.points){double distance=from.distanceToSqr(corner);if(distance<=best&&com.codex.blacklight.combat.CombatTargeting.clearRay(player,from,corner)){result=corner;best=distance;}}
-        }return result;
+        var from=player.getEyePosition();
+        var panels=boxes(craft);
+        double best=range*range+1e-6;
+        var nearest=nearestWithin(panels,from,best);
+        if(nearest==null)return null;
+        var hit=CombatTargeting.firstObstacle(player,from,nearest);
+        if(hit==null)return nearest;
+
+        // Cover belongs to this one observer and this one query. Partial or
+        // uncertain cover preserves the full set of authored surface samples.
+        var cover=SolidCover.at(player,from,hit);
+        Vec3 result=null;
+        for(var box:panels){
+            if(box.bounds.distanceToSqr(from)>best+1e-6||cover!=null&&cover.hides(box.bounds))continue;
+            var point=box.nearest(from);
+            double distance=from.distanceToSqr(point);
+            if(distance>best)continue;
+            if(!point.equals(nearest)&&CombatTargeting.clearRay(player,from,point)){
+                result=point;best=distance;
+            }else for(var corner:box.points){
+                distance=from.distanceToSqr(corner);
+                if(distance<=best&&CombatTargeting.clearRay(player,from,corner)){result=corner;best=distance;}
+            }
+        }
+        return result;
     }
     private HelicopterSkinContact(){}
 }

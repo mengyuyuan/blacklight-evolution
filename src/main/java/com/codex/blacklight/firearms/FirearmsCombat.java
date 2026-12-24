@@ -63,7 +63,14 @@ public final class FirearmsCombat {
                 ||owner instanceof Player allyOwner&&com.codex.blacklight.combat.MultiplayerRules.areAllies(allyOwner,target)
                 ||target instanceof Player p&&(p.isCreative()||p.isSpectator());
     }
+    public static void firePlayer(net.minecraft.server.level.ServerPlayer player,WeaponDefinition definition,float scale){
+        var shot=FirearmAim.resolve(player,definition);
+        fire(player,definition,shot.direction(),scale,definition==WeaponCatalog.MISSILE?shot:null);
+    }
     public static void fire(LivingEntity owner,WeaponDefinition definition,Vec3 direction,float scale){
+        fire(owner,definition,direction,scale,null);
+    }
+    private static void fire(LivingEntity owner,WeaponDefinition definition,Vec3 direction,float scale,FirearmAim.Shot shot){
         if(!(owner.level() instanceof ServerLevel level))return;
         if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.interceptOrdinaryBullet(owner,definition,direction,scale))return;
         Vec3 start=owner.getEyePosition().add(0,-.18,0),visualEnd=start.add(direction.normalize().scale(12)),normal=direction.normalize().scale(-1);int impact=0;
@@ -71,7 +78,8 @@ public final class FirearmsCombat {
             var projectile=new OrdnanceProjectile(level,owner,definition.kind());
             projectile.setPos(start);projectile.shoot(direction.x,direction.y,direction.z,
                     OrdnanceTuning.speed(definition.kind()),0);
-            projectile.configureFlight(start);
+            if(shot==null)projectile.configureFlight(start);
+            else projectile.configurePlayerFlight(start,shot);
             if(!level.addFreshEntity(projectile))return;
         }else{
             Vec3 end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,start,start.add(direction.normalize().scale(definition.range())));
