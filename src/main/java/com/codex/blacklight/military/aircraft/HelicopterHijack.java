@@ -36,6 +36,12 @@ public final class HelicopterHijack {
     public int side(){return active()?boarding.side():-1;}
     public float openness(float partial){return active()?boarding.open(boarding.time(craft.level().getGameTime(),partial)):0;}
     public Vec3 actorPoint(){return BoardingContact.world(craft,BoardingPath.actor(boarding(),ticks()));}
+    public boolean takeover(ServerPlayer p,long began){
+        if(!controls(p,began)||p.isShiftKeyDown()||craft.health()<=0||pilot.owned())return false;
+        var next=boarding.takeover(craft.level().getGameTime());
+        if(next==boarding)return false;
+        boarding=next;pilot.sync();return true;
+    }
     public boolean press(ServerPlayer p,long began){
         if(!controls(p,began))return false;
         var next=boarding.press(craft.level().getGameTime());
@@ -66,8 +72,10 @@ public final class HelicopterHijack {
         return actor(id)&&boarding.departing()&&ticks()>=boarding.leapAt()+boarding.leapLength();
     }
     private void jumpTick(ServerPlayer p,int tick){
-        if(previous<boarding.leapAt()+2&&tick>=boarding.leapAt()+2)
-            craft.playSound(net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP,.79F,1.23F);
+        // A jump queued before contact still catches the rail first. A blocked request never reaches this branch.
+        BoardingContact.beats(craft,boarding,previous,tick);
+        if(previous<boarding.leapAt()+2&&tick>=boarding.leapAt()+2&&!craft.isSilent())
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"vehicle.boarding_kick",p.position(),.55F,1F);
         previous=tick;
         if(!leaving(p.getUUID()))return;
         var end=actorPoint();
@@ -99,7 +107,7 @@ public final class HelicopterHijack {
         if(!(target instanceof MilitarySoldier pilotBody)
                 ||!com.codex.blacklight.combat.ConsumeSystem.boardingTarget(pilotBody))return false;
         var action=VehicleBoarding.air(player.getUUID(),target.getUUID(),from,level.getGameTime(),
-                pilot.slot(target.getUUID())==1);
+                pilot.slot(target.getUUID())==1).awaitTakeover();
         if(!BoardingContact.reach(player,craft,action))return false;
         boarding=action;crew=manifest(members);previous=-1;extracted=false;resume=craft.phase();
         craft.setFlightPhase(BlackwatchHelicopter.Phase.HIJACK);
@@ -113,7 +121,7 @@ public final class HelicopterHijack {
         var player=level.getEntity(boarding.actor()) instanceof ServerPlayer p?p:null;
         var members=members();
         int tick=ticks();
-        if(player==null||!VehicleHijackSystem.hijackEligible(player,true)||craft.health()<=0||craft.phase()!=BlackwatchHelicopter.Phase.HIJACK
+        if(player==null||boarding.gripExpired(level.getGameTime())||!VehicleHijackSystem.hijackEligible(player,true)||craft.health()<=0||craft.phase()!=BlackwatchHelicopter.Phase.HIJACK
                 ||!level.mayInteract(player,craft.blockPosition())||!BoardingContact.passage(player,craft,boarding,previous,tick)
                 ||(extracted?!members.isEmpty():!validCrew(members)||!crew.equals(manifest(members)))){
             cancel(player);return;
@@ -122,6 +130,7 @@ public final class HelicopterHijack {
         if(boarding.departing()){jumpTick(player,tick);return;}
         BoardingContact.beats(craft,boarding,previous,tick);
         previous=tick;
+        if(boarding.awaitingTakeover())return;
         if(!extracted&&tick>=boarding.extract()){
             members=new ArrayList<>(members);
             members.sort(Comparator.comparing(e->!boarding.driver(e.getUUID())));
@@ -145,6 +154,8 @@ public final class HelicopterHijack {
         }
         if(tick>=boarding.complete()){
             reset();pilot.captured(player);craft.positionRider(player);
+            if(player.getVehicle()==craft&&pilot.occupant(0)==player&&!craft.isSilent())
+                com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"vehicle.boarding_ready",player.position(),.44F,1F);
         }
     }
     private List<Vec3> exits(List<Entity> members){

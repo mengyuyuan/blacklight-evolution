@@ -11,19 +11,31 @@ import java.util.*;
 public final class WeaponScaleRenderer {
     private record Action(int move,long started,String clip){}
     private static final class State {
-        PowerForm form;Object level;Action action;double changed,lastTime;
+        PowerForm form;java.lang.ref.WeakReference<Object> level;Action action;double changed,lastTime;
+        com.codex.blacklight.combat.WeaponVisual lastVisual;
         WeaponAttackScales.Shape[] from=identity(),last=identity();
     }
     private static final Map<AbstractClientPlayer,State> STATES=new WeakHashMap<>();
+    private static final WeaponAttackScales.Shape[] REST=identity();
     private WeaponScaleRenderer(){}
     private static WeaponAttackScales.Shape[] identity(){return new WeaponAttackScales.Shape[]{WeaponAttackScales.Shape.IDENTITY,WeaponAttackScales.Shape.IDENTITY};}
     public static WeaponAttackScales.Shape[] sample(AbstractClientPlayer p,float partial){
+        return pair(p,partial).clone();
+    }
+    static WeaponAttackScales.Shape hand(AbstractClientPlayer p,float partial,boolean left){
+        return pair(p,partial)[left?1:0];
+    }
+    private static WeaponAttackScales.Shape[] pair(AbstractClientPlayer p,float partial){
         var player=p.getData(ModAttachments.PLAYER_STATE);var form=player.getActivePower();
-        if(!p.isAlive()||p.isRemoved()||!player.isPrototypeMode()||form==PowerForm.NONE){STATES.remove(p);return identity();}
+        if(!p.isAlive()||p.isRemoved()||!player.isPrototypeMode()||form==PowerForm.NONE){STATES.remove(p);return REST;}
         double now=p.level().getGameTime()+(double)partial;
         var s=STATES.get(p);
-        if(s==null||s.form!=form||s.level!=p.level()){s=new State();s.form=form;s.level=p.level();STATES.put(p,s);}
-        var visual=p.getData(ModAttachments.WEAPON_VISUAL);var move=visual.spec();
+        if(s==null||s.form!=form||s.level.get()!=p.level()){s=new State();s.form=form;s.level=new java.lang.ref.WeakReference<>(p.level());STATES.put(p,s);}
+        var visual=p.getData(ModAttachments.WEAPON_VISUAL);
+        // Shadow, body, arm and trail draws often sample the same instant.
+        // The immutable attachment changes for a mid-tick input or server correction.
+        if(s.lastVisual==visual && now==s.lastTime)return s.last;
+        var move=visual.spec();
         var sample=move!=null&&move.form==form?WeaponMotionClock.sample(visual,now):null;
         Action action=sample==null?null:new Action(visual.move(),visual.started(),sample.key());
         if(!Objects.equals(s.action,action)){s.from=s.last;s.action=action;s.changed=now;s.lastTime=now;}
@@ -35,7 +47,11 @@ public final class WeaponScaleRenderer {
         }
         // Trail and model passes can request an earlier fraction of the same tick.
         // Sampling it must not reset growth or replace the latest transition endpoint.
-        if(now>=s.lastTime){s.last=result;s.lastTime=now;}
+        if(now>=s.lastTime){
+            s.last=result;
+            s.lastTime=now;
+            s.lastVisual=visual;
+        }
         return result;
     }
 }

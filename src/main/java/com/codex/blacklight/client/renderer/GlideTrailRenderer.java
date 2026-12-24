@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -77,12 +76,13 @@ public final class GlideTrailRenderer {
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
         var buffers=ShaderPackCompat.buffers();
         VertexConsumer out=null;
+        ShaderQuads page=null;
         try {
             for(var entry:TRAILS.entrySet()){
                 var samples=entry.getValue();
                 int n=samples.size();
                 if(n<2)continue;
-                if(out==null)out=buffers.getBuffer(type);
+                if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                 double detail=TrailSampling.detail(entry.getKey().distanceToSqr(camera));
                 for(int strand=0;strand<2;strand++){
                     double visibility=strand==0?1:detail;
@@ -99,7 +99,7 @@ public final class GlideTrailRenderer {
                     }
                 }
             }
-        } finally {if(out!=null)buffers.endBatch(type);}
+        } finally {if(page!=null)page.close();if(out!=null)buffers.endBatch(type);}
     }
 
     private static void quad(VertexConsumer out,PoseStack stack,Edge a,Edge b,boolean vertical) {
@@ -111,7 +111,6 @@ public final class GlideTrailRenderer {
         float y=(float)(p.y+(vertical?sign*p.wy:0));
         float z=(float)(p.z+(vertical?0:sign*p.wz));
         int color=vertical?p.red:p.dark;
-        out.addVertex(stack.last(),x,y,z).setColor(color).setUv(.5F,.5F)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(stack.last(),0,1,0);
+        ShaderQuads.effect(out,stack.last(),x,y,z,color,0xf000f0,0,1,0);
     }
 }

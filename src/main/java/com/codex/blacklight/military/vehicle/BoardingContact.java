@@ -11,7 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
-/** Server-only contact gates. No chunk generation and no client-provided hit points. */
+/** The local hint and authoritative request check the same handle. Never trust client-provided hit points. */
 public final class BoardingContact {
     private BoardingContact() {}
     public static Vec3 local(Entity vehicle,Vec3 world) {
@@ -22,17 +22,24 @@ public final class BoardingContact {
     }
     public static boolean reach(ServerPlayer p,Entity vehicle,VehicleBoarding b) {
         if(p.level()!=vehicle.level()||vehicle.isRemoved()||!vehicle.level().mayInteract(p,vehicle.blockPosition()))return false;
-        var grip=b.grip();
+        return reachable(p,vehicle,b);
+    }
+    public static boolean reachable(Entity p,Entity vehicle,VehicleBoarding b) {
+        var grip=GroundRail.point(b);
         var point=world(vehicle,grip);
         var eye=p.getEyePosition();
-        if(eye.distanceToSqr(point)>3.5*3.5 || !visible(p,eye,point))return false;
+        // The handle is the animation destination. The first reachable surface
+        // may be below the cabin or on the near side of a long vehicle.
+        double toHandle=eye.distanceToSqr(point);
+        if(toHandle>6.75*6.75 || !visible(p,eye,point))return false;
+        if(toHandle>3.5*3.5 && BoardingReach.surface(p,vehicle)==null)return false;
         // A wall touching the handle may lie just behind the first point of contact.
         var inside=world(vehicle,new Vec3(grip.x*.69,grip.y,grip.z*.78));
         return visible(p,point,inside);
     }
     public static boolean visible(Entity rider,Vec3 start,Vec3 end) {
         var level=rider.level();
-        return VehicleKinematics.loaded(level,new AABB(start,end).inflate(.1))
+        return (level.isClientSide||VehicleKinematics.loaded(level,new AABB(start,end).inflate(.1)))
                 &&level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,rider)).getType()==HitResult.Type.MISS;
     }
     public static boolean passage(ServerPlayer player,Entity vehicle,VehicleBoarding b,int previous,int current) {
@@ -89,10 +96,18 @@ public final class BoardingContact {
         level.playSound(null,point.x,point.y,point.z,VehicleSounds.event(cue),vehicle.getSoundSource(),gain,pitch);
     }
 
+    static void resisted(Entity vehicle,VehicleBoarding b){
+        if(vehicle.level() instanceof ServerLevel level)
+            metal(vehicle,level,b.port(),"turret_strain",.52F,1.08F);
+    }
+
     /** Each contact sounds once at its actual location, regardless of input timing. */
     public static void beats(Entity vehicle,VehicleBoarding b,int previous,int tick) {
         if(!(vehicle.level() instanceof ServerLevel level))return;
-        if(previous<2&&tick>=2)vehicle.playSound(SoundEvents.CHAIN_STEP,.47F,.94F);
+        int contact=b.catchAt();
+        if(previous<contact&&tick>=contact&&!vehicle.isSilent()&&level.getEntity(b.actor()) instanceof ServerPlayer player)
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"vehicle.boarding_grab",player.position(),.54F,1F);
+        if(b.departing())return;
         if(previous<b.approach()&&tick>=b.approach())
             metal(vehicle,level,BoardingPath.actor(b,b.approach()),"boarding_plant",b.roof()?.84F:.59F,b.tank()?.91F:1.06F);
         if(b.tank()){

@@ -84,7 +84,12 @@ public final class UtilityPowerSystem {
         p.setData(ModAttachments.UTILITY_POWERS, mask); attributes(p);
         if(form==PowerForm.SOVEREIGN_WINGS)com.codex.blacklight.movement.WingFlightSystem.transform(p,(mask&form.bit())!=0);
         if(group==DEFENSE)ModWeaponSounds.defense(p,form,(mask & form.bit()) != 0 ? "deploy" : "retract",p.position(),1);
-        else p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .5F, (mask & form.bit()) != 0 ? .8F : 1.3F);
+        else {
+            boolean opening=(mask & form.bit())!=0;
+            boolean wings=form==PowerForm.SOVEREIGN_WINGS;
+            String cue=wings ? (opening?"move.wing_open":"move.wing_fold") : (opening?"sense.open":"sense.close");
+            ModWeaponSounds.spatial(p,cue,p.getEyePosition(),wings?.60F:.37F,1F);
+        }
 
     }
     private static final ResourceLocation ARMOR_PLATE = ResourceLocation.fromNamespaceAndPath("blacklight", "armor_plate");
@@ -117,7 +122,7 @@ public final class UtilityPowerSystem {
         var s = p.getData(ModAttachments.UTILITY_STATE);
         if (s.broken() && p.level().getGameTime() >= s.recoverAt()) {
             publish(p, new UtilityState(UtilityState.SHIELD_CAPACITY, 0, active(p, PowerForm.SHIELD) ? p.level().getGameTime() : s.changedAt(), active(p, PowerForm.SHIELD) ? 0 : s.previousDefense(), s.hitAt(),s.guard().lower()));
-            if (active(p, PowerForm.SHIELD)) ModWeaponSounds.defense(p,PowerForm.SHIELD,"deploy",p.position(),1);
+            ModWeaponSounds.spatial(p,"defense.shield.rebuild",p.position(),active(p, PowerForm.SHIELD)?.62F:.32F,1F);
         }
         // Native states 0/1 heal only while retracting/retracted. Deployed state 3 does not.
         else if (!s.broken() && !active(p, PowerForm.SHIELD) && s.shield() < UtilityState.SHIELD_CAPACITY

@@ -43,8 +43,9 @@ public final class ClawArmModel extends Model {
     /** Segregate solid and raised emissive triangles once. Indices in the dynamic mesh stay unchanged. */
     /** Fold one material into a compact list of shared positions. The original per-corner
      * UVs and vertex normals remain authoritative, including any future smooth meshes. */
-    private record RestBatch(Triangle[] faces, int[] at, float[] source, float[] xyz, boolean flat, int[] records, float[] normals, Wrist wrist) {
-        static RestBatch bake(Triangle[] faces, int vertices, boolean textured) {
+    private record RestBatch(Triangle[] faces, int[] at, float[] source, float[] xyz, boolean flat,
+                             int[] records, float[] normals, Wrist wrist, int[] vertexIds, int[] faceIds) {
+        static RestBatch bake(Triangle[] faces, int[] faceIds, int vertices, boolean textured) {
             int[] indices = new int[vertices];
             java.util.Arrays.fill(indices,-1);
             int[] at = new int[faces.length*3];
@@ -83,8 +84,10 @@ public final class ClawArmModel extends Model {
                 }
             }
             var source=java.util.Arrays.copyOf(p,count);
+            int[] ids=new int[count/3];
+            for (int v=0;v<indices.length;v++) if (indices[v]>=0) ids[indices[v]/3]=v;
             return new RestBatch(faces,at,source,new float[count],flat,records,normals,
-                    flat ? Wrist.bake(source,normals) : null);
+                    flat ? Wrist.bake(source,normals) : null,ids,faceIds);
         }
     }
     private static float wristWeight(float y) {
@@ -115,12 +118,15 @@ public final class ClawArmModel extends Model {
             int count=0;
             for (var face : all) if (face.emissive) count++;
             Triangle[] solid = new Triangle[all.length-count], glow = new Triangle[count];
+            int[] solidIds=new int[solid.length], glowIds=new int[glow.length];
             int a=0,b=0;
-            for (var face : all) {
-                if (face.emissive) glow[a++]=face;
-                else solid[b++]=face;
+            for (int i=0;i<all.length;i++) {
+                var face=all[i];
+                if (face.emissive) {glowIds[a]=i;glow[a++]=face;}
+                else {solidIds[b]=i;solid[b++]=face;}
             }
-            return new RestMesh(RestBatch.bake(solid,vertices,textured),RestBatch.bake(glow,vertices,textured));
+            return new RestMesh(RestBatch.bake(solid,solidIds,vertices,textured),
+                    RestBatch.bake(glow,glowIds,vertices,textured));
         }
     }
 
@@ -134,6 +140,10 @@ public final class ClawArmModel extends Model {
     public static final float DEPLOYED_GRAB=Float.NEGATIVE_INFINITY;
     private final java.util.BitSet whipTerminal=new java.util.BitSet();
 
+    public boolean hasFaces(String joint,boolean emissive) {
+        var mesh=rest.get(joint);
+        return mesh!=null && (emissive?mesh.glow:mesh.solid).faces.length!=0;
+    }
     public ResourceLocation texture() { return texture; }
     public ResourceLocation emissiveTexture() { return emissiveTexture; }
     public org.joml.Vector3f anchor(String name, org.joml.Vector3f fallback) {
@@ -295,8 +305,10 @@ public final class ClawArmModel extends Model {
     public void renderJoint(String joint, PoseStack stack, VertexConsumer consumer,
                              int light, int overlay, float progress, float talonLength,Matrix4f wristDelta,float distalLimit,
                              com.codex.blacklight.combat.WeaponAttackScales.Shape hammer, BiomassSurface.Frame liquid, float time, boolean emissivePass) {
-        Triangle[] faces = joints.get(joint);
-        if (faces == null || progress <= .001F || liquid != null && !liquid.visible()) return;
+        var mesh = rest.get(joint);
+        if (mesh == null || progress <= .001F || liquid != null && !liquid.visible()) return;
+        var part = emissivePass ? mesh.glow : mesh.solid;
+        if (part.faces.length == 0) return;
         if (liquid == null) liquid = BiomassSurface.Frame.stable(progress);
         float t=Math.clamp(progress,0,1);
         float sheath=com.codex.blacklight.infection.InfectionTimeline.stage(t,.05F,.70F);
@@ -306,9 +318,6 @@ public final class ClawArmModel extends Model {
         var capture = emissivePass ? null : com.codex.blacklight.client.renderer.ConsumeBladeContact.current();
         if (capture == null && t == 1F && liquid.flow() == 0F
                 && (!forearm || distalLimit == Float.POSITIVE_INFINITY)) {
-            var mesh = rest.get(joint);
-            var part = emissivePass ? mesh.glow : mesh.solid;
-            if (part.faces.length == 0) return;
             int lit = emissivePass ? 0xF000F0 : light;
             if (forearm && hammer!=null && !com.codex.blacklight.combat.WeaponAttackScales.Shape.IDENTITY.equals(hammer)) {
                 if (part.flat && drawStrike(part,stack.last(),consumer,overlay,lit,talonLength,wristDelta,hammer))
@@ -321,7 +330,10 @@ public final class ClawArmModel extends Model {
         }
         Surface surface = surfaces.get(joint);
         float[] posed = surface.posed;
-        for (int i = 0; i < surface.vertices.length; i++) {
+        // During a morph or grip the liquid field is local to the joint.
+        // Sample only this pass's points, while keeping original IDs for
+        // clipping the whip and for the paired consume contact recorder.
+        for (int i : part.vertexIds) {
             var vertex = surface.vertices[i];
             float y = vertex.y();
             if (forearm && y > .30F) y = .30F + (y - .30F) * blade * talonLength;
@@ -341,22 +353,29 @@ public final class ClawArmModel extends Model {
         float[] xyz=surface.xyz;
         boolean bend=wristDelta!=null && forearm;
         boolean stretch=hammer!=null && forearm;
+        // Reuse the strike scratch buffer when the morph path takes over.
+        // part.vertexIds follows the same compact order as part.at / 3.
+        float[] terms=stretch && part.wrist!=null ? part.wrist.terms : null;
         boolean useAtlas=textured && (emissivePass || !liquid.liquid());
         int lighting=emissivePass ? 0xF000F0 : light;
         try (var page = capture==null ? com.codex.blacklight.client.renderer.ShaderQuads.beginModel(consumer) : null) {
-            for (int i=0; i<surface.vertices.length; i++) {
+            int termOffset=0;
+            for (int i : part.vertexIds) {
                 int at=i*6;
                 growthPoint.set(posed[at],posed[at+1],posed[at+2]);
-                if (stretch) hammer.point(growthPoint);
+                if (terms!=null) {
+                    hammer.pointAndNormalTerms(growthPoint,terms,termOffset);
+                    termOffset+=5;
+                } else if (stretch) hammer.point(growthPoint);
                 if (bend) bendPoint(growthPoint,wristDelta,surface.wristWeights[i]);
                 if (page!=null) pose.pose().transformPosition(growthPoint);
                 xyz[i*3]=growthPoint.x;
                 xyz[i*3+1]=growthPoint.y;
                 xyz[i*3+2]=growthPoint.z;
             }
-            for (int faceIndex=0;faceIndex<faces.length;faceIndex++) {
-                Triangle face=faces[faceIndex];
-                if (face.emissive != emissivePass) continue;
+            for (int local=0;local<part.faces.length;local++) {
+                int faceIndex=part.faceIds[local];
+                Triangle face=part.faces[local];
                 if(forearm&&(distalLimit==DEPLOYED_GRAB?whipTerminal.get(faceIndex):Math.max(face.points[0][1],Math.max(face.points[1][1],face.points[2][1]))>distalLimit))continue;
                 // QUADS require a repeated final vertex for triangular authored surfaces.
                 for (int v=0;v<(page==null?4:3);v++) {
@@ -377,7 +396,10 @@ public final class ClawArmModel extends Model {
                     }
                     if (stretch) {
                         growthNormal.set(nx,ny,nz);
-                        hammer.normal(posed[offset],posed[offset+1],posed[offset+2],growthNormal);
+                        if (terms!=null) {
+                            int term=part.at[local*3+corner]/3*5;
+                            com.codex.blacklight.combat.WeaponAttackScales.Shape.normal(terms,term,growthNormal);
+                        } else hammer.normal(posed[offset],posed[offset+1],posed[offset+2],growthNormal);
                         nx=growthNormal.x;ny=growthNormal.y;nz=growthNormal.z;
                     }
                     if (bend) {
@@ -435,8 +457,7 @@ public final class ClawArmModel extends Model {
                 if(y>.30F) y=.30F+(y-.30F)*length;
                 if(y<-.04F) y=-.04F+(y+.04F);
                 v.set(src[at],y,src[at+2]);
-                shape.normalTerms(v.x,v.y,v.z,terms,index*5);
-                shape.point(v);
+                shape.pointAndNormalTerms(v,terms,index*5);
                 if(bend!=null)bendPoint(v,bend,weights[index]);
                 pose.pose().transformPosition(v);
                 xyz[at]=v.x;
@@ -446,8 +467,17 @@ public final class ClawArmModel extends Model {
             var normals=mesh.normals;
             int[] packed=mesh.wrist.packed;
             for (int i=0; i<normals.length; i+=3) {
+                // Only flat-shaded meshes reach this path. Reuse a corner's
+                // lighting within its triangle when the complete deformation
+                // matches, including the wrist. Never merge across hard edges.
+                int first=mesh.at[i]/3;
                 for (int c=0; c<3; c++) {
                     int id=mesh.at[i+c]/3;
+                    if(c!=0 && (bend==null || weights[first]==weights[id])
+                            && sameNormalTerms(terms,first*5,id*5)) {
+                        packed[i+c]=packed[i];
+                        continue;
+                    }
                     v.set(normals[i],normals[i+1],normals[i+2]);
                     com.codex.blacklight.combat.WeaponAttackScales.Shape.normal(terms,id*5,v);
                     if(bend==null) {
@@ -465,6 +495,11 @@ public final class ClawArmModel extends Model {
             batch.articulated(xyz,mesh.records,packed,overlay,light);
             return true;
         }
+    }
+
+    private static boolean sameNormalTerms(float[] terms,int a,int b) {
+        return terms[a]==terms[b] && terms[a+1]==terms[b+1] && terms[a+2]==terms[b+2]
+                && terms[a+3]==terms[b+3] && terms[a+4]==terms[b+4];
     }
 
     private static boolean drawWrist(RestBatch mesh, PoseStack.Pose pose, VertexConsumer out,

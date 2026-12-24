@@ -7,12 +7,24 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 public final class BiomassTendrils {
     private BiomassTendrils() {}
     public static void charge(PoseStack stack,VertexConsumer out,int light,float intensity,float length,float time){
-        for(int strand=0;strand<3;strand++)for(int i=0;i<24;i++){
-            double t=i/24.,u=(i+1)/24.,radius=.135+.018*intensity;
-            double a=t*Math.PI*3+strand*Math.PI*2/3-time*.10,b=u*Math.PI*3+strand*Math.PI*2/3-time*.10;
-            var from=new net.minecraft.world.phys.Vec3(Math.cos(a)*radius,t*length,Math.sin(a)*radius);
-            var to=new net.minecraft.world.phys.Vec3(Math.cos(b)*radius,u*length,Math.sin(b)*radius);
-            com.codex.blacklight.client.renderer.ConsumedMobVisuals.tube(stack,out,light,from,to,.012+.013*intensity,strand==1?0xff65251f:0xff201c20);
+        // Draw the complete set with one material writer. ConsumedMobVisuals.tube
+        // detects this scope and retains its native fallback on other consumers.
+        double radius=.135+.018*intensity;
+        double width=.012+.013*intensity;
+        try(var page=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
+            for(int strand=0;strand<3;strand++){
+                int color=strand==1?0xff65251f:0xff201c20;
+                double shift=strand*Math.PI*2/3;
+                double phase=shift-time*.10;
+                var from=new net.minecraft.world.phys.Vec3(Math.cos(phase)*radius,0,Math.sin(phase)*radius);
+                for(int i=1;i<=24;i++){
+                    double u=i/24.;
+                    double b=u*Math.PI*3+shift-time*.10;
+                    var to=new net.minecraft.world.phys.Vec3(Math.cos(b)*radius,u*length,Math.sin(b)*radius);
+                    com.codex.blacklight.client.renderer.ConsumedMobVisuals.tube(stack,out,light,from,to,width,color);
+                    from=to;
+                }
+            }
         }
     }
     public static void render(PoseStack stack,VertexConsumer out,int light,float progress,float length,float time) {

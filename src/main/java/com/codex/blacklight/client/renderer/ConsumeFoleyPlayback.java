@@ -1,7 +1,5 @@
 package com.codex.blacklight.client.renderer;
 
-import java.util.HashMap;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -14,12 +12,10 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.phys.Vec3;
 
 /** Resolves the positional sound once, keeping the stock event ID, volume, and subtitles. */
 public final class ConsumeFoleyPlayback extends SimpleSoundInstance {
-    private static final Map<ResourceLocation,ResourceLocation> previous=new HashMap<>();
     private final ResourceLocation bank;
 
     private ConsumeFoleyPlayback(SoundEvent event,ResourceLocation bank,Vec3 at,float volume,float pitch){
@@ -30,8 +26,10 @@ public final class ConsumeFoleyPlayback extends SimpleSoundInstance {
     public static void play(ClientLevel level,SoundEvent event,Vec3 at,Vec3 contact,float volume,float pitch){
         ResourceLocation id=event.getLocation();
         ResourceLocation bank=id;
-        if(id.getPath().equals("consume.body_land"))
-            bank=ResourceLocation.fromNamespaceAndPath(id.getNamespace(),"consume.body_land_"+surface(level,contact));
+        if(id.getPath().equals("consume.body_land")){
+            String material=surface(level,contact);
+            if(!material.isEmpty())bank=ResourceLocation.fromNamespaceAndPath(id.getNamespace(),"consume.body_land_"+material);
+        }
         Minecraft.getInstance().getSoundManager().play(new ConsumeFoleyPlayback(event,bank,at,volume,pitch));
     }
 
@@ -44,29 +42,23 @@ public final class ConsumeFoleyPlayback extends SimpleSoundInstance {
                 ||type==SoundType.NETHER_WOOD||type==SoundType.CHERRY_WOOD||type==SoundType.SCAFFOLDING)return "wood";
         if(block.is(BlockTags.DIRT)||type==SoundType.GRASS||type==SoundType.GRAVEL||type==SoundType.SAND
                 ||type==SoundType.SNOW||type==SoundType.WOOL||type==SoundType.MUD||type==SoundType.MOSS)return "soil";
-        return "stone";
+        if(type==SoundType.STONE||type==SoundType.DEEPSLATE||type==SoundType.DEEPSLATE_BRICKS
+                ||type==SoundType.DEEPSLATE_TILES||type==SoundType.TUFF||type==SoundType.BASALT
+                ||type==SoundType.NETHER_BRICKS||type==SoundType.CALCITE)return "stone";
+        return "";
     }
 
     @Override public WeighedSoundEvents resolve(SoundManager manager){
-        var event=super.resolve(manager);
-        if(event==null)return null;
-        var choices=bank.equals(getLocation())?event:manager.getSoundEvent(bank);
-        if(choices==null||choices.getWeight()==0)return event;
-        if(choices!=event)sound=choices.getSound(random);
-        var last=previous.get(bank);
-        if(sound.getLocation().equals(last)){
-            // Default banks contain two or three equally weighted takes. Also respect protected or
-            // replacement packs with only one take, event references, or different weights.
-            int weight=choices.getWeight(),count=Math.min(64,weight),offset=random.nextInt(weight);
-            for(int i=0;i<count;i++){
-                int slot=(int)((offset+(long)i*weight/count)%weight);
-                var next=choices.getSound(new LegacyRandomSource(random.nextLong()){
-                    @Override public int nextInt(int bound){return slot%bound;}
-                });
-                if(!next.getLocation().equals(last)){sound=next;break;}
+        // One roll per audible contact. The event mixin rotates plain takes and
+        // leaves custom weights, streams and aliases entirely to the resource pack.
+        if(!bank.equals(getLocation())){
+            var event=manager.getSoundEvent(getLocation());
+            var material=manager.getSoundEvent(bank);
+            if(event!=null && material!=null && material.getWeight()>0){
+                sound=material.getSound(random);
+                return event;
             }
         }
-        previous.put(bank,sound.getLocation());
-        return event;
+        return super.resolve(manager);
     }
 }

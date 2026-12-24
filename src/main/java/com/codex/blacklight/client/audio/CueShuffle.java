@@ -16,10 +16,14 @@ public final class CueShuffle {
         if (event == null || !"blacklight".equals(event.getNamespace())) return false;
         String path = event.getPath();
         return path.startsWith("weapon.") || path.startsWith("consume.") || path.startsWith("defense.")
+                || path.startsWith("move.") || path.startsWith("focus.") || path.startsWith("sense.")
+                || path.startsWith("greene.molt.") || path.startsWith("greene.spider.")
+                || path.startsWith("hydra.") && !path.equals("hydra.death_debris")
                 || path.startsWith("infection.") || path.startsWith("firearm.") || path.startsWith("skill.")
                 || path.startsWith("feel.") && !path.equals("feel.wind")
                 || switch (path) {
-                    case "vehicle.coaxial", "vehicle.autocannon", "vehicle.cannon", "vehicle.rocket",
+                    case "vehicle.boarding_grab", "vehicle.boarding_kick", "vehicle.boarding_ready",
+                         "vehicle.coaxial", "vehicle.autocannon", "vehicle.cannon", "vehicle.rocket",
                          "vehicle.he_burst", "vehicle.ap_hit", "vehicle.auto_hit", "vehicle.turret_latch",
                          "vehicle.canopy_latch", "vehicle.boarding_plant", "vehicle.turret_load",
                          "vehicle.turret_strain", "vehicle.turret_close", "vehicle.hinge_stop",

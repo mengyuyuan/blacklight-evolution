@@ -29,17 +29,19 @@ public final class HelicopterVisual {
     private static double mountError(BlackwatchHelicopter craft)throws Exception{
         var renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(craft);
         var modelField=renderer.getClass().getDeclaredField("model");modelField.setAccessible(true);
-        var model=(com.codex.blacklight.client.model.HelicopterModel)modelField.get(renderer);var root=model.pose(craft,0);
+        var model=(com.codex.blacklight.client.model.HelicopterModel)modelField.get(renderer);var root=model.pose(craft,1);
         double error=0;
         for(int index=0;index<9;index++){int side=index==0?0:index<5?-1:1,tube=(index-1)%4;
             var pose=new com.mojang.blaze3d.vertex.PoseStack();pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(craft.getYRot()));pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(craft.bank()));
+            pose.translate(0,craft.mechanics().heave(1),0);
+            pose.mulPose(com.mojang.math.Axis.XP.rotation(craft.mechanics().nose(1)));
             root.getChild(side==0?"gun":side<0?"pod_left":"pod_right").translateAndRotate(pose);
             var tip=side==0?new Vec3(0,0,1.2):com.codex.blacklight.military.aircraft.HelicopterHellfireRack.slot(tube);
             var rendered=pose.last().pose().transformPosition(new org.joml.Vector3f((float)tip.x,(float)tip.y,(float)tip.z));
             var pivot=side==0?com.codex.blacklight.military.aircraft.HelicopterArmament.GUN:com.codex.blacklight.military.aircraft.HelicopterArmament.pod(side);
-            var aim=side==0?new com.codex.blacklight.military.aircraft.HelicopterArmament.Aim(craft.gunYaw(),craft.gunPitch()):craft.podAim(side);
-            var direction=com.codex.blacklight.military.aircraft.HelicopterArmament.rotate(com.codex.blacklight.military.aircraft.HelicopterArmament.direction(aim.yaw(),aim.pitch()),craft.getYRot(),craft.bank());
-            var actual=side==0?craft.weaponPoint(pivot).add(direction.scale(1.2)):craft.hellfireLaunchPoint(side,tube);
+            var actual=side==0?craft.weaponPoint(pivot).add(craft.gunFrame().barrel(
+                    new com.codex.blacklight.military.aircraft.HelicopterArmament.Aim(
+                            craft.mechanics().yaw(1),craft.mechanics().pitch(1))).scale(1.2)):craft.hellfireLaunchPoint(side,tube);
             error=Math.max(error,actual.distanceTo(craft.position().add(rendered.x,rendered.y,rendered.z)));
         }
         return error;

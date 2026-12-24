@@ -150,18 +150,29 @@ public final class ExplicitTarget {
         return distanceSquared(p,e)<=range*range+1e-6&&CombatTargeting.clearRay(p,p.getEyePosition(),point(p,e));
     }
     public static List<Entity> candidates(Player p,double range){
+        return candidates(p,range,t->true);
+    }
+    static List<Entity> candidates(Player p,double range,java.util.function.Predicate<LivingEntity> possible){
         var query=p.getBoundingBox().inflate(range);var result=new LinkedHashSet<Entity>();
-        result.addAll(CombatTargeting.candidates(p,query,t->CombatTargeting.selectable(p,t)));
+        java.util.function.Predicate<LivingEntity> eligible=t->possible.test(t)&&CombatTargeting.selectable(p,t);
+        result.addAll(CombatTargeting.candidates(p,query,eligible));
         // High above the world: also search the column below, any depth, for a Bulletdive lock.
         if(!p.onGround()&&p.getY()-p.level().getMinBuildHeight()>range){
             var column=new net.minecraft.world.phys.AABB(p.getX()-range,p.level().getMinBuildHeight(),p.getZ()-range,p.getX()+range,p.getY(),p.getZ()+range);
-            result.addAll(CombatTargeting.candidates(p,column,t->CombatTargeting.selectable(p,t)));
+            result.addAll(CombatTargeting.candidates(p,column,eligible));
         }
         for(var entity:p.level().getEntities(p,query,e->mechanical(e)||VehicleDamageBridge.vehicle(e)!=null)){
-            var parent=resolve(entity);if(selectable(p,parent))result.add(parent);
+            var parent=resolve(entity);
+            if(parent!=null)result.add(parent);
         }
         var resolved=new LinkedHashSet<Entity>();
-        for(var entity:result){var target=resolve(entity);if(selectable(p,target))resolved.add(target);}
+        for(var entity:result){
+            var target=resolve(entity);
+            if(target==null||resolved.contains(target))continue;
+            // Ordinary mobs already passed eligible. Recheck a driver's resolved
+            // aircraft or multipart owner under the parent's own protection rules.
+            if((target==entity&&target instanceof LivingEntity)||selectable(p,target))resolved.add(target);
+        }
         return new ArrayList<>(resolved);
     }
 }

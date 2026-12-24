@@ -16,7 +16,6 @@ import java.util.List;
 final class VehicleWreckShadows {
     private record Patch(Vec3 a,Vec3 b,Vec3 c,Vec3 d,float aa,float ab,float ac,float ad) {}
     private final List<Patch> patches=new ArrayList<>();
-    private static final Vec3 UP=new Vec3(0,1,0);
     private boolean settled;
 
     void sample(VehicleWreck wreck,VehicleWreckPhysics.Terrain terrain){
@@ -87,14 +86,18 @@ final class VehicleWreckShadows {
         return (float)Math.max(0,1-d*d);
     }
     void render(PoseStack pose,VertexConsumer out,Vec3 eye,float fade){
-        for(var patch:patches){
-            vertex(pose,out,patch.a.subtract(eye),patch.aa*fade);
-            vertex(pose,out,patch.b.subtract(eye),patch.ab*fade);
-            vertex(pose,out,patch.c.subtract(eye),patch.ac*fade);
-            vertex(pose,out,patch.d.subtract(eye),patch.ad*fade);
+        if(patches.isEmpty())return;
+        try(var page=ShaderQuads.beginModel(out)){
+            for(var patch:patches){
+                vertex(pose,out,patch.a,eye,patch.aa*fade);
+                vertex(pose,out,patch.b,eye,patch.ab*fade);
+                vertex(pose,out,patch.c,eye,patch.ac*fade);
+                vertex(pose,out,patch.d,eye,patch.ad*fade);
+            }
         }
     }
-    private static void vertex(PoseStack pose,VertexConsumer out,Vec3 at,float alpha){
-        GunplayGeometry.vertex(pose,out,at,UP,GunplayGeometry.alpha(0x100f16,alpha),LightTexture.FULL_BRIGHT);
+    private static void vertex(PoseStack pose,VertexConsumer out,Vec3 at,Vec3 eye,float alpha){
+        ShaderQuads.effect(out,pose.last(),(float)(at.x-eye.x),(float)(at.y-eye.y),(float)(at.z-eye.z),
+                GunplayGeometry.alpha(0x100f16,alpha),LightTexture.FULL_BRIGHT,0,1,0);
     }
 }

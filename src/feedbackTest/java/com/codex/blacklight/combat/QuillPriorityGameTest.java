@@ -868,8 +868,10 @@ public final class QuillPriorityGameTest {
             var distant=spawn(p,mobs,EntityType.ZOMBIFIED_PIGLIN,58,0,100,60);
             h.assertTrue(distant.getTarget()==null && p.getLastHurtMob()==null && p.getLastHurtByMob()==null,"no aggro or combat history");
             QuillHarvest.plant(p,weak,weak.getBoundingBox().getCenter(),0);
-            for(boolean orbit:List.of(false,true))
-                h.assertTrue(QuillHarvest.attackTarget(p,64,orbit).target()==distant,"fresh enemy outranks a wounded host");
+            h.assertTrue(QuillHarvest.attackTarget(p,64,true).target()==distant,"orbit prioritizes the fresh enemy");
+            p.setYRot(-90);p.setXRot(0);
+            h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==weak,"manual sight prioritizes the nearer body");
+            p.setYRot(0);
             CombatTargeting.requestLock(p,weak.getId());
             h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==weak,"lock overrides spread");
             CombatTargeting.requestLock(p,-1);
@@ -882,13 +884,16 @@ public final class QuillPriorityGameTest {
             shard.load(tag);level.addFreshEntity(shard);shard.tick();
             h.assertTrue(distant.getUUID().equals(shard.strikeTarget()),"orbit actually launches toward the unmarked enemy at 58 blocks");
             var spare=spawn(p,mobs,EntityType.HUSK,7,3,100,90);
-            h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==spare,"shoulder covers the next enemy while the orbit quill travels");
+            h.assertTrue(QuillHarvest.attackTarget(p,64,true).target()==spare,"orbit avoids duplicating the shot in flight");
+            p.setYRot((float)Math.toDegrees(Math.atan2(-7,3)));
+            h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==spare,"manual fire follows the new sight picture");
             var inFlight=shard.saveWithoutId(new net.minecraft.nbt.CompoundTag());
             inFlight.putLong("age",21);shard.load(inFlight);
             for(int t=0;t<45 && shard.phase()==QuillOrgan.STRIKE;t++)shard.tick();
             h.assertTrue(QuillHarvest.mark(distant).getInt("layers")==1,"a long-range orbit hit plants a first layer");
             QuillHarvest.plant(p,spare,spare.getBoundingBox().getCenter(),1);
-            h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==weak,"after coverage return to the lowest health host");
+            h.assertTrue(QuillHarvest.attackTarget(p,64,true).target()==weak,"orbit returns to the weakest host after coverage");
+            h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==spare,"marking leaves the aimed shoulder target unchanged");
             distant.invulnerableTime=0;
             shard.load(inFlight);
             for(int t=0;t<45 && shard.phase()==QuillOrgan.STRIKE;t++)shard.tick();
@@ -904,7 +909,7 @@ public final class QuillPriorityGameTest {
     }
 
     @GameTest(template="wall_test",timeoutTicks=180)
-    public static void sprintingAwayHitsTheUnmarkedEnemyBehindThePlayer(GameTestHelper h){
+    public static void sprintingDoesNotShootAnUnmarkedEnemyBehindThePlayer(GameTestHelper h){
         var level=h.getLevel();
         var p=join(h,"RearQuill");
         var origin=h.absolutePos(new BlockPos(5,275,5)).offset(0,0,-23);
@@ -935,16 +940,16 @@ public final class QuillPriorityGameTest {
             p.setPos(at);p.setOnGround(true);p.setSprinting(true);
             QuillHarvest.plant(p,near,near.getBoundingBox().getCenter(),0);
             BackspineCombat.input(p,true,false);BackspineCombat.input(p,false,false);
-            h.assertTrue(p.getData(ModAttachments.QUILL_AIM_TARGET)==rear.getId(),"running aim="+p.getData(ModAttachments.QUILL_AIM_TARGET)+" rear="+rear.getId()
+            h.assertTrue(p.getData(ModAttachments.QUILL_AIM_TARGET)==-1,"running aim="+p.getData(ModAttachments.QUILL_AIM_TARGET)+" rear="+rear.getId()
                     +" tracked="+(level.getEntity(rear.getId())==rear)+" visible="+CombatTargeting.visibleWithinRange(p,rear,64)
                     +" nearLayers="+QuillHarvest.mark(near).getInt("layers")+" distance="+rear.distanceTo(p));
             for(int i=0;i<8;i++){p.tickCount++;p.setPos(p.position().add(0,0,-.18));BackspineCombat.tick(p);}
             var shots=level.getEntitiesOfClass(com.codex.blacklight.entity.BackspineQuill.class,p.getBoundingBox().inflate(4));
-            h.assertTrue(shots.stream().anyMatch(shot->rear.getUUID().equals(shot.aimTarget()) && shot.getDeltaMovement().z>0),
-                    "shoulder releases backwards while the player advances forwards");
+            h.assertTrue(!shots.isEmpty() && shots.stream().allMatch(shot->shot.aimTarget()==null && shot.getDeltaMovement().z<0),
+                    "each unassisted shoulder shot follows forward input");
             }).thenExecuteAfter(41,()->{
                 try{
-                    h.assertTrue(QuillHarvest.mark(rear).getInt("layers")>0,"unlocked shoulder physically reaches a fresh target 46 blocks behind");
+                    h.assertTrue(QuillHarvest.mark(rear).getInt("layers")==0,"a target 46 blocks behind remains untouched");
                     h.succeed();
                 }finally{
                     for(var mob:mobs){
@@ -961,7 +966,7 @@ public final class QuillPriorityGameTest {
     }
 
     @GameTest(template="wall_test", timeoutTicks=40)
-    public static void quillsShareConsumeEligibilityAndPrioritizeTheWeakestEnemy(GameTestHelper h) {
+    public static void quillsShareConsumeEligibilityWhileManualAndOrbitTargetingStayDistinct(GameTestHelper h) {
         var profile=new GameProfile(UUID.randomUUID(),"QuillPriority");
         var p=new ServerPlayer(h.getLevel().getServer(),h.getLevel(),profile,ClientInformation.createDefault());
         p.connection=FakePlayerFactory.get(h.getLevel(),profile).connection;
@@ -988,19 +993,17 @@ public final class QuillPriorityGameTest {
             var near=spawn(p,mobs,EntityType.HUSK,2,0,200,10);
             var far=spawn(p,mobs,EntityType.HUSK,0,5,20,5);
             h.assertTrue(QuillHarvest.attackTarget(p,8,true).target()==far,"an unlocked orbit can acquire an idle hostile before the first hit");
-            for(boolean orbit:List.of(false,true)) {
-                var selection=QuillHarvest.attackTarget(p,8,orbit);
-                h.assertTrue(selection!=null && selection.target()==far,"absolute HP outranks range and percent HP");
-            }
+            p.setYRot(-90);p.setXRot(0);
+            h.assertTrue(QuillHarvest.attackTarget(p,8,false).target()==near,"the reticle beats a weaker enemy to one side");
+            p.setYRot(0);
+            h.assertTrue(QuillHarvest.attackTarget(p,8,false).target()==far,"a deliberate manual turn switches the target");
             CombatTargeting.requestLock(p,near.getId());
             h.assertTrue(QuillHarvest.attackTarget(p,64,false).target()==near && QuillHarvest.focus(p,64).target()==near,"both attacks honor the explicit lock");
             CombatTargeting.requestLock(p,-1);
             var tied=spawn(p,mobs,EntityType.HUSK,-3,0,60,5);
-            for(boolean orbit:List.of(false,true)){
-                var seen=new HashSet<Entity>();
-                for(int i=0;i<80;i++)seen.add(QuillHarvest.attackTarget(p,8,orbit).target());
-                h.assertTrue(seen.equals(java.util.Set.of(far,tied)),"only tied minimum-HP enemies are sampled");
-            }
+            h.assertTrue(QuillHarvest.attackTarget(p,8,false).target()==far,"a tied flank cannot take manual focus");
+            h.assertTrue(QuillHarvest.attackTarget(p,8,true).target()==tied,"orbit breaks a health tie by distance");
+            h.assertTrue(QuillHarvest.attackTarget(p,8,false,tied.getId()).target()==far,"a previous hint never beats a direct ray");
             tied.discard();
             near.setInvisible(true);near.setHealth(1);
             p.setYRot(180);p.setXRot(0);p.setOnGround(true);
@@ -1011,12 +1014,13 @@ public final class QuillPriorityGameTest {
             var shots=h.getLevel().getEntitiesOfClass(com.codex.blacklight.entity.BackspineQuill.class,p.getBoundingBox().inflate(5));
             h.assertTrue(!shots.isEmpty(),"the shoulder input fired a quill");
             for(var shot:shots){
-                var towardEnemy=far.getBoundingBox().getCenter().subtract(shot.position()).normalize();
-                h.assertTrue(shot.getDeltaMovement().normalize().dot(towardEnemy)>.8,"unlocked shoulder fire travels toward the visible weakest enemy even when looking away");
+                h.assertTrue(shot.aimTarget()==null && shot.getDeltaMovement().z<0,
+                        "unlocked shoulder fire stays on the reticle when the weakest enemy is behind");
                 shot.discard();
             }
             far.discard();near.discard();
-            h.assertTrue(QuillHarvest.attackTarget(p,8,false).target()==unmarked,"shoulder fire can select a wild animal");
+            p.setYRot(-135);p.setXRot(16);
+            h.assertTrue(QuillHarvest.attackTarget(p,8,false).target()==unmarked,"a deliberate animal shot still works");
             h.assertTrue(QuillHarvest.attackTarget(p,8,true)==null,"without a lock orbiting quills leave livestock alone");
             var dog=(net.minecraft.world.entity.animal.Wolf)spawn(p,mobs,EntityType.WOLF,0,2,40,20);
             dog.tame(p);

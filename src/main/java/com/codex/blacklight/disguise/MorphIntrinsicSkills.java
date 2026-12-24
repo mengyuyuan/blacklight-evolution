@@ -4,6 +4,7 @@ import com.codex.blacklight.combat.CombatTargeting;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryUav;
 import com.codex.blacklight.firearms.FirearmsCombat;
+import com.codex.blacklight.firearms.FirearmAim;
 import com.codex.blacklight.firearms.WeaponCatalog;
 import com.codex.blacklight.military.UavRecon;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -60,7 +61,7 @@ public final class MorphIntrinsicSkills {
         if (!handles(id) || !id.equals(skillIdFor(typeId))) return false;
 
         if (body instanceof MilitaryUav && SCAN.equals(id)) {
-            Contact contact = aimedContact(player, player.getEyePosition(), 22);
+            Contact contact = aimedContact(player, player.getEyePosition(), 22, null);
             if (contact == null) return false;
             LivingEntity target = contact.target();
             var mark = new MobEffectInstance(MobEffects.GLOWING, UavRecon.REPORT_TICKS, 0, false, false, true);
@@ -73,7 +74,7 @@ public final class MorphIntrinsicSkills {
         // synthetic aim anchor, inventory transfer or secondary splash effect.
         var profile = soldier.heavy() ? WeaponCatalog.MACHINE_GUN : WeaponCatalog.RIFLE;
         Vec3 origin = player.getEyePosition().add(0, -.18, 0);
-        Contact contact = aimedContact(player, origin, profile.range(), com.codex.blacklight.firearms.FirearmAim.direction(player, profile));
+        Contact contact = aimedContact(player, origin, profile.range(), FirearmAim.direction(player, profile));
         if (contact == null) return false;
         LivingEntity target = contact.target();
         float health = target.getHealth(), absorption = target.getAbsorptionAmount();
@@ -83,15 +84,21 @@ public final class MorphIntrinsicSkills {
 
     private record Contact(LivingEntity target, Vec3 direction) {}
 
-    private static Contact aimedContact(ServerPlayer player, Vec3 from, double range) {
-        LivingEntity selected = CombatTargeting.locked(player);
-        Vec3 direction = selected == null ? player.getLookAngle().normalize()
-                : CombatTargeting.aimPoint(player, from, selected).subtract(from).normalize();
-        return aimedContact(player, from, range, direction);
-    }
-
-    private static Contact aimedContact(ServerPlayer player, Vec3 from, double range, Vec3 direction) {
-        LivingEntity selected = CombatTargeting.locked(player);
+    /** A scan starts at the eye. A soldier supplies its actual muzzle direction. */
+    private static Contact aimedContact(ServerPlayer player, Vec3 from, double range, Vec3 shot) {
+        var selection = CombatTargeting.lockedSelection(player);
+        Vec3 view = FirearmAim.view(player);
+        Vec3 direction = shot == null ? view : shot;
+        LivingEntity selected = null;
+        if (selection != null) {
+            Vec3 point = selection.point(player);
+            if (FirearmAim.insideLockCone(view, point.subtract(player.getEyePosition()))) {
+                if (!(selection.target() instanceof LivingEntity living)
+                        || !selection.visibleWithinRange(player, range)) return null;
+                selected = living;
+                if (shot == null) direction = point.subtract(from).normalize();
+            }
+        }
         if (direction.lengthSqr() < .99) return null;
         Vec3 end = com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(player.serverLevel(), from, from.add(direction.scale(range)));
         var hit = FirearmsCombat.firstBulletBody(player.serverLevel(), player, from, end);

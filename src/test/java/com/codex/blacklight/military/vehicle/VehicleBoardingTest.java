@@ -345,11 +345,12 @@ class VehicleBoardingTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(VehicleBoardingPayload.Command.class)
     void commandIsOneButtonOneMountAndOneEpochWithoutCoordinatesOrAuthority(VehicleBoardingPayload.Command button){
-        var payload=new VehicleBoardingPayload(new UUID(121,655),Long.MAX_VALUE-2,button);
+        boolean pull=button==VehicleBoardingPayload.Command.PULL;
+        var payload=new VehicleBoardingPayload(new UUID(121,655),Long.MAX_VALUE-2,button,pull?71:0);
         var buf=new FriendlyByteBuf(Unpooled.buffer());
         try{
             VehicleBoardingPayload.STREAM_CODEC.encode(buf,payload);
-            assertEquals(25,buf.readableBytes());
+            assertEquals(pull?26:25,buf.readableBytes());
             assertEquals(payload,VehicleBoardingPayload.STREAM_CODEC.decode(buf));
             assertEquals(0,buf.readableBytes());
             assertFalse(payload.handle(null));

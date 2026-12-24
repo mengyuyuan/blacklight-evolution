@@ -92,6 +92,27 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     public static boolean supportedPass(){
         return !DISABLED&&(BattleFrames.shaderView()||ShaderPackCompat.shadowPass());
     }
+    private final org.joml.Vector3f effectPoint = new org.joml.Vector3f();
+    private final org.joml.Vector3f effectNormal = new org.joml.Vector3f();
+
+    /** Full-bright ribbons and white-texture debris keep their per-corner alpha.
+     * A foreign consumer still receives the original vertex layout and transform. */
+    static void effect(VertexConsumer out,com.mojang.blaze3d.vertex.PoseStack.Pose pose,
+                       float x,float y,float z,int argb,int light,float nx,float ny,float nz){
+        var page=active;
+        int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+        if(page==null||page.target!=out){
+            out.addVertex(pose,x,y,z).setColor(argb).setUv(.5F,.5F).setOverlay(overlay)
+                    .setLight(light).setNormal(pose,nx,ny,nz);
+            return;
+        }
+        var p=page.effectPoint;
+        var n=page.effectNormal;
+        pose.pose().transformPosition(x,y,z,p);
+        pose.transformNormal(nx,ny,nz,n);
+        page.vertex(p.x,p.y,p.z,argb,.5F,.5F,overlay,light,n.x,n.y,n.z);
+    }
+
     public static boolean writing(VertexConsumer out){
         return active!=null&&active.target==out;
     }
@@ -196,13 +217,17 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     }
     /** Four words per corner: position offset, normal offset and the original UV bits. */
     public void skin(float[] xyz, int[] packedNormals, int[] corners, int color, int overlay, int light) {
-        if ((used & 3) != 0 || corners.length % 16 != 0)
+        skin(xyz,packedNormals,corners,corners.length,color,overlay,light);
+    }
+    /** Only the selected prefix of the reusable hand buffer belongs to this draw. */
+    public void skin(float[] xyz, int[] packedNormals, int[] corners, int length, int color, int overlay, int light) {
+        if ((used & 3) != 0 || length < 0 || length > corners.length || length % 16 != 0)
             throw new IllegalArgumentException("Incomplete skin quads");
         int tint = CrowdStream.abgr(color);
         int src = 0;
-        while (src < corners.length) {
+        while (src < length) {
             if (used == COUNT) flush();
-            int count = Math.min(COUNT - used, (corners.length - src) / 4);
+            int count = Math.min(COUNT - used, (length - src) / 4);
             int dst = used * WORDS;
             for (int end = src + count*4; src < end; src += 4) {
                 int p = corners[src];

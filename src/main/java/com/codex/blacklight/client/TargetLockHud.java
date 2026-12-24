@@ -76,6 +76,14 @@ public final class TargetLockHud {
         worldCamera=event.getCamera().getPosition();
         worldPartial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
     }
+    /** Half the vertical span at unit depth. Scope and mod-provided zoom
+     * should shrink the targeting cone together with the visible image. */
+    static double halfHeight(Minecraft mc) {
+        float focal = Math.abs(worldProjection.m11());
+        if (mc.level!=null && worldLevel==mc.level && Float.isFinite(focal) && focal>.01F)
+            return 1d/focal;
+        return Math.tan(Math.toRadians(mc.options.fov().get())*.5);
+    }
     /** Clip coordinates from the same world draw as this frame's first-person hand. */
     public static org.joml.Vector4f handTarget(Vec3 at){
         if(worldLevel==null||worldLevel!=Minecraft.getInstance().level||worldFrame!=frame)return null;
@@ -91,15 +99,25 @@ public final class TargetLockHud {
         drawGreeneSignal(g,mc);
         consumeMarkers(g,mc);
         var dive=mc.player.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
-        if(dive.kind()==3&&dive.phase()==com.codex.blacklight.combat.DevastatorSystem.FLIGHT&&dive.diveAim()!=null){
+        if(dive.kind()==3&&dive.phase()==com.codex.blacklight.combat.DevastatorSystem.FLIGHT&&dive.diveAim()!=null
+                && !ClientTargetLock.obscured() && ClientTargetLock.requestedId()>=0){
             Vec3 delta=dive.diveAim().subtract(mc.player.position());
             String aim=net.minecraft.network.chat.Component.translatable("hud.blacklight.bulletdive_aim",
                     String.format(java.util.Locale.ROOT,"%.1f",Math.hypot(delta.x,delta.z))).getString();
             panel(g,aim,g.guiWidth()/2,g.guiHeight()-82,0xFFFFB297);
         }
         if(!ClientTargetLock.active())return;
-        var target=ClientTargetLock.entityTarget();
+        String notice=ClientTargetLock.notice();
+        if(!notice.isEmpty())panel(g,notice,g.guiWidth()/2,g.guiHeight()/2+26,0xFFFFCA77);
+        var target=ClientTargetLock.intent();
         if(target==null)return;
+        if(ClientTargetLock.obscured()){
+            // Do not reveal movement, distance or health updates behind terrain.
+            String hidden=net.minecraft.network.chat.Component.translatable(
+                    "hud.blacklight.threat.obscured",target.getDisplayName()).getString();
+            panel(g,hidden,g.guiWidth()/2,g.guiHeight()-108,0xFFFFCA77);
+            return;
+        }
         var selection=ClientTargetLock.selection(target);
         String name=net.minecraft.network.chat.Component.translatable(ClientTargetLock.pending()
                 ?"hud.blacklight.threat.pending":"hud.blacklight.threat.locked",selection.label()).getString();
@@ -112,9 +130,11 @@ public final class TargetLockHud {
             if(point.onScreen()) {
                 int x=Math.round(point.x()),y=Math.round(point.y()),color=ClientTargetLock.pending()?0xFFFFCA77:0xFFFF6B64;
                 brackets(g,x,y,color);
+            } else if(!ClientTargetLock.pending()) {
+                edgeDirection(g,focus);
             }
         }
-        long meters=Math.round(Math.sqrt(selection.distanceSquared(mc.player)));
+        long meters=Math.round(Math.sqrt(ClientTargetLock.displayDistanceSquared(target)));
         String distance=marker==null||!marker.onScreen()
                 ?net.minecraft.network.chat.Component.translatable("hud.blacklight.threat.outside",meters).getString()
                 :meters+" m";
@@ -215,6 +235,21 @@ public final class TargetLockHud {
         out.addVertex(pose,right,top,0).setColor(color);
         out.addVertex(pose,left,top,0).setColor(color);
         out.addVertex(pose,left,bottom,0).setColor(color);
+    }
+    /** A small edge chevron lets the player turn back manually. */
+    private static void edgeDirection(GuiGraphics g,Vec3 focus) {
+        var clip=handTarget(focus);
+        if(clip==null||!clip.isFinite())return;
+        var bearing=WorldHudProjection.waypointBearing(clip);
+        if(Math.max(Math.abs(bearing.x),Math.abs(bearing.y))<.99F)return;
+        int x=Math.round(g.guiWidth()*.5F+bearing.x*Math.max(0,g.guiWidth()*.5F-13));
+        int y=Math.round(g.guiHeight()*.5F-bearing.y*Math.max(0,g.guiHeight()*.5F-25));
+        boolean side=Math.abs(bearing.x)>=Math.abs(bearing.y);
+        int sign=side?(bearing.x>0?1:-1):(bearing.y>0?-1:1);
+        for(int i=0;i<5;i++)for(int branch:BRACKET_SIGNS){
+            int px=x+(side?-sign*i:branch*i),py=y+(side?branch*i:-sign*i);
+            g.fill(px,py,px+2,py+2,0xFFFF6B64);
+        }
     }
     private static void brackets(GuiGraphics g,int x,int y,int color) {
         int r=9,l=5;

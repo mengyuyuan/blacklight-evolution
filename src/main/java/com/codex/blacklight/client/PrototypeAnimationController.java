@@ -223,7 +223,10 @@ public final class PrototypeAnimationController {
             if(!facingInitialized){facing=player.yBodyRot;facingInitialized=true;}
             previousFacing=facing;
             if(targetFacing){
-                var focus=local?ClientTargetLock.focusPoint(target):com.codex.blacklight.combat.ExplicitTarget.point(player,target);
+                var focus=local?ClientTargetLock.focusPoint(target)
+                        :target instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft
+                        ?com.codex.blacklight.military.aircraft.AirframeSight.sites(craft).get(0)
+                        :com.codex.blacklight.combat.ExplicitTarget.point(player,target);
                 Vec3 delta=focus.subtract(player.position());
                 facing+=(float)Math.clamp(net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(-delta.x,delta.z))-facing),-45F,45F);
             } else if(!freeFacing)facing=weapon.spec()==null?player.yBodyRot:weapon.yaw();

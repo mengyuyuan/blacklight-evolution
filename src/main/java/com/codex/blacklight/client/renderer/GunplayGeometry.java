@@ -7,7 +7,9 @@ import org.joml.Vector3f;
 
 /** Small lit cuboids and tapered prisms; no billboard item sprites or new texture sheets. */
 public final class GunplayGeometry {
-    static void vertex(PoseStack p,VertexConsumer out,Vec3 v,Vec3 n,int color,int light){out.addVertex(p.last(),(float)v.x,(float)v.y,(float)v.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p.last(),(float)n.x,(float)n.y,(float)n.z);}
+    static void vertex(PoseStack p,VertexConsumer out,Vec3 v,Vec3 n,int color,int light){
+        ShaderQuads.effect(out,p.last(),(float)v.x,(float)v.y,(float)v.z,color,light,(float)n.x,(float)n.y,(float)n.z);
+    }
     private static final double[] COS=new double[5],SIN=new double[5];
     private static final int[][] SIDES={{0,3,2,1},{4,5,6,7},{0,4,7,3},{1,2,6,5},{3,7,6,2},{0,1,5,4}};
     static {

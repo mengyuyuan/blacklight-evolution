@@ -3,6 +3,7 @@ package com.codex.blacklight.client.audio;
 import com.codex.blacklight.client.PresentationSettings;
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.power.PowerForm;
+import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -101,6 +102,13 @@ public final class MovementAudio {
             default -> 0;
         };
         if(pitch<=0)return;
+        // The camera feedback also accompanies a downpunch that stopped against
+        // a wall or a receiver. Its decal isn't a second collision at the feet.
+        if(hit.effect()==PhysicalFeedbackPayload.Effect.HAMMER_SLAM ||
+                hit.effect()==PhysicalFeedbackPayload.Effect.GROUND_SPIKE) {
+            var move=mc.player.getData(ModAttachments.WEAPON_VISUAL).spec();
+            if(move!=null&&(move.form==PowerForm.HAMMERFISTS||move.quake()))return;
+        }
         thump(mc.player.position(),Math.min(.39F,.32F*hit.intensity()),pitch);
     }
 

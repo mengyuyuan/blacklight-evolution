@@ -195,8 +195,16 @@ public final class MilitaryVehicle extends Entity {
         turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);gunPitch=nextPitch;setBoundingBox(makeBoundingBox());updateHullPart();syncVehicleState();
         return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<.5 && Math.abs(desiredPitch-gunPitch)<.5;
     }
-    public UUID playerOwner(){return playerOwner;}
-    public void setPlayerOwner(UUID owner){if(!level().isClientSide)playerOwner=owner;}
+    public UUID playerOwner(){
+        if(!level().isClientSide)return playerOwner;
+        var state=entityData.get(STATE);
+        return state.hasUUID("VehiclePlayerOwner")?state.getUUID("VehiclePlayerOwner"):null;
+    }
+    public void setPlayerOwner(UUID owner){
+        if(!level().isClientSide&&!Objects.equals(playerOwner,owner)){
+            playerOwner=owner;lastSyncSignature=null;
+        }
+    }
     /** Native issuance belongs to a separate garage ledger; changing current home cannot rewrite it. */
     public boolean initializeNativeOrigin(String base, String dimension) {
         if (level().isClientSide || !nativeOrigin.isEmpty() || !validReference(base) || !validReference(dimension)) return false;
@@ -387,9 +395,7 @@ public final class MilitaryVehicle extends Entity {
         if (hand==InteractionHand.MAIN_HAND && player instanceof ServerPlayer operator && com.codex.blacklight.world.FutianDispatch.intercept(this,operator)) return InteractionResult.CONSUME;
         var supply=com.codex.blacklight.military.vehicle.VehicleRegistry.supply(player,this,hand);
         if(supply!=InteractionResult.PASS)return supply;
-        if(player instanceof ServerPlayer server && player.getMainHandItem().isEmpty()
-                && player.getVehicle()!=this && (player.isShiftKeyDown() || getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance)))
-            return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
+        // Ordinary use remains available for passengers and supplies. Only a grab may latch onto enemy armour.
         if (player.getVehicle() == this) return player instanceof ServerPlayer server && requestNextSeat(server) ? InteractionResult.CONSUME : InteractionResult.PASS;
         if (getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance)) return InteractionResult.FAIL;
         if (playerOwner != null && !playerOwner.equals(player.getUUID())
@@ -675,6 +681,7 @@ public final class MilitaryVehicle extends Entity {
         tag.putDouble("ContactX",impactPoint.x);tag.putDouble("ContactY",impactPoint.y);tag.putDouble("ContactZ",impactPoint.z);
         tag.put("Dents",VehicleDeformation.write(dents));
         if(boarding!=null)tag.put("Boarding",boarding.write());
+        if(playerOwner!=null)tag.putUUID("VehiclePlayerOwner",playerOwner);
         tag.putBoolean("EngineRunning",running);tag.putFloat("DriveLoad",curLoad);
         tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory(snap));
         var occupants=new CompoundTag();seats.occupants().forEach(occupants::putUUID);tag.put("Seats",occupants);

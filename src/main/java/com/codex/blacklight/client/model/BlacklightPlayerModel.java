@@ -57,6 +57,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         }
     }
     private final List<SkinPiece> pieces = new ArrayList<>();
+    private final int[] skinDirections;
     private final int headBone, chestBone, armRBone, armLBone, thighRBone, thighLBone, toolRBone, toolLBone, legRBone, kneeRBone, legLBone, kneeLBone;
     private final Matrix4f projectConversion = new Matrix4f().translation(0, 1.501F, 0).scale(-1, -1, 1);
     private final Matrix4f projectInvConversion = new Matrix4f(projectConversion).invert();
@@ -104,6 +105,15 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         split("Thigh_L","Leg_L",leftLeg,-.1F,12,-2,4,12,4,16,48,0,ConsumeAnatomy.LEFT_LEG);
         split("Thigh_R","Leg_R",rightPants,-3.9F,12,-2,4,12,4,0,32,.25F,ConsumeAnatomy.RIGHT_LEG);
         split("Thigh_L","Leg_L",leftPants,-.1F,12,-2,4,12,4,0,48,.25F,ConsumeAnatomy.LEFT_LEG);
+        // Base skin, overlays, wrist cutouts and shoulder bridges use the same
+        // palette. Match exact weights only, and never carry values across draws.
+        var patches=new ArrayList<SkinPatch>();
+        for(var piece:pieces) {
+            patches.add(piece.vertices);
+            if(piece.bridgeVertices!=null)patches.add(piece.bridgeVertices);
+            if(piece.wrist!=null)patches.add(piece.wrist);
+        }
+        skinDirections=SkinPatch.shareDirections(patches);
     }
     private void add(String bone,ModelPart visibility,float x,float y,float z,float w,float h,float d,float u,float v,float from,float to,float inflation,int anatomy) {
         SkinPatch verts = bakeCube(bone, x, y, z, w, h, d, u, v, from, to, inflation, anatomy);
@@ -261,6 +271,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                 return;
             }
             try(var group=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
+                if(group!=null)java.util.Arrays.fill(skinDirections,-1);
                 for(var piece:pieces) {
                     SkinPatch verts=piece.vertices;
                     if(!piece.visibility.visible) {
@@ -276,7 +287,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                         verts=piece.wrist;
                     }
                     if(out instanceof ConsumeAnatomy.Consumer anatomy)anatomy.anatomy(piece.anatomy);
-                    renderBaked(verts,stack,out,light,overlay,color,0,0,group);
+                    renderBaked(verts,stack,out,light,overlay,color,0,0,group,skinDirections);
                 }
             }
         }finally{stack.popPose();}
@@ -430,7 +441,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                     float spread=p.anatomy()==ConsumeAnatomy.BODY?Math.max(flare,fabric.panel(seam,p.z()<-2.45F)):0;
                     int color=HoodedJacket.weave(p,flow,ConsumeGrip.lead(scene.grip()));
                     renderBaked(piece.vertices(),stack,out,light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,color,
-                            spread,p.z()<-2.45F?seam:0,group);
+                            spread,p.z()<-2.45F?seam:0,group,jacketDirections);
                 }
             }
             if(body.visible && jacketFit.showBackPrint(far) && MercerAppearance.dragonAvailable()){
@@ -445,11 +456,11 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     private void renderBaked(SkinPatch verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color,
                              float spread,float flap) {
         try(var page=(verts.corners.length&15)==0?com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out):null){
-            renderBaked(verts,stack,out,light,overlay,color,spread,flap,page);
+            renderBaked(verts,stack,out,light,overlay,color,spread,flap,page,null);
         }
     }
     private void renderBaked(SkinPatch verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color,
-                             float spread,float flap,com.codex.blacklight.client.renderer.ShaderQuads page) {
+                             float spread,float flap,com.codex.blacklight.client.renderer.ShaderQuads page,int[] directions) {
         var last = stack.last();
         var pose = last.pose();
         float[] xyz = verts.xyz;
@@ -478,10 +489,10 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             xyz[offset++]=position.z;
         }
         var normals=verts.normalData;
-        int[] slots=page!=null?verts.normalSlots:null;
+        int[] slots=page!=null&&directions!=null?verts.normalSlots:null;
         for (int index=0; index<verts.normals.length; index++) {
-            if (slots!=null && jacketDirections[slots[index]]>=0) {
-                verts.packed[index]=jacketDirections[slots[index]];
+            if (slots!=null && directions[slots[index]]>=0) {
+                verts.packed[index]=directions[slots[index]];
                 continue;
             }
             var v=verts.normals[index];
@@ -502,7 +513,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             last.transformNormal(normal,normal);
             if (page!=null) {
                 verts.packed[index]=com.codex.blacklight.client.renderer.ShaderQuads.normal(normal.x,normal.y,normal.z);
-                if (slots!=null) jacketDirections[slots[index]]=verts.packed[index];
+                if (slots!=null) directions[slots[index]]=verts.packed[index];
             } else {
                 int at=index*3;
                 normals[at]=normal.x;

@@ -260,8 +260,7 @@ public final class DisguiseSystem {
             knowledge.putBoolean("MorphReported", false);
             p.setData(ModAttachments.CONSUME_RECOVERY, ConsumeVisual.EMPTY);
             p.setData(ModAttachments.DISGUISE_MORPH, new DisguiseMorph(p.level().getGameTime(), true));
-            p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .75F, .68F);
-            p.level().playSound(null, p.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, .70F, .55F);
+            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"consume.weave",p.getBoundingBox().getCenter(),.83F,1.11F);
             return;
         }
         PENDING_SELECT.remove(p.getUUID());
@@ -308,8 +307,7 @@ public final class DisguiseSystem {
         p.setData(ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);
         p.setData(ModAttachments.PLAYER_STATE,s);
         p.setData(ModAttachments.DISGUISE_MORPH,new DisguiseMorph(p.level().getGameTime(),entering));
-        p.level().playSound(null,p.blockPosition(),SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.75F,entering?.68F:.95F);
-        p.level().playSound(null,p.blockPosition(),SoundEvents.SLIME_SQUISH,SoundSource.PLAYERS,.70F,.55F);
+        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,entering?"consume.weave":"consume.absorb",p.getBoundingBox().getCenter(),.86F,1F);
     }
     /** Visible weapons/defence need Alex's body; returning to it is not itself a global alarm. */
     public static void visiblePower(ServerPlayer p){
@@ -516,9 +514,7 @@ public final class DisguiseSystem {
                 if(seen){DisguiseAwareness.expose(p,false);DisguiseAwareness.expose(p,true);}
                 p.setData(ModAttachments.PLAYER_STATE,s);syncAlert(p);
                 if(!seen&&DisguiseAwareness.exposure(p,m.entering())==0)dropFooledTargets(p);
-                p.level().playSound(null,p.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,SoundSource.PLAYERS,.90F,m.entering()?.85F:1.15F);
-                p.level().playSound(null,p.blockPosition(),SoundEvents.HONEY_BLOCK_BREAK,SoundSource.PLAYERS,.75F,.62F);
-                p.level().playSound(null,p.blockPosition(),SoundEvents.SLIME_SQUISH,SoundSource.PLAYERS,.65F,m.entering()?.58F:.72F);
+                com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"weapon.none.morph",p.getBoundingBox().getCenter(),.85F,m.entering()?.96F:1.14F);
                 p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.ASH,
                         p.getX(),p.getY()+p.getBbHeight()*.5,p.getZ(),22,.42,.62,.42,.04);
                 p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.SQUID_INK,

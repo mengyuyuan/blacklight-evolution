@@ -9,11 +9,14 @@ import net.minecraft.world.phys.*;
 public final class HelicopterView {
     public static boolean apply(Camera camera,float partial){
         var mc=Minecraft.getInstance();if(mc.player==null||mc.level==null||camera.getEntity()!=mc.player||!(mc.player.getVehicle() instanceof BlackwatchHelicopter craft))return false;
+        VehicleCamera.place(camera,seat(craft,partial,craft.pilot().slot(mc.player.getUUID())));return true;
+    }
+    static VehicleCamera.View seat(BlackwatchHelicopter craft,float partial,int slot){
+        var mc=Minecraft.getInstance();
         var type=mc.options.getCameraType();var origin=craft.getPosition(partial);float body=Mth.rotLerp(partial,craft.yRotO,craft.getYRot());
         float yaw=mc.player.getViewYRot(partial)+(type.isMirrored()?180:0),pitch=Mth.clamp(mc.player.getViewXRot(partial),10,75);
         Vec3 pivot=origin.add(0,2.5,0),position;
         if(type.isFirstPerson()){
-            int slot=craft.pilot().slot(mc.player.getUUID());
             var local=new Vec3(slot%2==0?-.65:.65,2.3,3.2);
             boolean motion=com.codex.blacklight.config.GunplayClientConfig.CAMERA_KICK.get()
                     &&!com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView();
@@ -25,7 +28,7 @@ public final class HelicopterView {
         }
         java.util.function.BiFunction<Vec3,Vec3,Vec3> hit=(from,to)->{var wall=mc.level.clip(new ClipContext(from,to,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,mc.player));return wall.getType()==HitResult.Type.MISS?null:wall.getLocation();};
         position=VehicleCamera.clear(pivot,position,hit);
-        VehicleCamera.place(camera,new VehicleCamera.View(pivot,pivot,position,yaw,pitch,false));return true;
+        return new VehicleCamera.View(pivot,pivot,position,yaw,pitch,false);
     }
     private HelicopterView(){}
 }

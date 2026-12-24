@@ -17,11 +17,11 @@ import java.util.UUID;
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class QuillTargetGameTest {
     @GameTest(template="wall_test", timeoutTicks=40)
-    public static void shoulderReacquiresVillagersWhenTheLockedTargetIsHidden(GameTestHelper h) {
+    public static void coveredLockDoesNotTransferToAnUnmarkedVillager(GameTestHelper h) {
         var level = h.getLevel();
         var owner = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "quill-reacquire"));
         var origin = h.absoluteVec(new Vec3(3.5, 160, 3.5));
-        owner.setPos(origin); owner.setYRot(90);
+        owner.setPos(origin); owner.setYRot(0); owner.setXRot(0);
         var state = QuillHarvest.state(owner);
         state.infect(); state.setPrototypeMode(true);
         state.unlock(PowerForm.BACKSPINES); state.activate(PowerForm.BACKSPINES);
@@ -36,21 +36,24 @@ public final class QuillTargetGameTest {
             h.assertTrue(CombatTargeting.locked(owner)==locked,"expected an explicit hostile lock");
             for (int x=-1; x<=1; x++) for (int y=0; y<4; y++)
                 level.setBlockAndUpdate(wall.offset(x,y,0), Blocks.STONE.defaultBlockState());
-            for (int i=0; i<80; i++) {
-                if (i == 40) {
-                    int layers = com.codex.blacklight.config.GameplayBalanceConfig.QUILL_LAYERS.get();
-                    for (int n = 0; n <= layers; n++)
-                        QuillHarvest.plant(owner, spare, spare.getBoundingBox().getCenter(), 0);
-                    h.assertTrue(QuillHarvest.mark(spare).getInt("layers") == layers, "mark cap fixture");
-                }
-                var aim=QuillHarvest.attackTarget(owner, 8, false);
-                h.assertTrue(aim!=null && aim.target()==spare,"missing visible neutral on shot "+i);
-            }
+            h.assertTrue(QuillHarvest.attackTarget(owner,8,false)==null,"cover stops the shoulder from tracking");
+            owner.setYRot(-90);
+            h.assertTrue(QuillHarvest.attackTarget(owner,8,false)==null,"a covered lock cannot move to a bystander");
+            int layers = com.codex.blacklight.config.GameplayBalanceConfig.QUILL_LAYERS.get();
+            for (int n = 0; n <= layers; n++)
+                QuillHarvest.plant(owner, spare, spare.getBoundingBox().getCenter(), 0);
+            h.assertTrue(QuillHarvest.mark(spare).getInt("layers") == layers, "mark cap fixture");
+            h.assertTrue(QuillHarvest.attackTarget(owner,8,false)==null,"marking does not bypass hidden lock retention");
             h.assertTrue(QuillHarvest.attackTarget(owner,8,true)==null,"passive orbit must leave the villager alone");
             for (int x=-1; x<=1; x++) for (int y=0; y<4; y++)
                 level.removeBlock(wall.offset(x,y,0),false);
             h.assertTrue(QuillHarvest.attackTarget(owner,8,false).target()==locked,"visible explicit lock must regain priority");
             locked.discard();
+            owner.setYRot(90);
+            h.assertTrue(QuillHarvest.attackTarget(owner,8,false)==null,"no rear target after the lock dies");
+            owner.setYRot(-90);
+            var aimed=QuillHarvest.attackTarget(owner,8,false);
+            h.assertTrue(aimed!=null && aimed.target()==spare,"a deliberate turn aims at the visible villager");
             owner.setOnGround(true); owner.setXRot(0); state.addBiomass(80);
             BackspineCombat.input(owner,true,false);
             BackspineCombat.input(owner,false,false);

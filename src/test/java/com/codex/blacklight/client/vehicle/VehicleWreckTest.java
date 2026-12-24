@@ -47,6 +47,34 @@ class VehicleWreckTest {
         var bad=new VehicleWreckImpulse(new Vec3(99,Double.NaN,-12),Double.NaN,4,999,Double.NaN,-1);
         assertTrue(bad.travel().length()<1.8&&bad.bank()<=46.5&&Double.isFinite(bad.severity()));
     }
+    private record AircraftParts(int fixed,int missile){
+        int total(int remaining){return fixed+remaining*missile;}
+    }
+
+    // Count source cubes independently of VehicleWreckRig, including the nose
+    // handholds. A stale total must not hide a duplicated or missing attachment.
+    private static AircraftParts aircraftParts(){
+        var names=new java.util.HashSet<String>();
+        var stores=new java.util.HashMap<String,Integer>();
+        try(var stream=java.util.Objects.requireNonNull(VehicleWreckTest.class.getResourceAsStream(
+                "/assets/blacklight/military/helicopter-model.json"));
+            var reader=new java.io.InputStreamReader(stream,java.nio.charset.StandardCharsets.UTF_8)){
+            var parts=com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("parts");
+            for(var entry:parts){
+                var part=entry.getAsJsonObject();
+                assertTrue(names.add(part.get("name").getAsString()));
+                var bone=part.get("parent").getAsString();
+                if(bone.startsWith("hellfire_"))stores.merge(bone,1,Integer::sum);
+            }
+        }catch(java.io.IOException e){throw new AssertionError(e);}
+        for(int side:new int[]{-1,1})for(var part:List.of("handhold","inner_bracket","outer_bracket"))
+            assertTrue(names.contains("nose_"+part+"_"+side));
+        assertEquals(8,stores.size());
+        assertEquals(1,stores.values().stream().distinct().count());
+        int missile=stores.values().iterator().next();
+        return new AircraftParts(names.size()-8*missile,missile);
+    }
+
     @Test void eachAuthoredCubeIsAssignedOnceAndChassisSeparateAtTheCorrectJoints(){
         for(var type:Chassis.values())for(int s:new int[]{-1,1}){
             var rig=new VehicleWreckRig(profile(type,s),63,5,1.3f);
@@ -55,7 +83,7 @@ class VehicleWreckTest {
             assertTrue(ids.contains(HULL));
             assertTrue(ids.size()<=10);
             assertEquals(switch(type){case TANK -> 737;case APC -> 655;case TRUCK -> 331;
-                case HELICOPTER -> 463;case UAV -> 260;},cubes,type::name);
+                case HELICOPTER -> aircraftParts().total(8);case UAV -> 260;},cubes,type::name);
             assertTrue(rig.assemblies().stream().allMatch(a->a.shape().pointCount()<=98&&a.shape().pointCount()>=4));
             switch(type){
                 case TANK -> {assertTrue(ids.containsAll(List.of(TURRET,TRACK_BACK,TRACK_FRONT,TRACK_MIDDLE,WHEEL,SKIRT,SKIRT_FRONT,SKIRT_REAR)));assertFalse(ids.contains(RAMP));}
@@ -113,6 +141,7 @@ class VehicleWreckTest {
     }
 
     @Test void aCrashDoesNotPutFiredMissilesBackOnTheRacks(){
+        var expected=aircraftParts();
         int previous=0,perMissile=0;
         for(int ammo=0;ammo<=8;ammo++){
             var hit=new VehicleWreckImpulse(Vec3.ZERO,-1,0,0,.6,VehicleWreckImpulse.helicopterVariation(91,ammo));
@@ -120,11 +149,12 @@ class VehicleWreckTest {
             assertEquals(ammo,decoded.remainingMissiles());
             var rig=new VehicleWreckRig(new VehicleBreakup(Chassis.HELICOPTER,decoded),0,0,0);
             int count=rig.assemblies().stream().mapToInt(VehicleWreckRig.Assembly::cubes).sum();
+            assertEquals(expected.total(ammo),count);
             if(ammo==1)perMissile=count-previous;
             if(ammo>0){assertTrue(perMissile>0);assertEquals(previous+perMissile,count);}
             previous=count;
         }
-        assertEquals(463,previous);
+        assertEquals(expected.total(8),previous);
         assertEquals(8,VehicleWreckImpulse.decode(0x137affL).remainingMissiles());
     }
 

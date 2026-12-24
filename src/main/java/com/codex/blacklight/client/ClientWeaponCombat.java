@@ -48,7 +48,7 @@ public final class ClientWeaponCombat {
         long window=mc.getWindow().getWindow();
         boolean l=SkillBindings.down(mc.options.keyAttack),r=SkillBindings.down(mc.options.keyUse);
         boolean sensing = com.codex.blacklight.item.GreeneTissueItem.held(mc.player);
-        if (sensing) r = false;
+        if (sensing || ClientClawEvents.gripOwnsUse()) r = false;
         boolean a=ClientClawEvents.physicalGrabDown(),j=mc.options.keyJump.isDown();
         wheelAttack&=l;wheelSpecial&=r;resumeAttack&=l;resumeSpecial&=r;
         if(!mc.isWindowActive()||mc.getCameraEntity()!=mc.player

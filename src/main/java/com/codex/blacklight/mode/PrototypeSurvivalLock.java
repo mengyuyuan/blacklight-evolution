@@ -53,8 +53,10 @@ public final class PrototypeSurvivalLock {
     /** Disabling pickup leaves the dropped item intact; enabling it keeps vanilla ownership/delay rules. */
     @SubscribeEvent
     public static void onItemPickup(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre event) {
-        if (isLocked(event.getPlayer()) && !event.getPlayer().getData(
-                com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).prototypeItemPickup()) {
+        var player = event.getPlayer();
+        if (!isLocked(player)) return;
+        var settings = player.getData(ModAttachments.SKILL_SETTINGS);
+        if (!settings.allowsPrototypePickup(event.getItemEntity().getItem().getItem() instanceof net.minecraft.world.item.BlockItem)) {
             event.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);
         }
     }

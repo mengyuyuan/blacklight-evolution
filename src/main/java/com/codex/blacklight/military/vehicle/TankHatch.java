@@ -14,7 +14,7 @@ public final class TankHatch {
         int a=b.firstPull(),c=b.secondPull();
         float one=ease(t,a-2.46f,a-.10f)*(1-ease(t,a+.39f,a+2.35f));
         float two=ease(t,c-2.92f,c-.07f)*(1-ease(t,c+.57f,c+2.39f));
-        return (.77f+.15f*b.firstEffort(t))*one+(.97f+.14f*b.secondEffort(t))*two;
+        return (.77f+.15f*b.firstEffort(t))*one+(.97f+.14f*b.secondEffort(t))*two+b.flex(t);
     }
     public static float brace(VehicleBoarding b,float t){
         int a=b.firstPull(),c=b.secondPull(),hit=b.impact();
@@ -37,13 +37,16 @@ public final class TankHatch {
         if(dt<0)return .069f*tension(b,t-.16f)
                 +.009f*recoil(b,t-.27f)+.084f*ease(t,b.impact()-1.14f,b.impact());
         // Build angular velocity after release. Hit the mechanical stop with momentum left.
+        // Even a late second stroke must feed the final heave. Keep hinge travel bounded,
+        // carry the same overshoot into the recoil, and leave every contact tick unchanged.
+        float force=.0175f*b.secondEffort(t);
         if(t<b.stop()){
             float u=dt/(b.stop()-b.impact());
             float swing=u*(.38f+u*(1.6f-.98f*u));
-            return .084f+.974f*swing;
+            return .084f+(.974f+force)*swing;
         }
         float u=t-b.stop();
-        float rest=1+.058f*(float)(Math.exp(-.57*u)*Math.cos(2.18*u))
+        float rest=1+(.058f+force)*(float)(Math.exp(-.57*u)*Math.cos(2.18*u))
                 -.017f*pulse(t,b.stop()+1.31f,1.24f);
         float close=Math.max(0,Math.min(1,(t-(b.release()-3.2f))/3.2f));
         return rest*(1-close*close)+.022f*pulse(t,b.release()+.53f,.53f);

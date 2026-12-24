@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -212,7 +211,8 @@ public final class WallRunStreamlineRenderer {
         var stack = event.getPoseStack();
         var type = RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
         var buffers = mc.renderBuffers().bufferSource();
-        VertexConsumer out = null;
+        VertexConsumer out=null;
+        ShaderQuads page=null;
         boolean localFirstPerson = mc.options.getCameraType().isFirstPerson();
 
         stack.pushPose();
@@ -227,17 +227,18 @@ public final class WallRunStreamlineRenderer {
                     if (hideBodyLocal && IS_HERO[i]) continue;
                     var q = track.trails[i];
                     if (q.size()<2 || (!IS_HERO[i] && detail<=.01F))continue;
-                    if (out == null) out = buffers.getBuffer(type);
+                    if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                     drawSplineRibbon(out,stack,q,IS_HERO[i],WIDTH_SCALES[i],now,camera,detail);
                 }
                 if (!hideBodyLocal && track.flow*detail>.25F && track.capturedChest!=null) {
-                    if (out == null) out = buffers.getBuffer(type);
+                    if(out==null){out=buffers.getBuffer(type);page=ShaderQuads.beginModel(out);}
                     drawLaminarNeedles(out,stack,track.capturedChest.subtract(camera),track.direction,
                             track.wall,track.flow*detail,Vec3.ZERO);
                 }
             }
         } finally {
             stack.popPose();
+            if(page!=null)page.close();
             if (out != null) {
                 buffers.endBatch(type);
             }
@@ -441,11 +442,6 @@ public final class WallRunStreamlineRenderer {
     }
 
     private static void vertex(VertexConsumer out, PoseStack stack, Vec3 p, Vec3 side, double w, int color) {
-        out.addVertex(stack.last(), (float)(p.x+side.x*w), (float)(p.y+side.y*w), (float)(p.z+side.z*w))
-                .setColor(color)
-                .setUv(0.5F, 0.5F)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(0xF000F0)
-                .setNormal(stack.last(), 0.0F, 1.0F, 0.0F);
+        ShaderQuads.effect(out,stack.last(),(float)(p.x+side.x*w),(float)(p.y+side.y*w),(float)(p.z+side.z*w),color,0xf000f0,0,1,0);
     }
 }

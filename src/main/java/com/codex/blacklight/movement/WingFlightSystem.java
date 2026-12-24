@@ -27,7 +27,12 @@ public final class WingFlightSystem {
     public static boolean ownsTravel(Player p){
         if(!flying(p)||p.getData(ModAttachments.CONSUMING))return false;
         var action=p.getData(ModAttachments.WEAPON_VISUAL);
-        return action.spec()==null||(!p.onGround()&&holdsAltitude(action));
+        return action.spec()==null||(!p.onGround()&&(holdsAltitude(action)||guidedStrike(action)));
+    }
+    // Contact movement comes from the attack, not from the last flight key.
+    // Both sides suppress vanilla gravity while a powered air strike owns velocity.
+    static boolean guidedStrike(WeaponVisual action){
+        return action.targetId()>=0 && !action.traveling() && action.spec()!=null && action.spec().airCombo();
     }
     // An empty swing has no pursuit motor. Keep wing braking instead of falling under
     // vanilla gravity. Targeted attacks, launches and plunges retain their own motion.
@@ -51,8 +56,18 @@ public final class WingFlightSystem {
         if(state.phase()==WingFlightState.TAKEOFF&&p.level().getGameTime()-state.started()<WingFlightState.WINDUP_TICKS&&p.onGround())return new Vec3(0,-.01,0);
         int tier=tier(p);
         double scale=p.getData(ModAttachments.SKILL_SETTINGS).wingSpeedPercent()/100D;
+        var strike=p.getData(ModAttachments.WEAPON_VISUAL);
+        if(guidedStrike(strike)){
+            if(strike.attackPose()>=0)return Vec3.ZERO;
+            var target=p.level().getEntity(strike.targetId());
+            if(target==null || !target.isAlive())return Vec3.ZERO;
+            if(target instanceof net.minecraft.world.entity.LivingEntity living
+                    && !com.codex.blacklight.combat.CombatTargeting.multipart(living))
+                return com.codex.blacklight.combat.AirComboControl.predict(v,target.position().subtract(p.position()));
+            return com.codex.blacklight.combat.AirComboControl.limit(v,.49);
+        }
         // Input is locked during the swing. Never replay the last boost or dive key.
-        var next=holdsAltitude(p.getData(ModAttachments.WEAPON_VISUAL))
+        var next=holdsAltitude(strike)
                 ?WingFlightPhysics.step(v.x,v.y,v.z,0,0,false,false,false,0,0,false,tier,scale)
                 :WingFlightPhysics.step(v.x,v.y,v.z,keys.forward(),keys.sideways(),move.jumpHeld(),keys.detach(),keys.sprint(),
                         move.cameraYaw(p.getYRot()),p.getXRot(),state.phase()==WingFlightState.TAKEOFF,tier,scale);
@@ -105,7 +120,7 @@ public final class WingFlightSystem {
             // Actual displacement, never a sprint key or a teleport, causes the shared sound.
             boolean moving=s.flying()&&tier(p)==3&&distance<=WingFlightTuning.tier(3).boostSpeed()*1.5;
             if(c.sonic.update(now,distance,moving))p.serverLevel().playSound(null,p.getX(),p.getY(),p.getZ(),
-                    net.minecraft.sounds.SoundEvents.WARDEN_SONIC_BOOM,net.minecraft.sounds.SoundSource.PLAYERS,2F,.85F);
+                    com.codex.blacklight.registry.ModWeaponSounds.event("move.wing_sonic"),net.minecraft.sounds.SoundSource.PLAYERS,1.36F,1F);
         }
         if(c==null||now-c.received>12)move.acceptInput(false,false,0,0,false,false);
         if(!s.flying()){

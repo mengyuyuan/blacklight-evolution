@@ -48,7 +48,7 @@ public final class GrabHud {
         var selected=ClientTerrainGrab.preview();
         if(!selected.isEmpty()){drawHint(event.getGuiGraphics(),mc,Component.translatable("hud.blacklight.terrain_select",selected.size()),mc.getWindow().getGuiScaledWidth()/2,mc.getWindow().getGuiScaledHeight()/2+42,0xffe5ddd7);}
         int stage=mc.player.getData(ModAttachments.GRAB_STAGE);
-        if(!ConsumeVisual.holding(stage)){
+        if(stage!=ConsumeVisual.CAPTURE && !ConsumeVisual.holding(stage)){
             if(mc.player.isShiftKeyDown() && stage == ConsumeVisual.NONE){
                 int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()/2+42;
                 int cooldown=BioBombSystem.remainingTicks(mc.player);
@@ -73,13 +73,21 @@ public final class GrabHud {
             return;
         }
         long chargeAt=mc.player.getData(ModAttachments.GRAB_THROW_CHARGE);
-        if(chargeAt>=0&&ConsumeVisual.carrying(stage)){
+        if(chargeAt>=0&&(ConsumeVisual.carrying(stage)||stage==ConsumeVisual.CAPTURE)){
             int max=com.codex.blacklight.combat.ConsumeSystem.THROW_CHARGE_TICKS;
             int charge=(int)Math.max(0,Math.min(max,mc.level.getGameTime()-chargeAt));
             int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()/2+42;var g=event.getGuiGraphics();
             drawHint(g,mc,Component.translatable("hud.blacklight.grab_throw_charge",charge*100/max),x,y,0xffe5ddd7);
             g.fill(x-45,y+12,x+45,y+16,0xDF29252A);
             g.fill(x-45,y+12,x-45+90*charge/max,y+16,charge>=max?0xffff5a4a:0xffc52c36);
+            var locked=ClientTargetLock.entityTarget();
+            int limit=com.codex.blacklight.combat.BodyThrowMotion.RANGE;
+            if (locked!=null && ClientTargetLock.displayDistanceSquared(locked)<=limit*limit) {
+                int distance=(int)Math.round(mc.player.getEyePosition().distanceTo(ClientTargetLock.focusPoint(locked)));
+                drawHint(g,mc,Component.translatable("hud.blacklight.body_throw_lock",locked.getDisplayName(),distance),x,y+20,0xff9bebb6);
+            }else{
+                drawHint(g,mc,Component.translatable("hud.blacklight.body_throw_sight",SkillBindings.label("key.blacklight.target_lock")),x,y+20,0xffe5ddd7);
+            }
             return;
         }
         if(ConsumeVisual.carrying(stage)){

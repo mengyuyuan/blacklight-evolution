@@ -48,7 +48,8 @@ public final class SprintBrake {
                 var floor=level.getBlockState(feet);
                 if(floor.isAir() || !floor.getFluidState().isEmpty())return;
                 var material=floor.getSoundType(level,feet,player);
-                level.playSound(null,feet,material.getStepSound(), SoundSource.PLAYERS,.45F*material.getVolume(),.69F*material.getPitch());
+                level.playSound(null,feet,com.codex.blacklight.registry.ModWeaponSounds.event("move.brake"),SoundSource.PLAYERS,.54F,1F);
+                level.playSound(null,feet,material.getStepSound(), SoundSource.PLAYERS,.23F*material.getVolume(),.79F*material.getPitch());
                 level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,floor),
                         player.getX(),player.getY()+.035,player.getZ(),7,.19,.024,.19,.047);
             }

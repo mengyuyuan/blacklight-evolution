@@ -18,8 +18,6 @@ import com.codex.blacklight.state.BlacklightState;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -446,9 +444,7 @@ public final class PrototypeMovementSystem {
                 if (becameFullyCharged) {
                     BlacklightNeoMod.LOGGER.debug("Charged jump reached maximum for {} and is holding",
                             player.getGameProfile().getName());
-                    player.level().playSound(null, player.blockPosition(),
-                            SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS,
-                            0.72F, 0.58F);
+                    com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"move.jump_ready",player.position(),.49F,1F);
                 }
                 // Tendrils are attached to animated leg joints on the client.
             }
@@ -624,23 +620,9 @@ public final class PrototypeMovementSystem {
         double cruise = MovementTuningSettings.glideMaxSpeed()
                 * MovementUpgrade.glideSpeedScale(upgradeMask);
         boolean entering = movement.mode() != MovementState.Mode.GLIDE;
-        boolean braking = movement.brakingGlide();
-        double actual = velocity.horizontalDistance();
-        // Vanilla air drag runs before this hook. Retain the authoritative glide
-        // speed, and ease inherited dash/sprint momentum down instead of clipping it.
-        double speed = entering ? Math.max(actual, cruise * (braking ? .45 : .85))
-                : Math.max(actual, movement.glideSpeed());
-        double desired = cruise * (braking ? .45 : 1);
-        speed = speed > desired ? Math.max(desired, speed * (braking ? .90 : .987))
-                : Math.min(desired, speed + cruise * .065);
-        Vec3 direction = actual > .08 ? new Vec3(velocity.x / actual, 0, velocity.z / actual) : forward;
-        // Bound the turn rate; looking backwards must not cancel the velocity vector.
-        double angle = Math.atan2(direction.x * forward.z - direction.z * forward.x,
-                direction.dot(forward));
-        double turn = Math.clamp(angle, -.14, .14);
-        double cos = Math.cos(turn), sin = Math.sin(turn);
-        Vec3 horizontal = new Vec3(direction.x * cos - direction.z * sin, 0,
-                direction.x * sin + direction.z * cos).scale(speed);
+        var input = movement.wallInput();
+        Vec3 horizontal = GlideSteering.horizontal(velocity,forward,movement.glideSpeed(),cruise,
+                input.forward(),input.sideways(),entering);
         player.setDeltaMovement(horizontal.x,
                 Math.max(velocity.y, -MovementTuningSettings.glideFallSpeed()
                         * MovementUpgrade.glideFallScale(upgradeMask)), horizontal.z);
@@ -648,7 +630,7 @@ public final class PrototypeMovementSystem {
         player.resetFallDistance();
         player.hurtMarked = true;
         movement.setMode(MovementState.Mode.GLIDE);
-        movement.setGlideSpeed(speed);
+        movement.setGlideSpeed(horizontal.horizontalDistance());
         if (entering) PrototypeMovementEffects.onGlideStarted(player, horizontal.normalize());
         if (entering || player.tickCount % 3 == 0) {
             player.setData(ModAttachments.GLIDE_UNTIL, player.level().getGameTime() + 5);
