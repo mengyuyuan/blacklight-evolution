@@ -17,7 +17,7 @@ final class ReticleAssist {
     private ReticleAssist() {}
 
     enum Profile {
-        MELEE(12, .72, 1.15), GRAB(10, .55, 1.35), RANGED(3, .48, 0), DIRECT(0, 0, 0);
+        MELEE(12, .72, 1.15), GRAB(10, .55, 1.35), WHIP_GRAB(10, .55, 1.35), RANGED(3, .48, 0), DIRECT(0, 0, 0);
 
         final double slope, margin, lowReach;
         Profile(double degrees, double margin, double lowReach) {
@@ -89,7 +89,12 @@ final class ReticleAssist {
             if (CombatTargeting.distanceSquared(end, box) <= 1e-12) return direct(end);
             if (profile == Profile.DIRECT) return null;
             var sample = eye.add(direction.scale(Math.min(along, range)));
-            return near(CombatTargeting.closestPoint(sample, box), preferred);
+            var point = CombatTargeting.closestPoint(sample, box);
+            // At the end of a whip cast the centre plane can be outside the
+            // reach sphere even while the near surface is legally in range.
+            if (profile == Profile.WHIP_GRAB && eye.distanceToSqr(point) > range * range)
+                point = CombatTargeting.closestPoint(eye, box);
+            return near(point, preferred);
         }
 
         Match match(HydraContact.Box box, boolean preferred) {
@@ -111,7 +116,11 @@ final class ReticleAssist {
             double vertical = Math.abs(error.y);
             // Keep a close low grab playable when looking level, e.g. chickens or swimming prey.
             if (error.y < 0 && Math.abs(direction.y) < .38 && profile.lowReach > 0) {
-                vertical = Math.max(0, vertical - profile.lowReach * Math.min(1, Math.max(0, 4 - depth)));
+                // A level whip aimed directly above a low body catches its top.
+                // Keep the narrow horizontal lane and both obstruction tests.
+                boolean inLane = profile == Profile.WHIP_GRAB && error.horizontalDistanceSqr() <= .08 * .08;
+                double weight = inLane ? 1 : Math.min(1, Math.max(0, 4 - depth));
+                vertical = Math.max(0, vertical - profile.lowReach * weight);
             }
             double miss = Math.sqrt(error.horizontalDistanceSqr() + vertical * vertical);
             if (miss > Math.min(profile.margin, depth * profile.slope)) return null;
@@ -156,7 +165,7 @@ final class ReticleAssist {
                 if (match == null || QuillHarvest.protectedPet(target)) continue;
                 // Passive mobs and players may be aimed at deliberately. Only a grab can
                 // receive close-range help on them without an actual reticle intersection.
-                if (!match.direct() && profile != Profile.GRAB && !(target instanceof Enemy)
+                if (!match.direct() && profile != Profile.GRAB && profile != Profile.WHIP_GRAB && !(target instanceof Enemy)
                         && !(target instanceof Mob mob && mob.getTarget() == player)) continue;
                 if (eligible.test(target)) choices.add(new Choice(target, match));
             }

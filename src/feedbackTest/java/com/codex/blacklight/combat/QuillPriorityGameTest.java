@@ -707,7 +707,9 @@ public final class QuillPriorityGameTest {
             q.tick();
             h.assertTrue(q.phase()==QuillOrgan.REJOIN && mob.getHealth()==1,"old volley cannot spend the new opening");
             for(int i=0;i<20 && q.phase()==QuillOrgan.REJOIN;i++)q.tick();
-            CombatTargeting.requestLock(p,-1);
+            p.getPersistentData().remove("BlacklightNextQuillSortie");QuillHarvest.dispatch(p);
+        h.assertTrue(q.phase()==QuillOrgan.ORBIT && mob.getHealth()==1,"a lock held before the opening is not a finish order");
+        CombatTargeting.requestLock(p,-1);
             p.getPersistentData().remove("BlacklightNextQuillSortie");QuillHarvest.dispatch(p);
             h.assertTrue(q.phase()==QuillOrgan.ORBIT && mob.getHealth()==1,"passive orbit preserves the opportunity to consume");
             CombatTargeting.requestLock(p,mob.getId());

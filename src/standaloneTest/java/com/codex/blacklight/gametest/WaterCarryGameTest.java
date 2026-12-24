@@ -32,7 +32,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 @GameTestHolder("blacklight")
 @PrefixGameTestTemplate(false)
 public final class WaterCarryGameTest {
-    private static final int CAPTURE = ConsumeVisual.captureDuration(PowerForm.CLAWS);
+    // The swim input requests travel immediately. The hand closes at tick 10
+    // in this unobstructed fixture, well before the idle pickup settles.
+    private static final int CAPTURE = 10;
 
     @GameTest(template = "wall_test", batch = "water_carry", timeoutTicks = 78)
     public static void swimUpRunOnWaterAndReleaseWithGrab(GameTestHelper h) {

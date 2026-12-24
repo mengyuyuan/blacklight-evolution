@@ -56,7 +56,8 @@ public final class WeaponCombatSystem {
         Vec3 targetStep=Vec3.ZERO;
         int jumpAt=-1,evadeAt=-1,beat;
         long confirmedAt;
-        boolean evadeAir,confirmed,airLink;
+        boolean evadeAir,confirmed,airLink,crossedTarget;
+        Vec3 queuedFrom;
         float evadeYaw, assistYaw, assistPitch;
         Vec3 previousFeet;LivingEntity target,queuedTarget;Entity mechanicalTarget;final Map<UUID,List<AABB>> previousTargets=new HashMap<>();
         double peakY;
@@ -205,7 +206,7 @@ public final class WeaponCombatSystem {
             if(followUp!=null&&(!active.charging||active.released))active.evadeAt=-1;
             if((!active.charging||active.released)&&followUp!=null&&p.tickCount-active.started>=active.move.comboBufferTick()){
                 active.early=null;active.queued=input;active.queuedHeld=held;
-                active.queuedTarget=null;active.queuedTarget=acquireTarget(p,followUp);
+                queueTarget(p,active,followUp);
             }else if(followUp!=null&&(!active.charging||active.released)){
                 // A press during startup is remembered, not dropped; it queues once the buffer opens.
                 active.early=input;active.earlyHeld=held;
@@ -240,6 +241,7 @@ public final class WeaponCombatSystem {
         var mechanical=hull&&ExplicitTarget.visibleWithinRange(p,selected,lockedRange(p,move))?selected:null;
         var target=hull?null:acquireTarget(p,move);
         float requested=requestedYaw(p,move), heading=requested;
+        boolean crossed = selected == null && passedQueuedTarget(p, ACTIVE.get(p), move, target);
         if(mechanical!=null){
             var delta=ExplicitTarget.point(p,mechanical).subtract(p.position());heading=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         }
@@ -247,7 +249,7 @@ public final class WeaponCombatSystem {
             var delta=CombatTargeting.aimPoint(p,p.position(),target).subtract(p.position());
             if(delta.horizontalDistanceSqr()>.001){
                 float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
-                heading=selected==target?desired:ReticleAssist.correction(requested,desired);
+                heading=selected==target||crossed?desired:ReticleAssist.correction(requested,desired);
             }
         }
         double clawSlideSpeed=0;
@@ -282,6 +284,7 @@ public final class WeaponCombatSystem {
         s.sprintBlade=move==WeaponMove.BLADE_RUSH && p.isSprinting();
         s.target=target;s.mechanicalTarget=mechanical;
         s.locked=selected!=null;
+        s.crossedTarget=crossed;
         s.airLink=!s.locked && target!=null && move.airCombo() && previous!=null
                 && previous.move.nextAttack()==move && previous.target==target && previous.hit.contains(target.getUUID());
         s.assistYaw=requested;s.assistPitch=p.getXRot();
@@ -312,8 +315,29 @@ public final class WeaponCombatSystem {
         var input=p.getData(ModAttachments.MOVEMENT_STATE).wallInput();
         return directionalInput(p,move)?CombatPursuit.inputYaw(com.codex.blacklight.movement.TraversalSteering.cameraYaw(p),input.forward(),input.sideways()):com.codex.blacklight.movement.TraversalSteering.cameraYaw(p);
     }
+    private static boolean contactFlight(WeaponMove move) {
+        return move == WeaponMove.CLAW_POUNCE || move.divingStrike();
+    }
     private static double localRange(ServerPlayer p,WeaponMove move){
-        return AttackReach.reach(p,move)+1.65;
+        double reach = AttackReach.reach(p,move) + 1.65;
+        // A short, deliberately aimed launch needs room to close the gap.
+        // Only a manual lock permits long-distance approach.
+        return contactFlight(move) ? Math.max(reach, 12) : reach;
+    }
+    private static void queueTarget(ServerPlayer p, Session s, WeaponMove next) {
+        s.queuedTarget = null;
+        s.queuedFrom = p.position();
+        s.queuedTarget = acquireTarget(p,next);
+    }
+    /** Only the next buffered strike may turn after the actor crossed its victim.
+     * A rear spawn, a retreating target or new steering input cannot trigger it. */
+    private static boolean passedQueuedTarget(ServerPlayer p, Session s, WeaponMove move, LivingEntity target) {
+        if (s == null || target == null || s.queuedFrom == null || s.queuedTarget != target || s.locked
+                || s.move.aerial() || move.aerial() || s.charging || target.distanceToSqr(p) > 2.6 * 2.6
+                || ReticleAssist.revised(s.assistYaw,s.assistPitch,requestedYaw(p,move),p.getXRot())) return false;
+        var forward = Vec3.directionFromRotation(0,s.assistYaw);
+        return target.position().subtract(s.queuedFrom).dot(forward) > .1
+                && target.position().subtract(p.position()).dot(forward) < -.1;
     }
     /** Locking a vehicle does not turn an ordinary strike into a cross-map pursuit.
      * Use the same reach when an attack starts and while it tracks a moving target. */
@@ -342,6 +366,11 @@ public final class WeaponCombatSystem {
         var prior=active==null?null:active.charging?active.target:active.queuedTarget;
         var sight=ReticleAssist.melee(p,requestedYaw(p,move),range);
         var choice=sight.first(p,prior==null?-1:prior.getId(),v->CombatTargeting.selectable(p,v));
+        if ((choice == null || !choice.match().direct()) && passedQueuedTarget(p,active,move,prior)
+                && CombatTargeting.selectable(p,prior) && CombatTargeting.visibleWithinRange(p,prior,range))
+            return prior;
+        if (choice != null && contactFlight(move) && !choice.match().direct()
+                && choice.match().depth() > AttackReach.reach(p,move) + 1.65) return null;
         // A lost buffered target does not authorize a soft snap to a different body.
         return choice==null||prior!=null&&choice.target()!=prior&&!choice.match().direct()?null:choice.target();
     }
@@ -467,7 +496,7 @@ public final class WeaponCombatSystem {
                     if(launcher!=null){move=launcher;releaseTime=0;}
                 }
                 start(p,move,false,s.input,releaseTime);
-                var released=ACTIVE.get(p);released.fullyCharged=full;released.peakY=Math.max(released.peakY,s.peakY);released.queued=s.queued;released.queuedHeld=s.queuedHeld;released.queuedTarget=s.queuedTarget;released.early=s.early;released.earlyHeld=s.earlyHeld;
+                var released=ACTIVE.get(p);released.fullyCharged=full;released.peakY=Math.max(released.peakY,s.peakY);released.queued=s.queued;released.queuedHeld=s.queuedHeld;released.queuedTarget=s.queuedTarget;released.queuedFrom=s.queuedFrom;released.early=s.early;released.earlyHeld=s.earlyHeld;
                 // Some source moves strengthen the same release clip instead of
                 // selecting a second animation. Preserve their actual held charge.
                 float heldFraction=(float)Math.clamp((t-minimum)/(double)charge.holdTicks(),0,1);
@@ -658,7 +687,7 @@ public final class WeaponCombatSystem {
         if(s.hitstop>0)return;
         if(s.early!=null&&s.queued==null&&t>=s.move.comboBufferTick()){
             var followUp=s.move.followUp(s.early,s.form,!p.onGround(),p.isSprinting());
-            if(followUp!=null){s.queued=s.early;s.queuedHeld=s.earlyHeld;s.queuedTarget=acquireTarget(p,followUp);}
+            if(followUp!=null){s.queued=s.early;s.queuedHeld=s.earlyHeld;queueTarget(p,s,followUp);}
             s.early=null;
         }
         boolean recovery=cancelableRecovery(p);
@@ -782,6 +811,8 @@ public final class WeaponCombatSystem {
         if(!s.locked && (preparing || s.move.aerial())){
             // Only rescan after new steering input, never every tick of a held key.
             boolean revised=ReticleAssist.revised(s.assistYaw,s.assistPitch,requested,p.getXRot());
+            if (!revised && (s.crossedTarget || !s.charging && contactFlight(s.move))) return;
+            if (revised) s.crossedTarget = false;
             if(revised && preparing && !s.move.aerial() && CombatTargeting.lockedEntity(p)==null){
                 s.assistYaw=requested;s.assistPitch=p.getXRot();
                 var target=acquireTarget(p,s.move);
@@ -857,7 +888,7 @@ public final class WeaponCombatSystem {
                 &&s.target!=null&&!(s.target instanceof Player)&&!CombatTargeting.multipart(s.target)
                 &&s.hit.isEmpty()&&delta.dot(s.direction)>0)
             desired+=CombatCadence.closeLead(delta,s.targetStep,s.move.start-tick);
-        if(!s.locked)desired=ReticleAssist.correction(windup?requestedYaw(p,s.move):s.assistYaw,desired);
+        if(!s.locked&&!s.crossedTarget)desired=ReticleAssist.correction(windup?requestedYaw(p,s.move):s.assistYaw,desired);
         float next=CombatPursuit.turnToward(s.yaw,desired,(float)CombatMotion.turn(s.move,windup));
         if(Math.abs(next-s.yaw)>.01){
             syncHeading(p,s,next);

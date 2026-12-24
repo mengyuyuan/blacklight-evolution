@@ -741,8 +741,9 @@ public final class ConsumeSystem {
         if(target==null){
             // A deliberate grab may still collect cargo for an ungrabbable boss.
             // Don't let a blocked lock silently pick up a bystander instead.
-            var profile=locked!=null && !hasGrabSight(player,locked)
-                    ? ReticleAssist.Profile.DIRECT:ReticleAssist.Profile.GRAB;
+            boolean obstructed = locked != null && !hasGrabSight(player, locked);
+            var profile = obstructed ? ReticleAssist.Profile.DIRECT
+                    : range >= WHIP_GRAB_RANGE ? ReticleAssist.Profile.WHIP_GRAB : ReticleAssist.Profile.GRAB;
             var sight=new ReticleAssist.Ray(player.getEyePosition(),ReticleAssist.look(player),range,profile);
             var nearby=sight.ranked(player,-1,e->mobOnly ? ordinaryMob(e) : e instanceof Mob || e instanceof ServerPlayer);
             for(var choice:nearby){
@@ -753,6 +754,23 @@ public final class ConsumeSystem {
                 // A high-health actor under the reticle must give its weaken prompt.
                 // A softer hint may prefer an eligible nearby victim instead.
                 if(choice.match().direct() || readyToGrab(player,candidate)){target=candidate;break;}
+            }
+            // A distant, visible throw destination is independent of the body
+            // picked up at arm's length. Do not turn a free grab into a side snap.
+            if (locked != null && !obstructed && !grabInReach(player, locked, range)
+                    && (target == null || !readyToGrab(player, target))) {
+                double reach = Math.min(range, 2.5);
+                double best = reach * reach;
+                for (var body : player.level().getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(reach))) {
+                    var delta = body.position().subtract(player.position());
+                    double d = delta.lengthSqr();
+                    if (d > best || delta.dot(sight.direction) <= .2 * Math.sqrt(d)
+                            || !grabCandidate(player, body, reach) || !readyToGrab(player, body)) continue;
+                    if (d < best || target == null || body.getId() < target.getId()) {
+                        target = body;
+                        best = d;
+                    }
+                }
             }
         }
         return target;
