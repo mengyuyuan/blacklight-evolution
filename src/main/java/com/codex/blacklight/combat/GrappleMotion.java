@@ -68,7 +68,7 @@ public final class GrappleMotion {
             return java.util.Optional.of(feet.add(front.scale(reach)).add(-front.z*.10,0,front.x*.10));
         }
         boolean gliding=visual.stage()==ConsumeVisual.HOLD&&!owner.onGround()
-                &&owner.getData(ModAttachments.GLIDE_UNTIL)>=owner.level().getGameTime();
+                &&com.codex.blacklight.movement.GlideWindow.active(owner.getData(ModAttachments.GLIDE_UNTIL), owner.level().getGameTime());
         float weight=visual.stage()==ConsumeVisual.AIR_THROW?0:owner.getData(ModAttachments.MOVEMENT_STATE).carryPosture().sample(owner.tickCount,gliding,partial);
         var offset=net.minecraft.world.phys.Vec3.directionFromRotation(0,yaw).scale(.20*weight).add(0,-.25*weight,0);
         return ConsumePlacementTrack.carryAnchor(feet,yaw,victim,key(owner,visual),progress(owner,visual,partial)).map(anchor->anchor.add(offset));

@@ -1,0 +1,164 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>黑光进化 · 卡顿诊断</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1015;--cell:#141b23;--stroke:#293541;--txt:#e9f2f6;--mut:#a1b2c2;--blue:#5edaca;--orange:#ffa669;--red:#f67a74;--mono:Consolas,"Courier New",monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.65 "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1168px;padding:0 32px;margin:auto}header,.line,.row,.meta,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.row,.line{justify-content:space-between}header{padding:32px 0 23px}header>div:first-child{font-weight:bold;letter-spacing:2px;font-size:17px}.mark{display:inline-block;margin-right:12px;vertical-align:-5px;width:23px;height:23px;background:linear-gradient(116deg,transparent 23%,var(--red) 23% 37%,transparent 37% 47%,var(--red) 47% 61%,transparent 61% 71%,var(--red) 71% 85%,transparent 85%)}.meta,small,.s,footer,summary,aside,p{color:var(--mut)}small,.s,.meta,footer{font-size:13px}.tag{padding:3px 10px;background:#21313a;color:#bbd4db;border-radius:4px;font:13px var(--mono)}h1{font-size:clamp(26px,3.2vw,37px);line-height:1.2;margin:0 0 11px}h2{font-size:20px;letter-spacing:.5px;margin:0}h3{font-size:16px;margin:0}p{margin:7px 0}button,.pick{font:inherit;line-height:1.25;cursor:pointer;border-radius:6px;background:var(--cell);border:1px solid var(--stroke);padding:10px 16px;color:var(--txt)}button:hover,button:focus-visible,.pick:hover,.pick:focus-within{border-color:var(--blue);outline:1px solid var(--blue)}.pick{font-weight:bold;color:#0f201e;background:var(--blue);padding:12px 22px}.pick input{width:1px;height:1px;opacity:0;position:absolute}.upload{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:30px 28px;border:1px dashed #41636b;border-radius:12px;background:linear-gradient(110deg,#16242c,#11161e);gap:20px}.over .upload{border-color:var(--blue);background:#193636}.upload p{font-size:14px;margin:0}.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin:16px 0}.cell{background:var(--cell);border:1px solid var(--stroke);padding:18px 22px;border-radius:9px;min-width:0}.fps{font:600 32px/1.45 var(--mono);color:var(--blue);margin-top:10px}.fps small{font-size:14px}.bar{display:flex;background:#25333f;height:7px;border-radius:5px;overflow:hidden;margin:4px 0 13px}.bar i{background:var(--blue);border-radius:5px}.section{margin:27px 0 14px}nav{gap:0}nav button{font-size:13px;padding:9px 15px;border-radius:0}nav button:first-child{border-radius:6px 0 0 6px}nav button:last-child{border-radius:0 6px 6px 0}nav button[aria-pressed=true]{color:var(--blue);background:#14312f;border-color:#397971}.cyan{color:var(--blue)}.orange{color:var(--orange)}.dim{color:var(--mut)}.message{padding:12px 0;overflow-wrap:anywhere}#source{font-weight:600;color:#e5edf2}#list{border-top:1px solid var(--stroke)}details.entry{border-bottom:1px solid var(--stroke)}summary{cursor:pointer}summary:hover,details[open] summary{color:white}.event{display:grid;grid-template-columns:124px 65px 100px 1fr 1.6fr 24px;align-items:center;gap:14px;color:var(--txt);min-height:52px;font-size:14px}.event time,.num{font-family:var(--mono)}.event strong{font:600 16px var(--mono)}.event .bar{margin:0}.event .bar.tick i{background:var(--orange)}.event::after{content:"＋";text-align:right;color:var(--mut)}details[open] .event::after{content:"－"}.event::-webkit-details-marker{display:none}.inside{background:#11171f;padding:16px 20px;margin-bottom:12px;border-left:3px solid var(--stroke)}.readout{display:flex;flex-wrap:wrap;gap:12px 28px;color:var(--mut)}.readout b{color:#e4edf3;font-weight:normal}.inside p{font-size:14px}.hint{padding:14px 0;line-height:1.7}code{font:14px var(--mono);overflow-wrap:anywhere}footer{margin:36px 0 48px;border-top:1px solid var(--stroke);padding-top:15px}.sep{color:#4a5d68}#more{margin:15px 0}#note{max-width:960px}.mini{font-size:12px;padding:7px 11px}#empty{margin:18px 0}.micro{font-size:13px}#total{overflow-wrap:anywhere}#guide{margin:24px 0;padding:18px 20px;border:1px solid var(--stroke);border-radius:9px}#guide summary{color:#d0dfeb}#guide p{font-size:14px;margin-top:10px}[hidden]{display:none!important}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.event{grid-template-columns:100px 52px 90px 1fr 18px;gap:7px}.event .bar{display:none}main{padding:0 16px}.upload{padding:20px}.event time{font-size:12px}}
+@media(max-width:580px){.event{grid-template-columns:1fr 1fr 1fr 22px;padding:12px 0}.event span:last-child{grid-column:1/5;grid-row:2}.event::after{grid-row:1;grid-column:4}.upload{justify-content:flex-start}.line h2{width:100%}header{padding:16px 0}.s{font-size:12px}}
+</style></head>
+<body><main>
+<header><div><span class="mark"></span>黑光进化　<span class="tag">1.60.1</span></div><div class="meta">本地读取<span class="sep">/</span>无需联网<span class="sep">/</span>不会上传日志</div></header>
+<div class="upload"><div><h1>游戏卡顿诊断</h1><p>把 <code>logs/latest.log</code> 拖到这里，或打开历史 <code>.log.gz</code> 文件。</p></div>
+<div class="meta"><label class="pick">选择日志<input type="file" id="file" accept=".log,.txt,.gz" multiple></label><button id="clear" class="mini">清空记录</button></div></div>
+<div id="status" class="message s" role="status"></div>
+<section><div class="line section"><h2 id="source">慢事件</h2><nav id="filters"><button aria-pressed="true">全部</button><button aria-pressed="false">客户端</button><button aria-pressed="false">服务端</button></nav></div>
+<div class="row"><div id="total" class="s"></div><button id="sort" class="mini">按时间排列</button></div><p class="s">点击记录查看耗时明细。日志有限频，只显示采样到的慢事件，不能从条数换算平均 FPS。</p>
+<div id="list"></div><p id="empty" hidden></p><button id="more" hidden>再看 30 条</button></section>
+<details id="guide" open><summary>如何开关记录，怎样读这些数字</summary><div class="hint">
+<p>游戏配置 <code>config/blacklight-client.toml</code> 的 <code>slowFrameThresholdMs</code> 控制客户端。存档下 <code>serverconfig/blacklight-multiplayer-server.toml</code> 的 <code>slowTickThresholdMs</code> 控制服务端。默认均为 50 毫秒，设为 0 关闭，重启后生效。</p>
+<p>120 FPS 每帧预算约 8.33 毫秒，20 TPS 每刻预算为 50 毫秒。P99 是最近约 3 秒内 99% 样本能完成的时长。焦点离开游戏、暂停、打开菜单和加载遮罩期间不会采集客户端长帧。</p>
+<p>一次慢帧可能涉及多个系统。各项计时可能相互包含，不能相加。若服务端也在同一时刻出现峰值，检查区块、感染和实体活动。若整帧远长于绘制区间，优先对照输入、资源加载、系统调度和内存回收。</p>
+</div></details><footer>仅解析带有 <code>[BL-Stall]</code> 的记录。关闭页面后数据随之清除。展示时间使用本机时区。可同时打开客户端和服务端的日志。</footer>
+</main><script>
+'use strict';
+const $=k=>document.getElementById(k);
+let data=[],subset=[],sortByTime=false,mode=0,pageCount=30,busy=0;
+const ms=n=>((+n||0)/1000).toFixed(2), num=n=>Number(n||0).toLocaleString('zh-CN');
+function toggle(id,cb){const buttons=Array.from($(id).children);buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));cb(i)})}
+const isTrue=v=>v==='true';
+const validKey=/^[A-Za-z][a-zA-Z0-9]{0,27}$/;
+function parseLine(line){
+ const i=line.indexOf('[BL-Stall]');
+ if(i<0)return;
+ const tokens=line.slice(i+10,i+2600).trim().split(/\s+/);
+ const entry=Object.create(null);
+ for(const x of tokens){
+   if(x==='frame'||x==='tick')entry.kind=x;
+   const j=x.indexOf('=');
+   if(j<=0)continue;
+   const k=x.slice(0,j),v=x.slice(j+1);
+   if(!validKey.test(k))continue;
+   if(/^-?\d{1,15}$/.test(v))entry[k]=+v;
+   else if(/^(true|false|FIRST_PERSON|THIRD_PERSON_FRONT|THIRD_PERSON_BACK)$/.test(v))entry[k]=v;
+ }
+ if(!['frame','tick'].includes(entry.kind)||!Number.isSafeInteger(entry.atMs)||entry.atMs<0||!Number.isSafeInteger(entry.us)||entry.us<=0)return;
+ return entry;
+}
+function badge(x){
+ if(x.kind==='tick'){
+  let stages=[];
+  if(x.planSteps>0)stages.push('巢穴规划');
+  if(x.editChecks>0)stages.push('施工检查');
+  if(!stages.length)stages.push('服务端逻辑');
+  return stages.join(' · ');
+ }
+ let tags=[];
+ if(x.camera==='FIRST_PERSON')tags.push('第一人称');
+ else if(x.camera==='THIRD_PERSON_FRONT'||x.camera==='THIRD_PERSON_BACK')tags.push('第三人称');
+ for(let [k,v] of Object.entries({gliding:'滑翔',flying:'飞翼',armor:'战甲',shield:'举盾',locked:'锁定',shaders:'光影'}))
+   if(isTrue(x[k]))tags.push(v);
+ if(x.lockUs>0&&!isTrue(x.locked))tags.push('索敌操作');
+ return tags.join(' · ')||'游戏画面';
+}
+function formatTime(ms){
+ const t=new Date(ms);
+ return t.toTimeString().slice(0,8)+'.'+String(t.getMilliseconds()).padStart(3,'0');
+}
+function detail(x){
+ let f=[],tip='';
+ const time=(title,v)=>{if(Number.isFinite(v))f.push(title+' <b>'+ms(v)+' ms</b>')};
+ const count=(title,v)=>{if(Number.isFinite(v))f.push(title+' <b>'+num(v)+'</b>')};
+ if(x.kind==='frame'){
+  time('绘制区间',x.drawUs);time('战场区间',x.sceneUs);count('黑光绘制',x.blDraws);
+  if(x.vehicles>0){time('地面载具',x.vehicleUs);count('车辆绘制',x.vehicles)}
+  if(x.lockUs>0||x.firstMarkerUs>0){
+   time('锁定处理',x.lockUs);time('收集候选',x.gatherUs);time('几何判断',x.geometryUs);time('复核',x.validateUs);
+   count('候选数',x.candidates);count('机体射线',x.aircraftRays);if(x.firstMarkerUs>0)time('到首次标记',x.firstMarkerUs);
+  }
+  if(x.localTickUs>0)time('上一服务端刻',x.localTickUs);
+  if(x.lockUs>=x.us*.25)tip='这帧包含较长的锁定处理，先对照候选、几何和复核耗时。';
+  else if(x.drawUs>=x.us*.72)tip='大部分时间落在绘制区间，建议对照视角、光影与同时绘制的实体数量。';
+  else if(x.drawUs>=0&&x.drawUs<x.us*.4)tip='耗时主要在绘制区间以外。可对照输入、区块和资源加载以及系统活动。';
+  else tip='先对照同一时刻的服务端耗时与游戏操作，单帧数据不足以判断原因。';
+ }else{
+  time('巢穴规划',x.lairPlanUs);count('规划步骤',x.planSteps);time('巢穴放置',x.lairEditUs);count('位置检查',x.editChecks);
+  tip=((x.lairEditUs||0)+(x.lairPlanUs||0))>x.us*.55?'巢穴处理占这次服务端慢刻的一半以上，可进一步检查施工区块。':'这次慢刻中巢穴处理占比较小。可继续对照区块生成、寻路和其他模组活动。';
+ }
+ count('近期样本',x.recentN);time('近期 P99',x.p99Us);time('近期峰值',x.peakUs);count('合并事件',x.suppressed);
+ if(x.heapMiB>0)f.push('使用堆内存 <b>'+num(x.heapMiB)+' MiB</b>');
+ if(x.gcTotalMs>=0)f.push('累计 GC <b>'+num(x.gcTotalMs)+' ms</b>');
+ return '<div class="inside"><div class="readout">'+f.map(t=>'<span>'+t+'</span>').join('')+'</div><p>'+tip+'</p><span class="s">'+new Date(x.atMs).toLocaleDateString('zh-CN')+'　·　事件时间戳 '+x.atMs+'</span></div>';
+}
+function renderPage(){
+ let largest=subset.reduce((n,x)=>Math.max(n,x.us),1);
+ const rows=subset.slice(0,pageCount).map(x=>{
+  let client=x.kind==='frame';
+  return '<details class="entry"><summary class="event"><time>'+formatTime(x.atMs)+'</time><span class="'+(client?'cyan':'orange')+'">'+(client?'慢帧':'慢刻')+'</span><strong>'+ms(x.us)+' <small>ms</small></strong><span class="bar '+(client?'':'tick')+'"><i style="width:'+Math.max(1,100*x.us/largest)+'%"></i></span><span class="s">'+badge(x)+'</span></summary>'+detail(x)+'</details>'
+ });
+ $('list').innerHTML=rows.join('');
+ $('more').hidden=subset.length<=pageCount;
+ $('empty').hidden=subset.length>0;
+ $('empty').textContent=data.length?'这个分类没有记录。':'没有找到 [BL-Stall]。请检查黑光版本、日志日期和诊断阈值。未触发阈值时也会显示为空。';
+}
+function render(){
+ subset=data.filter(x=>!mode||x.kind===(mode===1?'frame':'tick'));
+ subset.sort(sortByTime?((a,b)=>a.atMs-b.atMs):((a,b)=>b.us-a.us));
+ const count=subset.filter(x=>x.kind==='frame').length;
+ const max=subset.reduce((n,x)=>Math.max(n,x.us),0);
+ $('total').textContent='慢帧 '+num(count)+' 条　·　慢刻 '+num(subset.length-count)+' 条'+(max?'　·　最长 '+ms(max)+' ms':'');
+ pageCount=30;renderPage();
+}
+$('sort').onclick=()=>{sortByTime=!sortByTime;$('sort').textContent=sortByTime?'按耗时排列':'按时间排列';render()};
+$('more').onclick=()=>{pageCount+=30;renderPage()};
+toggle('filters',i=>{mode=i;render()});
+function reset(){
+ busy++;
+ data=[];
+ $('status').textContent='可以同时打开客户端和服务端日志。所有分析均在本机完成。';
+ $('filters').firstElementChild.click();
+ $('empty').textContent='等待选择日志文件。';
+}
+$('clear').onclick=reset;
+reset();
+async function ingest(file,result,job){
+ const compressed=file.name.toLowerCase().endsWith('.gz');
+ let stream=file.stream();
+ if(compressed)stream=stream.pipeThrough(new DecompressionStream('gzip'));
+ const reader=stream.pipeThrough(new TextDecoderStream()).getReader();
+ let partial='',size=0;
+ const consume=line=>{const x=parseLine(line);if(x&&result.length<50000)result.push(x)};
+ try{
+  for(;;){
+   const item=await reader.read();
+   if(item.done)break;
+   if(job!==busy||result.length>=50000){await reader.cancel();return}
+   size+=item.value.length;
+   if(size>300000000){await reader.cancel();throw Error('large')}
+   const lines=(partial+item.value).split('\n');partial=lines.pop().slice(-8192);
+   for(const line of lines)consume(line);
+  }
+  consume(partial);
+ }finally{reader.releaseLock()}
+}
+async function loadFiles(files){
+ if(!files.length)return;
+ const current=++busy;
+ $('status').textContent='正在本机分析…';
+ let all=[],errors=0;
+ for(const f of files){
+   if(current!==busy)return;
+   try{await ingest(f,all,current)}catch(e){errors++}
+ }
+ if(current!==busy)return;
+ data=all;
+ $('source').textContent='日志中的慢事件';
+ $('status').textContent=files.map(f=>f.name).join('、').slice(0,200)+'　·　有效记录 '+num(data.length)+' 条'+(all.length>=50000?'，仅保留前五万条':'')+(errors?'。有 '+errors+' 个文件未能完整读取。请检查压缩格式或拆分过大的日志。':'');
+ $('filters').firstElementChild.click();
+}
+$('file').onchange=e=>{const a=Array.from(e.target.files);e.target.value='';loadFiles(a)};
+window.ondragover=e=>{e.preventDefault();document.body.classList.add('over')};
+window.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('over')};
+window.ondrop=e=>{e.preventDefault();document.body.classList.remove('over');loadFiles(Array.from(e.dataTransfer.files))};
+</script></body></html>

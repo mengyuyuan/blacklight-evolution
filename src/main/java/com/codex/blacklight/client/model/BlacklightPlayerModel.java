@@ -72,6 +72,8 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     private boolean rightBiological,leftBiological;
     private AbstractClientPlayer renderedPlayer;
     private float renderPartial,footSkinWeight;
+    private final SkinFrame skinFrame=new SkinFrame();
+    private long skinGeneration;
     private final Vector3f vertexPoint=new Vector3f(), vertexOther=new Vector3f(), vertexPosition=new Vector3f(), vertexNormal=new Vector3f(), vertexFirstNormal=new Vector3f();
     public BlacklightPlayerModel(ModelPart root, boolean slim) {
         super(root, slim);
@@ -239,15 +241,22 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             authoredParts.restore();
         if(matrices==null){super.renderToBuffer(stack,out,light,overlay,color);return;}
         int count=mercerFrame==null?matrices.length:mercerFrame.skin().length;
+        var client=net.minecraft.client.Minecraft.getInstance();
+        // In first person our body can be a shadow-only draw. Do not populate an unused position cache.
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        boolean share=mercerFrame==null && renderedPlayer!=null
+                && (client.getCameraEntity()!=renderedPlayer || !client.options.getCameraType().isFirstPerson())
+                && com.codex.blacklight.client.ShaderPackCompat.active();
+        long previousGeneration=skinGeneration;
+        skinGeneration=skinFrame.begin(com.codex.blacklight.client.ShaderPackCompat.renderFrame(),
+                renderedPlayer==null?-1:renderedPlayer.getId(),footSkinWeight,matrices,share);
         if(mercerFrame==null){
             if(scratchSkinMatrices==null||scratchSkinMatrices.length!=count){
                 scratchSkinMatrices=new Matrix4f[count];scratchSkinNormals=new Matrix3f[count];
                 for(int i=0;i<count;i++){scratchSkinMatrices[i]=new Matrix4f();scratchSkinNormals[i]=new Matrix3f();}
             }
-            for(int i=0;i<count;i++){
-                scratchSkinMatrices[i].set(matrices[i]).mul(bindInverse[i]);
-                scratchSkinNormals[i].set(scratchSkinMatrices[i]).invert().transpose();
-            }
+            if(skinGeneration==0 || previousGeneration!=skinGeneration)
+                skinFrame.prepare(matrices,bindInverse,scratchSkinMatrices,scratchSkinNormals,shadow && !share);
             skinMatrices=scratchSkinMatrices;skinNormals=scratchSkinNormals;
         }else{
             if(scratchSkinNormals==null||scratchSkinNormals.length!=count){
@@ -259,12 +268,15 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         }
         stack.pushPose();BlacklightBoneRendering.skeletonFrame(stack);
         try {
-            if(renderedPlayer!=null)com.codex.blacklight.client.renderer.QuillReception.captureBack(renderedPlayer,stack,matrices());
-            com.codex.blacklight.client.renderer.ConsumeTrauma.sampleActor(renderedPlayer,stack,matrices(),skinMatrices,renderPartial);
-            if(renderedPlayer!=null&&renderedPlayer.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL).kind()>=0)
-                com.codex.blacklight.client.renderer.DevastatorEffectRenderer.captureBody(renderedPlayer,stack,matrices());
-            if(renderedPlayer!=null)
-                com.codex.blacklight.client.renderer.WallRunStreamlineRenderer.captureBody(renderedPlayer,stack,matrices(),renderPartial);
+            // All four consumers need a world camera and reject the shadow pass.
+            if(!shadow){
+                if(renderedPlayer!=null)com.codex.blacklight.client.renderer.QuillReception.captureBack(renderedPlayer,stack,matrices());
+                com.codex.blacklight.client.renderer.ConsumeTrauma.sampleActor(renderedPlayer,stack,matrices(),skinMatrices,renderPartial);
+                if(renderedPlayer!=null&&renderedPlayer.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL).kind()>=0)
+                    com.codex.blacklight.client.renderer.DevastatorEffectRenderer.captureBody(renderedPlayer,stack,matrices());
+                if(renderedPlayer!=null)
+                    com.codex.blacklight.client.renderer.WallRunStreamlineRenderer.captureBody(renderedPlayer,stack,matrices(),renderPartial);
+            }
             if(mercerFrame!=null) {
                 MercerPlayerMesh.get().render(this,renderedPlayer,renderPartial,stack,out,light,overlay,color,
                         skinMatrices,skinNormals,rightBiological,leftBiological);
@@ -364,8 +376,16 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             legJoint=right?legRBone:legLBone;
             kneeJoint=right?kneeRBone:kneeLBone;
         }
+        trackJoint(first);
+        trackJoint(second);
+        if(footFactor>0){trackJoint(legJoint);trackJoint(kneeJoint);}
         out.add(new BakedVertex(-p.x,1.501F-p.y,p.z,-nx,-ny,nz,textureU/64,textureV/64,
                 first,second,weight.secondWeight(),legJoint,kneeJoint,footFactor));
+    }
+    // Jacket panels may be baked lazily after this draw's body has already been prepared.
+    private void trackJoint(int joint){
+        if(skinFrame.include(joint) && skinMatrices!=null && skinMatrices==scratchSkinMatrices)
+            SkinFrame.prepareJoint(joint,matrices,bindInverse,scratchSkinMatrices,scratchSkinNormals);
     }
     // Match the back face's exact rows and bone weights. A small offset keeps the
     // print above the leather but below the seams. Transparent margins clear the hood.
@@ -465,28 +485,50 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         var pose = last.pose();
         float[] xyz = verts.xyz;
         int offset = 0;
-        for (var v : verts.positions) {
-            int first=v.first, second=v.second;
-            float weight=v.secondWeight;
-            if (footSkinWeight>0 && v.footFactor>0) {
-                first=v.legJoint;
-                second=v.kneeJoint;
-                weight=v.footFactor*footSkinWeight;
+        float[] local=null;
+        if(skinGeneration!=0){
+            if(verts.local==null)verts.local=new float[xyz.length];
+            local=verts.local;
+        }
+        if(local!=null && verts.generation==skinGeneration && verts.spread==spread && verts.flap==flap) {
+            for(int at=0;at<xyz.length;at+=3) {
+                pose.transformPosition(local[at],local[at+1],local[at+2],vertexPosition);
+                xyz[at]=vertexPosition.x;
+                xyz[at+1]=vertexPosition.y;
+                xyz[at+2]=vertexPosition.z;
             }
-            float x=v.px, y=v.py, z=v.pz;
-            if (spread>0) {
-                float open=spread*HoodedJacket.hem((1.501F-y)*16);
-                x+=open*flap*.052F;
-                y+=open*.046F;
-                z+=open*(z<0?-.046F:.061F);
+        } else {
+            for (var v : verts.positions) {
+                int first=v.first, second=v.second;
+                float weight=v.secondWeight;
+                if (footSkinWeight>0 && v.footFactor>0) {
+                    first=v.legJoint;
+                    second=v.kneeJoint;
+                    weight=v.footFactor*footSkinWeight;
+                }
+                float x=v.px, y=v.py, z=v.pz;
+                if (spread>0) {
+                    float open=spread*HoodedJacket.hem((1.501F-y)*16);
+                    x+=open*flap*.052F;
+                    y+=open*.046F;
+                    z+=open*(z<0?-.046F:.061F);
+                }
+                var position=skinMatrices[first].transformPosition(vertexPosition.set(x,y,z));
+                if (first!=second && weight!=0)
+                    position.lerp(skinMatrices[second].transformPosition(vertexOther.set(x,y,z)),weight);
+                if(local!=null){
+                    local[offset]=position.x;
+                    local[offset+1]=position.y;
+                    local[offset+2]=position.z;
+                }
+                pose.transformPosition(position);
+                xyz[offset++]=position.x;
+                xyz[offset++]=position.y;
+                xyz[offset++]=position.z;
             }
-            var position=skinMatrices[first].transformPosition(vertexPosition.set(x,y,z));
-            if (first!=second && weight!=0)
-                position.lerp(skinMatrices[second].transformPosition(vertexOther.set(x,y,z)),weight);
-            pose.transformPosition(position);
-            xyz[offset++]=position.x;
-            xyz[offset++]=position.y;
-            xyz[offset++]=position.z;
+            verts.generation=skinGeneration;
+            verts.spread=spread;
+            verts.flap=flap;
         }
         var normals=verts.normalData;
         int[] slots=page!=null&&directions!=null?verts.normalSlots:null;
@@ -523,7 +565,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         }
         int[] corners=verts.corners;
         if (page!=null) {
-            page.skin(xyz,verts.packed,corners,color,overlay,light);
+            page.skin(xyz,verts.packed,corners,corners.length,color,overlay,light,verts.uv);
             return;
         }
         for (int i=0; i<corners.length; i+=4) {

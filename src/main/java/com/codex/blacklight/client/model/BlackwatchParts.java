@@ -21,6 +21,7 @@ final class BlackwatchParts {
     private final boolean fineTrim,smallTrim,shadowTrim,weaponFitting;
     private final BlackwatchParts[] distantChildren,shadowChildren,massedChildren;
     private final CrowdDetail.Box[] closedBoxes;
+    private final CrowdDetail.RigidFaces rigidFaces;
 
     private BlackwatchParts(ModelPart part){this(part,false,false);}
     private BlackwatchParts(ModelPart part,boolean equipment,boolean weapon) {
@@ -43,6 +44,10 @@ final class BlackwatchParts {
         distantChildren=java.util.Arrays.stream(children).filter(c->!c.smallTrim).toArray(BlackwatchParts[]::new);
         closedBoxes=new CrowdDetail.Box[cubes.length];
         for(int i=0;i<cubes.length;i++)closedBoxes[i]=CrowdDetail.Box.bake(cubes[i]);
+        int eligible=cubes.length;
+        for(var child:children)
+            if(child.children.length==0 && child.closedBoxes.length==1 && identity(child.part))eligible++;
+        rigidFaces=eligible>=3?new CrowdDetail.RigidFaces():null;
     }
 
     static BlackwatchParts[] collect(Iterable<ModelPart> head,Iterable<ModelPart> body) {
@@ -157,11 +162,12 @@ final class BlackwatchParts {
         }else if(moved)stack.pushPose();
         try{
             if(moved)transform(stack);
+            if(cached && rigidFaces!=null)rigidFaces.begin();
             if(!part.skipDraw){
                 var pose=stack.last();
                 for(int i=0;i<cubes.length;i++){
                     if(cached&&closedBoxes[i]!=null){
-                        closedBoxes[i].draw(pose,out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&closedBoxes[i].opaque(),sun);
+                        closedBoxes[i].draw(pose,out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&closedBoxes[i].opaque(),sun,rigidFaces);
                     }else{
                         ShaderQuads.beforeVanilla(out);
                         cubes[i].compile(pose,out,light,overlay,color);
@@ -177,7 +183,7 @@ final class BlackwatchParts {
                         && child.closedBoxes[0] != null && identity(node)) {
                     if (!node.skipDraw) {
                         var box = child.closedBoxes[0];
-                        box.draw(stack.last(),out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&box.opaque(),sun);
+                        box.draw(stack.last(),out,light,overlay,(color>>>16&255)/255F,(color>>>8&255)/255F,(color&255)/255F,(color>>>24)/255F,cull||covered&&box.opaque(),sun,rigidFaces);
                     }
                 } else child.render(stack,out,light,overlay,color,flags);
             }

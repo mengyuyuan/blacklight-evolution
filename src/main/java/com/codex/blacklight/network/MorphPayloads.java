@@ -1,6 +1,7 @@
 package com.codex.blacklight.network;
 
 import java.util.UUID;
+import com.codex.blacklight.disguise.DisguiseLibrary;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -10,6 +11,31 @@ import net.minecraft.util.Mth;
 /** Network payloads for Live Symbiont Morph control, skill activation, and keybind customization. */
 public final class MorphPayloads {
     private MorphPayloads() {}
+
+    /** Server-confirmed edit. Slot -1 toggles a favourite. No client supplies an identity or NBT. */
+    public record LibraryEdit(UUID owner,int revision,int size,int index,int slot,int key) implements CustomPacketPayload {
+        public static final Type<LibraryEdit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("blacklight","library_edit"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,LibraryEdit> STREAM_CODEC = StreamCodec.of(
+                (b,p) -> {
+                    b.writeUUID(p.owner); b.writeVarInt(p.revision); b.writeVarInt(p.size);
+                    b.writeVarInt(p.index); b.writeVarInt(p.slot+1); b.writeVarInt(p.key);
+                },
+                b -> new LibraryEdit(b.readUUID(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt()-1,b.readVarInt()));
+
+        public DisguiseLibrary apply(DisguiseLibrary old) {
+            if(old.revision()!=revision || old.identities().size()!=size || slot < -1)return null;
+            var next=slot<0 ? old.toggleFavorite(revision,index) : old.rebindSkill(revision,index,slot,key);
+            return next.revision()==((revision+1)&Integer.MAX_VALUE) && next.identities().size()==size ? next : null;
+        }
+        @Override public Type<? extends CustomPacketPayload> type(){return TYPE;}
+    }
+
+    public record LibraryRefresh(int revision) implements CustomPacketPayload {
+        public static final Type<LibraryRefresh> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath("blacklight","library_refresh"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,LibraryRefresh> STREAM_CODEC=StreamCodec.of(
+                (b,p) -> b.writeVarInt(p.revision), b -> new LibraryRefresh(b.readVarInt()));
+        @Override public Type<? extends CustomPacketPayload> type(){return TYPE;}
+    }
 
     public record MorphSkillTriggerPayload(int slotIndex, float chargeRatio) implements CustomPacketPayload {
         public static final Type<MorphSkillTriggerPayload> TYPE =

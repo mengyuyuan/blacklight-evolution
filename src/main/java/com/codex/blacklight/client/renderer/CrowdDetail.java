@@ -44,12 +44,41 @@ public final class CrowdDetail {
         float limit=depth*32*1.65F;
         return projection*projection*scaleSquared < limit*limit;
     }
+    /** One rigid part per draw. Only exact axis normals may share a result.
+     * A transformed child and a new pass start a new group, including on the shadow map. */
+    public static final class RigidFaces {
+        private final Vector3f[] normals=new Vector3f[6];
+        private final int[] packed=new int[6];
+        private int seen;
+        public RigidFaces(){
+            for(int i=0;i<6;i++)normals[i]=new Vector3f();
+        }
+        public void begin(){seen=0;}
+        static int axis(Vector3f n){
+            if(n.y==0 && n.z==0 && Math.abs(n.x)==1)return n.x>0?0:1;
+            if(n.x==0 && n.z==0 && Math.abs(n.y)==1)return n.y>0?2:3;
+            if(n.x==0 && n.y==0 && Math.abs(n.z)==1)return n.z>0?4:5;
+            return -1;
+        }
+        Vector3f normal(PoseStack.Pose pose,int axis,Vector3f source){
+            if((seen & (1<<axis))==0) {
+                var result=normals[axis];
+                pose.transformNormal(source,result);
+                packed[axis]=CrowdStream.packNormal(result.x,result.y,result.z);
+                seen|=1<<axis;
+            }
+            return normals[axis];
+        }
+    }
+
     /** A rigid, closed trim or uniform box. Never hold a buffer or actor between draws. */
     public static final class Box {
         private final AuthoredInfectionParts.Face[] faces;
-        private final Vector3f normal=new Vector3f();
+        private final Vector3f scratchNormal=new Vector3f();
+        private final byte[] axes=new byte[6];
         private final Vector3f[] local,posed;
         private final int[] indices=new int[24];
+        private final QuadUv[] uv=new QuadUv[6];
         private boolean solid;
         public boolean opaque(){return solid;}
 
@@ -83,6 +112,10 @@ public final class CrowdDetail {
 
         private Box(java.util.List<AuthoredInfectionParts.Face> source){
             faces=source.toArray(AuthoredInfectionParts.Face[]::new);
+            for(int f=0;f<faces.length;f++){
+                uv[f]=QuadUv.face(faces[f].u(),faces[f].v());
+                axes[f]=(byte)RigidFaces.axis(faces[f].normal());
+            }
             // Positions can be shared across faces. UVs and normals cannot.
             var corners=new java.util.ArrayList<Vector3f>(8);
             int slot=0;
@@ -113,6 +146,10 @@ public final class CrowdDetail {
             draw(pose,out,light,overlay,r,g,b,a,cull,false);
         }
         public void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float r,float g,float b,float a,boolean cull,boolean sun){
+            draw(pose,out,light,overlay,r,g,b,a,cull,sun,null);
+        }
+        public void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float r,float g,float b,float a,
+                         boolean cull,boolean sun,RigidFaces group){
             var stream=ShaderQuads.sink(out);
             int color=CrowdStream.argb(r,g,b,a);
             int tint=stream!=null?CrowdStream.abgr(color):0;
@@ -127,7 +164,9 @@ public final class CrowdDetail {
             }
             for(int f=0;f<faces.length;f++){
                 var face=faces[f];
-                pose.transformNormal(face.normal(),normal);
+                int axis=group==null?-1:axes[f];
+                var normal=axis>=0 ? group.normal(pose,axis,face.normal())
+                        : pose.transformNormal(face.normal(),scratchNormal);
                 if(sun&&solid&&normal.z<-.0001F)continue;
                 if(cull){
                     var first=posed[indices[f*4]];
@@ -137,8 +176,9 @@ public final class CrowdDetail {
                 float[] u=face.u(),v=face.v();
                 if(stream!=null){
                     stream.quad(posed[indices[base]],posed[indices[base+1]],posed[indices[base+2]],posed[indices[base+3]],
-                            tint,overlay,light,CrowdStream.packNormal(normal.x,normal.y,normal.z),
+                            tint,overlay,light,axis>=0?group.packed[axis]:CrowdStream.packNormal(normal.x,normal.y,normal.z),
                             u[0],v[0],u[1],v[1],u[2],v[2],u[3],v[3]);
+                    if(stream instanceof ShaderQuads page)page.authored(uv[f]);
                     continue;
                 }
                 for(int i=0;i<4;i++){
