@@ -63,7 +63,8 @@ public final class PlayerHitEffects {
             if (report.kind()==WeaponCutContact.Kind.SLICE && !metalAt(target,hit.point()))
                 normal=FleshStrike.cutSpray(hit.travel(),hit.point().subtract(target.getBoundingBox().getCenter()));
             if ((metalAt(target,hit.point()) || normal.lengthSqr() < 1e-8) && hit.normal().lengthSqr() > 1e-8) normal = hit.normal();
-            if(strike==FleshStrike.FIST && move!=null && !metalAt(target,hit.point()))normal=FleshStrike.fistSpray(move,normal);
+            if((strike==FleshStrike.FIST || strike==FleshStrike.MUSCLE) && move!=null && !metalAt(target,hit.point()))
+                normal=FleshStrike.fistSpray(move,normal);
             if(strike==FleshStrike.HAMMER && hit.edge().equals("hammer-floor-press"))style=InfectedAttackStyle.BURST;
             boolean lightLash=move!=null && move.lightLash();
             if(lightLash && !metalAt(target,hit.point())){

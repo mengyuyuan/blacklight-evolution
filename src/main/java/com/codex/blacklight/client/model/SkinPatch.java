@@ -21,8 +21,13 @@ final class SkinPatch {
 
     final BakedVertex[] positions, normals;
     final int[] corners, packed;
+    final com.codex.blacklight.client.renderer.QuadUv[] uv;
     final float[] xyz, normalData;
     int[] normalSlots;
+    // Model-space positions only. The draw matrix, material, visibility and normals stay pass-local.
+    float[] local;
+    long generation;
+    float spread, flap;
 
     /** Patches sharing a skeleton and a pose can also share their transformed
      * directions. UV seams and colours stay local to each patch. The caller
@@ -50,6 +55,7 @@ final class SkinPatch {
             corners[at++] = Float.floatToRawIntBits(v.u);
             corners[at++] = Float.floatToRawIntBits(v.v);
         }
+        uv = com.codex.blacklight.client.renderer.QuadUv.skin(corners);
         positions = new BakedVertex[pos.size()];
         normals = new BakedVertex[dir.size()];
         for (int i=0; i<vertices.size(); i++) {

@@ -48,9 +48,49 @@ final class GroundSpikePin {
         }
     }
     static boolean held(LivingEntity entity){return entity instanceof Mob mob&&HELD.containsKey(mob);}
-    static void forget(Mob mob){HELD.remove(mob);}
-    static void unload(net.minecraft.server.level.ServerLevel level){HELD.keySet().removeIf(m->m.level()==level);}
-    static void clearAll(){HELD.clear();}
+    static void forget(Mob mob){
+        var hold=HELD.remove(mob);
+        if(hold!=null && mob.isNoAi() && mob.getY()>hold.feet().y+.001
+                && mob.position().distanceToSqr(hold.feet())<=.68*.68)
+            PassiveImpactFall.start(mob,Vec3.ZERO);
+    }
+    private record Drop(Vec3 feet, long release) {}
+    private static final Map<Mob,Drop> LANDINGS=new java.util.WeakHashMap<>();
+
+    // Only the lead victim can add a landing accent. Releasing over a pit or a
+    // removed support must not play a thud in thin air.
+    static void watchLanding(LivingEntity target) {
+        if (!(target instanceof Mob mob)) return;
+        var hold=HELD.get(mob);
+        if (hold!=null) LANDINGS.put(mob,new Drop(hold.feet(),hold.release()));
+    }
+    static void landing(Mob mob) {
+        if (LANDINGS.isEmpty()) return;
+        var drop=LANDINGS.get(mob);
+        if (drop==null) return;
+        long age=mob.level().getGameTime()-drop.release();
+        if (age>14 || !mob.isAlive() || mob.isRemoved() || mob.isPassenger() || mob.isInWater()
+                || mob.position().distanceToSqr(drop.feet())>4 || age<0 && !held(mob)) {
+            LANDINGS.remove(mob);return;
+        }
+        if (age<0 || held(mob) || !mob.onGround()) return;
+        LANDINGS.remove(mob);
+        var level=(net.minecraft.server.level.ServerLevel)mob.level();
+        var feet=mob.position();
+        var hit=level.clip(new net.minecraft.world.level.ClipContext(feet.add(0,.08,0),feet.add(0,-.16,0),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,mob));
+        if (!ClawSpikeField.supported(hit)) return;
+        var floor=level.getBlockState(hit.getBlockPos());
+        level.playSound(null,feet.x,feet.y,feet.z,floor.getSoundType(level,hit.getBlockPos(),mob).getFallSound(),
+                net.minecraft.sounds.SoundSource.HOSTILE,.69F,.85F);
+        level.sendParticles(new net.minecraft.core.particles.BlockParticleOption(
+                net.minecraft.core.particles.ParticleTypes.BLOCK,floor),feet.x,feet.y+.04,feet.z,5,.18,.04,.18,.06);
+    }
+    static void unload(net.minecraft.server.level.ServerLevel level){
+        HELD.keySet().removeIf(m->m.level()==level);LANDINGS.keySet().removeIf(m->m.level()==level);
+    }
+    static void clearAll(){HELD.clear();LANDINGS.clear();}
 
     private static boolean clearFor(Mob mob,Vec3 feet) {
         var body=mob.getBoundingBox().move(feet.subtract(mob.position()));
@@ -67,9 +107,13 @@ final class GroundSpikePin {
                 ||!mob.level().getBlockCollisions(mob,support).iterator().hasNext()){
             forget(mob);return false;
         }
-        double lift=.34*Math.min(1,(now-hold.start())/3.0);
+        double lift=SkillImpact.pinLift(now-hold.start(),hold.release()-now,mob.getBbHeight());
         Vec3 feet=hold.feet(),at=feet.add(0,lift,0);
-        if(!clearFor(mob,at))at=feet;
+        // Test the path as well as the endpoint for tiny mobs underneath thin geometry.
+        var swept=mob.getBoundingBox().move(feet.subtract(mob.position())).expandTowards(0,lift,0);
+        if(mob.level().getBlockCollisions(mob,swept).iterator().hasNext()){
+            at=feet;LANDINGS.remove(mob);
+        }
         if(clearFor(mob,at)){
             mob.setPos(at.x,at.y,at.z);
         }else{

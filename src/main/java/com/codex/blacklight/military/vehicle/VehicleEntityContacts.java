@@ -22,6 +22,7 @@ public final class VehicleEntityContacts {
         if(entities.isEmpty())return List.of();
         var shapes=new ArrayList<VoxelShape>(entities.size());
         for(var other:entities){
+            if(com.codex.blacklight.combat.ThrownContact.swept(mover,other))continue;
             MilitaryVehicle vehicle=other instanceof MilitaryVehicle parent?parent:
                     other instanceof VehicleHullPart part?part.getParent():null;
             VoxelShape shape;

@@ -159,11 +159,12 @@ public final class HelicopterModel {
     public void render(PoseStack stack,VertexConsumer out,int light,int overlay,List<Dent> dents){
         // Rigid, undamaged geometry only. Dents need the per-bone vertex decorator.
         if(dents.isEmpty()){
-            if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
+            if(renderParts!=null&&com.codex.blacklight.client.renderer.ShaderQuads.vehicleConsumer(out)){
                 try(var page=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                     if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
                         boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
-                        for(var part:renderParts)part.draw(stack,out,light,overlay,1,1,1,1,far,false);
+                        boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
+                        for(var part:renderParts)part.drawHull(stack,out,light,overlay,far,cull);
                         return;
                     }
                 }

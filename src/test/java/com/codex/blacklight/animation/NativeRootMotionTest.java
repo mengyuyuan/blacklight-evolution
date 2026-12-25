@@ -8,6 +8,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeRootMotionTest {
+    @Test void aMultiTickRushCannotReenterTheContactFaceWhileSliding() {
+        var body=new net.minecraft.world.phys.AABB(-1,-1,-1,1,1,1);
+        var start=new Vec3(.4,0,-2);
+        var edge=start.add(NativeRootMotion.stopAtBody(body,start,new Vec3(0,0,1.8)));
+        assertEquals(-1,edge.z,1e-7);
+        assertEquals(new Vec3(.1,0,0),NativeRootMotion.stopAtBody(body,edge,new Vec3(.1,0,.15)));
+        assertEquals(new Vec3(0,0,-.3),NativeRootMotion.stopAtBody(body,edge,new Vec3(0,0,-.3)));
+        assertEquals(new Vec3(0,0,-.2),NativeRootMotion.stopAtBody(body,new Vec3(1,0,.4),new Vec3(-.15,0,-.2)));
+        assertEquals(new Vec3(.2,0,0),NativeRootMotion.stopAtBody(body,new Vec3(0,0,1),new Vec3(.2,0,-.3)));
+        assertEquals(new Vec3(0,0,.1),NativeRootMotion.stopAtBody(body,new Vec3(-1,0,0),new Vec3(.1,0,.1)));
+    }
+
     private static MatrixMotionClip motion() {
         var json = new JsonObject();
         json.addProperty("format", "MATRIX");

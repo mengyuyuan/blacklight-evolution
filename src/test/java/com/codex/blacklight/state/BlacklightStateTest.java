@@ -88,26 +88,73 @@ class BlacklightStateTest {
     }
 
     @Test
-    void biomassIsClampedAndCannotOverspend() {
-        BlacklightState state = new BlacklightState();
+    void biomassCanExceedTheOldCapAndCannotBeOverspent() {
+        var state = new BlacklightState();
         state.infect();
         state.addBiomass(5000);
-        assertEquals(BlacklightState.MAX_BIOMASS, state.getBiomass());
-        assertFalse(state.spendBiomass(1001));
+        assertEquals(5250,state.getBiomass());
+        assertFalse(state.spendBiomass(5251));
+        assertFalse(state.spendBiomass(-4));
         assertTrue(state.spendBiomass(300));
-        assertEquals(700, state.getBiomass());
+        assertEquals(4950,state.getBiomass());
     }
 
     @Test
-    void rewardsAndAlertSaturateWithoutIntegerOverflow() {
+    void integerSizedRewardsDoNotOverflowOrEraseBiomass() {
         BlacklightState state=new BlacklightState();state.infect();
         state.addBiomass(Integer.MAX_VALUE);
-        assertEquals(BlacklightState.MAX_BIOMASS,state.getBiomass());
+        assertEquals("2147483897",state.biomassBalance().toString());
         state.addEvolutionPoints(100);state.addEvolutionPoints(Integer.MAX_VALUE);
         assertEquals(Integer.MAX_VALUE,state.getEvolutionPoints());
         state.raiseAlert(30);state.raiseAlert(Integer.MAX_VALUE);assertEquals(100,state.getAlert());
         state.addBiomass(Integer.MIN_VALUE);state.addEvolutionPoints(Integer.MIN_VALUE);state.raiseAlert(Integer.MIN_VALUE);
-        assertEquals(0,state.getBiomass());assertEquals(0,state.getEvolutionPoints());assertEquals(0,state.getAlert());
+        assertEquals(249,state.getBiomass());assertEquals(0,state.getEvolutionPoints());assertEquals(0,state.getAlert());
+        state.addBiomass(-300);assertEquals(0,state.getBiomass());
+    }
+
+    @Test void oldNumericSavesAndBalancesLargerThanLongRoundTrip(){
+        var old=JsonParser.parseString("{\"infected\":true,\"biomass\":1000}");
+        var state=BlacklightState.CODEC.parse(JsonOps.INSTANCE,old).result().orElseThrow();
+        assertEquals(1000,state.getBiomass());
+        state.addBiomass(31);
+        var saved=BlacklightState.CODEC.encodeStart(JsonOps.INSTANCE,state).result().orElseThrow();
+        assertTrue(saved.getAsJsonObject().get("biomass").getAsJsonPrimitive().isNumber());
+        assertEquals(1031,BlacklightState.CODEC.parse(JsonOps.INSTANCE,saved).result().orElseThrow().getBiomass());
+        var huge=java.math.BigInteger.ONE.shiftLeft(148).add(java.math.BigInteger.TEN);
+        saved.getAsJsonObject().addProperty("biomass",huge.toString());
+        state=BlacklightState.CODEC.parse(JsonOps.INSTANCE,saved).result().orElseThrow();
+        assertTrue(state.hasBiomass(Integer.MAX_VALUE));
+        assertTrue(state.spendBiomass(777));
+        state.infect();
+        state.addBiomass(10);
+        var nbt=BlacklightState.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,state).result().orElseThrow();
+        var restored=BlacklightState.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE,nbt).result().orElseThrow();
+        assertEquals(huge.subtract(java.math.BigInteger.valueOf(767)),restored.biomassBalance());
+        restored.cure();
+        assertEquals(java.math.BigInteger.ZERO,restored.biomassBalance());
+    }
+
+    @Test void biomassWireUsesLegacyVarIntWhenPossibleAndLeavesNextFieldAligned(){
+        var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            for(var n:java.util.List.of(java.math.BigInteger.ZERO,java.math.BigInteger.valueOf(1000),
+                    java.math.BigInteger.valueOf(Integer.MAX_VALUE),java.math.BigInteger.ONE.shiftLeft(31),
+                    java.math.BigInteger.ONE.shiftLeft(120).add(java.math.BigInteger.valueOf(321)))) {
+                buf.clear();
+                BlacklightStateStreamCodec.writeBiomass(buf,n);
+                buf.writeVarInt(18000);
+                if(n.bitLength()<=31) {
+                    assertEquals(n.intValue(),buf.readVarInt());
+                    buf.readerIndex(0);
+                }
+                assertEquals(n,BlacklightStateStreamCodec.readBiomass(buf));
+                assertEquals(18000,buf.readVarInt());
+                assertEquals(0,buf.readableBytes());
+            }
+            buf.clear();
+            buf.writeVarInt(-1);buf.writeVarInt(50);buf.writeByte(1);
+            assertThrows(IllegalArgumentException.class,()->BlacklightStateStreamCodec.readBiomass(buf));
+        } finally {buf.release();}
     }
 
     @Test

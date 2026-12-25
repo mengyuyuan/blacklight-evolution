@@ -1,5 +1,10 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
+
 import com.codex.blacklight.client.BlacklightUi;
 import com.codex.blacklight.client.ManualReader;
 import com.codex.blacklight.power.PowerForm;
@@ -40,6 +45,9 @@ public final class FieldManualScreen extends Screen {
     private final java.util.Map<String,List<ManualRecipe>> recipes = new java.util.HashMap<>();
     private EditBox search;
     private TutorialButton menu, extras;
+    private final MenuMotion sections = new MenuMotion();
+    private final MenuMotion pages = new MenuMotion();
+    private final MenuMotion cueMotion = new MenuMotion();
     private Tab tab;
     private String id, query = "";
     private int cursor, rail, top, line, listTop, listOffset, listMax, textOffset, textMax;
@@ -286,11 +294,15 @@ public final class FieldManualScreen extends Screen {
         tooltip = null;
         targets.clear();
         scrubW = 0;
+        sections.frame(tab);
+        pages.frame(rows.isEmpty() ? null : rows.get(cursor).id);
         backdrop(g, width, height);
         if (top < 37) g.fill(0, top - 4, width, height, INK);
         g.fill(5, top - 4, width - 5, top - 3, LINE);
         var tabButton = tabs.get(tab.ordinal());
-        g.fill(tabButton.getX(), top - 4, tabButton.getX() + tabButton.getWidth(), top - 3, RED);
+        int tabX = Math.round(sections.track(tabButton.getX()));
+        g.fill(tabX, top - 5, tabX + tabButton.getWidth(), top - 3, RED);
+        MenuSkin.glint(g,tabX,top-5,tabButton.getWidth(),sections,MenuSkin.AMBER);
         int x = folded() ? 6 : rail + 7;
         if (!rows.isEmpty()) {
             var row = rows.get(cursor);
@@ -322,21 +334,27 @@ public final class FieldManualScreen extends Screen {
             if (!row.group.equals(group)) {
                 group = row.group;
                 if (y >= listTop) {
-                    g.drawString(font, fit(font, group, rail - 21), 11, y - line + (line - 9) / 2, GOLD, false);
-                    if (over(5, Math.max(listTop, y - line), rail - 9, Math.min(y - listTop, line)) && font.width(group) > rail - 21) tooltip = group;
+                    MenuSkin.ribbon(g,6,y-line,rail-10,line-1,.57F);
+                    MenuSkin.icon(g,tab==Tab.LESSONS?28:10,8,y-line+(line-13)/2,13,true);
+                    MenuSkin.label(g,font,group,24,y-line+(line-9)/2,rail-31,GOLD);
+                    if (over(5, Math.max(listTop, y - line), rail - 9, Math.min(y - listTop, line)) && font.width(group) > rail - 31) tooltip = group;
                 }
             }
             if (y < listTop - line) continue;
             if (y > height - 5) break;
             boolean hover = mouseY >= listTop && over(5, y, rail - 9, line);
             if (hover || i == cursor) {
-                g.fill(6, y, rail - 4, y + line - 1, i == cursor ? 0xFF512B32 : 0xFF33333D);
+                MenuSkin.plate(g,6,y,rail-10,line-1,i==cursor?MenuSkin.SELECTED:MenuSkin.INACTIVE);
+                if(i==cursor)MenuSkin.glint(g,6,y,rail-10,pages,MenuSkin.SCARLET);
                 if (i == cursor) g.fill(6, y, 8, y + line - 1, RED);
             }
             int left = 12;
-            if (row.lesson != null && line >= 18 && row.lesson.form() != PowerForm.NONE) {
-                BlacklightUi.emblem(g, row.lesson.form(), left - 2, y + 2, 15);
-                left += 17;
+            String action = row.lesson != null ? row.lesson.id()
+                    : tab == Tab.KEYS && !row.links.isEmpty() ? row.links.get(0) : "";
+            if (!action.isEmpty()) {
+                int icon = Math.min(18, line - 2);
+                SkillArt.draw(g, action, left - 2, y + (line-icon)/2, icon, i == cursor || hover);
+                left += icon + 1;
             }
             int max = rail - left - 8;
             if (hover && font.width(row.title) > max) tooltip = row.title;
@@ -352,6 +370,8 @@ public final class FieldManualScreen extends Screen {
         int w = right - pad - body;
         int bottom = height - 29;
         BlacklightUi.panel(g, x, top, right, bottom);
+        MenuSkin.ribbon(g,x+1,top+1,right-x-2,26,.7F);
+        MenuSkin.glint(g,x,top,right-x,pages,MenuSkin.SCARLET);
         int y = top + 7 - textOffset;
         g.enableScissor(x, top + 1, right, bottom - 1);
         if (!row.binding.isEmpty()) {
@@ -359,7 +379,7 @@ public final class FieldManualScreen extends Screen {
         }
         y = lines(g, row.title, body, y, w, TEXT, 13) + 3;
         g.fill(body, y, right - pad, y + 1, LINE);
-        g.fill(body, y, body + Math.min(28, w), y + 1, RED);
+        g.fill(body, y, body + Math.min(Math.round(48*pages.focus()), w), y + 1, RED);
         y += 8;
         int column = 0;
         int cols = w >= 270 && row.links.size() >= 2 ? 2 : 1;
@@ -433,6 +453,10 @@ public final class FieldManualScreen extends Screen {
         action(g, x, height - 25, 28, 19, "<", () -> select(cursor - 1), false);
         action(g, right - 28, height - 25, 28, 19, ">", () -> select(cursor + 1), false);
         g.drawCenteredString(font, (cursor + 1) + "  /  " + rows.size(), (x + right) / 2, height - 19, MUTED);
+        int center=(x+right)/2;
+        g.fill(center-28,height-8,center+28,height-7,LINE);
+        int offset=Math.round(pages.track(rows.size()<=1?0:50F*cursor/(rows.size()-1)));
+        g.fill(center-28+offset,height-8,center-22+offset,height-7,RED);
     }
 
     private void drawLesson(GuiGraphics g, Row row, int x) {
@@ -467,6 +491,13 @@ public final class FieldManualScreen extends Screen {
         }
         targets.add(new Target(x, y, videoWidth, videoHeight, player::toggle));
         int active = lesson.index(player.position());
+        cueMotion.frame(lesson.cues().get(active));
+        MenuSkin.corners(g,x,y,x+videoWidth,y+videoHeight,player.paused()?MenuSkin.AMBER:0xFFB87575);
+        MenuSkin.glint(g,x,y,videoWidth,pages,MenuSkin.SCARLET);
+        if (player.paused()) {
+            g.fill(x+4,y+4,x+20,y+20,0xDA14141B);
+            MenuSkin.icon(g,29,x+4,y+4,16,true);
+        }
         int duration = Math.max(1, player.duration());
         int pos = player.position();
         scrubY = y + videoHeight;
@@ -485,7 +516,8 @@ public final class FieldManualScreen extends Screen {
         int h = small ? 14 : 18;
         var cue = lesson.cues().get(active);
         String cueText = cue.line();
-        g.fill(x, sy, x + videoWidth, sy + h, 0xFF39272C);
+        MenuSkin.plate(g,x,sy,videoWidth,h,MenuSkin.RUBY);
+        MenuSkin.glint(g,x,sy,videoWidth,cueMotion,MenuSkin.AMBER);
         g.fill(x, sy, x + 2, sy + h, RED);
         if (font.width(cueText) > videoWidth - 8 && !cue.keys().isEmpty()) cueText = cue.chord();
         g.drawCenteredString(font, fit(font, cueText, videoWidth - 7), x + videoWidth / 2, sy + (h - 9) / 2, GOLD);
@@ -531,10 +563,11 @@ public final class FieldManualScreen extends Screen {
         g.enableScissor(left, y + 1, right, bottom);
         int py = y + 6 - textOffset;
         String progress = (active + 1) + " / " + lesson.cues().size();
-        if (lesson.form() != PowerForm.NONE && w >= 123) {
-            BlacklightUi.emblem(g, lesson.form(), x - 1, py - 3, 15);
-            String form = Component.translatable("upgrade.blacklight." + lesson.form().id()).getString();
-            g.drawString(font, fit(font, form, w - font.width(progress) - 23), x + 17, py, GOLD, false);
+        if (w >= 104) {
+            SkillArt.draw(g, lesson.id(), x - 1, py - 3, 15, true);
+            String caption = lesson.form() == PowerForm.NONE ? tr("steps")
+                    : Component.translatable("upgrade.blacklight."+lesson.form().id()).getString();
+            g.drawString(font, fit(font, caption, w - font.width(progress) - 23), x + 17, py, GOLD, false);
         } else g.drawString(font, fit(font, tr("steps"), w - font.width(progress) - 6), x, py, GOLD, false);
         g.drawString(font, progress, right - 7 - font.width(progress), py, MUTED, false);
         py += 15;
@@ -552,7 +585,13 @@ public final class FieldManualScreen extends Screen {
             if (y2 > y1) {
                 var hit = new Target(x - 1, y1, w + 1, y2 - y1, () -> player.seek(cue.at()));
                 targets.add(hit);
-                g.fill(x - 1, py, x + w, py + h - 1, chosen ? 0xFF502B32 : hit.inside(mouseX,mouseY) ? 0xFF3D343F : 0xFF292B33);
+                MenuSkin.plate(g,x-1,py,w+1,h-1,chosen?MenuSkin.SELECTED:MenuSkin.INACTIVE);
+                if(hit.inside(mouseX,mouseY))g.fill(x-1,py,x+w,py+h-1,0x245D5261);
+                if(chosen) {
+                    MenuSkin.glint(g,x-1,py,w+1,cueMotion,MenuSkin.AMBER);
+                    int reach=Math.round((w-1)*cueMotion.focus());
+                    g.fill(x,py+h-2,x+reach,py+h-1,0xFFA35F56);
+                }
                 if (chosen) g.fill(x - 1, py, x + 1, py + h - 1, RED);
                 g.drawString(font, stamp, x + w - font.width(stamp) - 3, py + 3, MUTED, false);
                 int lineY = py + 3;
@@ -593,7 +632,9 @@ public final class FieldManualScreen extends Screen {
         var t = new Target(x, sy, w, Math.min(y + h, end) - sy, run);
         targets.add(t);
         boolean hover = t.inside(mouseX, mouseY);
-        g.fill(x, y, x + w, y + h, hover ? 0xFF674146 : accent ? 0xFF492A30 : 0xFF33313A);
+        MenuSkin.plate(g,x,y,w,h,hover?MenuSkin.SELECTED:accent?MenuSkin.RUBY:MenuSkin.INACTIVE);
+        g.fill(x,y,x+w,y+1,hover?RED:LINE);
+        if(hover)MenuSkin.corners(g,x,y,x+w,y+h,0xFFCD827B);
         if (accent) g.fill(x, y, x + 2, y + h, RED);
         String label = fit(font, name, w - 6);
         if (hover && !label.equals(name)) tooltip = name;

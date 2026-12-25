@@ -11,13 +11,19 @@ final class ShaderVertexPage {
     private ShaderVertexPage() {}
 
     static void encode(int[] vertices,int count,ByteBuffer destination,int stride,int entityBlock,int item){
+        encode(vertices,count,destination,stride,entityBlock,item,null);
+    }
+
+    static void encode(int[] vertices,int count,ByteBuffer destination,int stride,int entityBlock,int item,QuadUv[] uvData){
         if(!destination.isDirect()||destination.isReadOnly()||stride!=54&&stride!=56||count<0||(count&3)!=0
-                ||count>vertices.length/9||count>destination.capacity()/stride)throw new IllegalArgumentException("Invalid vertex page");
+                ||uvData!=null&&count/4>uvData.length||count>vertices.length/9||count>destination.capacity()/stride)throw new IllegalArgumentException("Invalid vertex page");
         long base=MemoryUtil.memAddress0(destination);
         long ids=(long)entityBlock<<32;
         for(int i=0,end=count*9,out=0;i<end;i+=36,out+=stride*4){
-            int tangent=tangent(vertices,i,stride==54);
-            long uv=midpoint(vertices,i+4)&0xffffffffL | (long)midpoint(vertices,i+5)<<32;
+            var basis=uvData==null?null:uvData[i/36];
+            int tangent=basis==null?tangent(vertices,i,stride==54)
+                    :tangent(vertices,i,stride==54,basis.du,basis.dv,basis.eu,basis.ev,basis.scale);
+            long uv=basis==null?(midpoint(vertices,i+4)&0xffffffffL | (long)midpoint(vertices,i+5)<<32):basis.midpoint;
             long d=base+out;
             emit(d,vertices,i,ids,item,uv,tangent);
             emit(d+stride,vertices,i+9,ids,item,uv,tangent);
@@ -55,14 +61,18 @@ final class ShaderVertexPage {
     /** Solve the texture basis on the first triangle. Vertex normals are retained
      * per corner. The sign uses the tangent cross normal convention of the writer. */
     static int tangent(int[] v,int i,boolean zeroSentinel){
-        float x=intBitsToFloat(v[i]),y=intBitsToFloat(v[i+1]),z=intBitsToFloat(v[i+2]);
-        float ax=intBitsToFloat(v[i+9])-x,ay=intBitsToFloat(v[i+10])-y,az=intBitsToFloat(v[i+11])-z;
-        float bx=intBitsToFloat(v[i+18])-x,by=intBitsToFloat(v[i+19])-y,bz=intBitsToFloat(v[i+20])-z;
         float u=intBitsToFloat(v[i+4]),w=intBitsToFloat(v[i+5]);
         float du=intBitsToFloat(v[i+13])-u,dv=intBitsToFloat(v[i+14])-w;
         float eu=intBitsToFloat(v[i+22])-u,ev=intBitsToFloat(v[i+23])-w;
         float area=du*ev-eu*dv;
         float scale=area==0?1f:1f/area;
+        return tangent(v,i,zeroSentinel,du,dv,eu,ev,scale);
+    }
+
+    private static int tangent(int[] v,int i,boolean zeroSentinel,float du,float dv,float eu,float ev,float scale){
+        float x=intBitsToFloat(v[i]),y=intBitsToFloat(v[i+1]),z=intBitsToFloat(v[i+2]);
+        float ax=intBitsToFloat(v[i+9])-x,ay=intBitsToFloat(v[i+10])-y,az=intBitsToFloat(v[i+11])-z;
+        float bx=intBitsToFloat(v[i+18])-x,by=intBitsToFloat(v[i+19])-y,bz=intBitsToFloat(v[i+20])-z;
         float tx=(ev*ax-dv*bx)*scale,ty=(ev*ay-dv*by)*scale,tz=(ev*az-dv*bz)*scale;
         float inv=inverseLength(tx,ty,tz);
         tx*=inv;ty*=inv;tz*=inv;

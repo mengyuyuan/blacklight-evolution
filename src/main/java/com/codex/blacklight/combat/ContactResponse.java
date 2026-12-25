@@ -19,7 +19,7 @@ public final class ContactResponse {
     }
     // The stock and contextual SoundType use the same hit events for related blocks.
     // Providers with a custom impact retain their actual hit sound.
-    static Surface material(String key) {
+    public static Surface material(String key) {
         return switch(key) {
             case "block.wood.hit","block.bamboo.hit","block.bamboo_wood.hit","block.nether_wood.hit",
                  "block.cherry_wood.hit","block.stem.hit","block.ladder.hit","block.scaffolding.hit",

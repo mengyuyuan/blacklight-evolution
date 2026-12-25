@@ -14,7 +14,7 @@ public final class BlockThrowCollision {
  }
  public static boolean hurt(EntityHitResult hit,net.minecraft.world.damagesource.DamageSource source,float amount){
   var body=AnimatedHurtBody.of(hit.getEntity());
-  return hit instanceof AnimatedHit posed&&body!=null?body.hurtAt(source,amount,posed.contact()):hit.getEntity().hurt(source,amount);
+  return hit instanceof AnimatedHit posed&&body!=null?body.hurtAt(source,amount,posed.contact()):GuardContact.direct(hit.getEntity(),source,amount)==GuardContact.BODY;
  }
  /** Never let a sweep query synchronously load a missing neighbouring chunk. */
  public static boolean loaded(Level level,Vec3 a,Vec3 b,Vec3 half){
@@ -43,6 +43,21 @@ public final class BlockThrowCollision {
   return best;
  }
  public static EntityHitResult entity(Level level,Entity owner,Vec3 a,Vec3 b,Vec3 half,java.util.function.Predicate<Entity> allowed){
+  EntityHitResult best=living(level,owner,a,b,half,allowed);
+  double distance=best==null?Double.POSITIVE_INFINITY:a.distanceToSqr(best.getLocation());
+  var query=new AABB(a,b).inflate(half.x+.000001,half.y+.000001,half.z+.000001);
+  for(var craft:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,query,allowed::test)){
+   for(var box:com.codex.blacklight.military.aircraft.HelicopterSkinContact.boxes(craft)){
+    if(!query.intersects(box.bounds))continue;
+    var hit=box.sweepBox(a,b,half);
+    if(hit==null)continue;
+    double d=a.distanceToSqr(hit.center());
+    if(d<distance){best=new EntityHitResult(craft,hit.center());distance=d;}
+   }
+  }
+  return best;
+ }
+ static EntityHitResult living(Level level,Entity owner,Vec3 a,Vec3 b,Vec3 half,java.util.function.Predicate<Entity> allowed){
   EntityHitResult best=null;double distance=Double.POSITIVE_INFINITY;
   var query=new AABB(a,b).inflate(half.x+.000001,half.y+.000001,half.z+.000001);
   for(var e:CombatTargeting.candidates(owner,query,target->allowed.test(target)||allowedPart(target,allowed))){
@@ -67,15 +82,6 @@ public final class BlockThrowCollision {
    }else for(var shape:CombatTargeting.hitboxes(e)){
     var box=shape.inflate(half.x,half.y,half.z);var hit=box.contains(a)?java.util.Optional.of(a):box.clip(a,b);
     if(hit.isPresent()&&a.distanceToSqr(hit.get())<distance){best=new EntityHitResult(e,hit.get());distance=a.distanceToSqr(hit.get());}
-   }
-  }
-  for(var craft:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,query,allowed::test)){
-   for(var box:com.codex.blacklight.military.aircraft.HelicopterSkinContact.boxes(craft)){
-    if(!query.intersects(box.bounds))continue;
-    var hit=box.sweepBox(a,b,half);
-    if(hit==null)continue;
-    double d=a.distanceToSqr(hit.center());
-    if(d<distance){best=new EntityHitResult(craft,hit.center());distance=d;}
    }
   }
   return best;

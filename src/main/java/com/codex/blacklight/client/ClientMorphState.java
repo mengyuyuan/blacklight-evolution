@@ -19,6 +19,38 @@ import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 /** Client-side live symbiont body tracking and skill cooldown mirror. Reset via ClientSessionCleanup. */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientMorphState {
+    private static com.codex.blacklight.disguise.DisguiseLibrary pendingRepair;
+    private static long retryNs;
+
+    public static void acceptLibraryEdit(MorphPayloads.LibraryEdit edit) {
+        var p=Minecraft.getInstance().player;
+        if(p==null || !p.getUUID().equals(edit.owner()))return;
+        var current=com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY);
+        var next=edit.apply(current);
+        if(next==null){
+            if(pendingRepair!=current)requestRepair(current);
+            return;
+        }
+        pendingRepair=null;
+        com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY,next);
+    }
+
+    private static void requestRepair(com.codex.blacklight.disguise.DisguiseLibrary current){
+        pendingRepair=current;
+        retryNs=System.nanoTime()+2_000_000_000L;
+        com.codex.blacklight.forge.PacketDistributor.sendToServer(new MorphPayloads.LibraryRefresh(current.revision()));
+    }
+
+    private static void checkRepair(Minecraft mc) {
+        if(pendingRepair==null)return;
+        var p=mc.player;
+        if(p==null || mc.level==null || com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY)!=pendingRepair){
+            pendingRepair=null;
+            return;
+        }
+        if(System.nanoTime()-retryNs>=0)requestRepair(pendingRepair);
+    }
+
     private record CooldownEntry(long readyAtTick, int durationTicks) {}
 
     private static final Map<UUID, Integer> PLAYER_TO_BODY = new ConcurrentHashMap<>();
@@ -207,6 +239,7 @@ public final class ClientMorphState {
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
+        checkRepair(mc);
         if (mc.level == null) {
             DIMENSION_KEYS.clear();
             return;

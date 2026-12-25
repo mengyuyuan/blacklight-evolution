@@ -209,6 +209,22 @@ public final class ModAttachments {
             "disguise_identity",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseIdentity.EMPTY)
                     .serialize(com.codex.blacklight.disguise.DisguiseIdentity.CODEC).copyOnDeath()
                     .sync(com.codex.blacklight.disguise.DisguiseIdentity.STREAM_CODEC).build());
+    /** setData is synchronous. Suppress only this owner's automatic full library publication
+     * while the confirmed edit is installed. Tracking, initial sync and all other fields stay unchanged. */
+    private static final ThreadLocal<net.minecraft.server.level.ServerPlayer> EDIT_OWNER = new ThreadLocal<>();
+    public static void commitLibraryEdit(net.minecraft.server.level.ServerPlayer player,
+            com.codex.blacklight.disguise.DisguiseLibrary next,
+            com.codex.blacklight.network.MorphPayloads.LibraryEdit edit) {
+        var previous=EDIT_OWNER.get();
+        EDIT_OWNER.set(player);
+        try {
+            setData(player, DISGUISE_LIBRARY, next);
+        } finally {
+            if(previous==null)EDIT_OWNER.remove();else EDIT_OWNER.set(previous);
+        }
+        com.codex.blacklight.forge.PacketDistributor.sendToPlayer(player,edit);
+    }
+
     public static final Supplier<AttachmentType<com.codex.blacklight.disguise.DisguiseLibrary>> DISGUISE_LIBRARY=ATTACHMENTS.register(
             "disguise_library",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseLibrary.EMPTY)
                     .serialize(com.codex.blacklight.disguise.DisguiseLibrary.CODEC).copyOnDeath()
@@ -324,6 +340,7 @@ public final class ModAttachments {
 
     private static void publish(Entity entity, AttachmentType<?> type) {
         if (type.syncCodec() == null || !available(entity)) return;
+        if(type==DISGUISE_LIBRARY.get() && entity==EDIT_OWNER.get())return;
         if (type == BIOMASS_FORM.get() && !com.codex.blacklight.power.BiomassSync.shouldSync(entity)) return;
         String name = ATTACHMENTS.names.get(type);
         if (name == null) throw new IllegalStateException("Unregistered Blacklight attachment");

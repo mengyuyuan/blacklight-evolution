@@ -24,10 +24,15 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
     public MilitaryVehicleRenderer(EntityRendererProvider.Context context,String chassis) {
         super(context);model=new MilitaryVehicleModel(chassis);interior=new com.codex.blacklight.client.vehicle.VehicleViewRendering(model,chassis);shadowRadius=1.5F;
     }
+    private static final ResourceLocation[] SKINS=java.util.Arrays.stream(
+            com.codex.blacklight.military.MilitaryFaction.values())
+            .map(faction->new ResourceLocation("blacklight","textures/entity/military_vehicles_"+faction.id()+".png"))
+            .toArray(ResourceLocation[]::new);
     @Override public ResourceLocation getTextureLocation(MilitaryVehicle entity) {
-        return new ResourceLocation("blacklight","textures/entity/military_vehicles_"+entity.faction().id()+".png");
+        return SKINS[entity.faction().ordinal()];
     }
     @Override public void render(MilitaryVehicle entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light) {
+        long vehicleBegin=System.nanoTime();
         Vec3 at=entity.getPosition(partial);
         var mc=net.minecraft.client.Minecraft.getInstance();
         double distance=at.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition());
@@ -74,10 +79,24 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             interior.render(stack,local?buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))):BattleFrames.solid(buffers,RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,local,view);
         } finally {stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);
+        com.codex.blacklight.client.diagnostics.FrameDiagnostics.vehicle(System.nanoTime()-vehicleBegin);
     }
-    private static double[] sampleTerrainSlope(MilitaryVehicle entity,Vec3 at,float yawDeg){
+    // A stationary distant chassis was probing four columns on every draw. Keep the result for
+    // the current simulation tick only. Never retain a level, a chunk or the map's weak key.
+    private final java.util.WeakHashMap<MilitaryVehicle,Slope> slopes=new java.util.WeakHashMap<>();
+    private static final class Slope {
+        final double[] angles=new double[2];
+        long tick;
+        Vec3 at;
+        float yaw;
+    }
+
+    private double[] sampleTerrainSlope(MilitaryVehicle entity,Vec3 at,float yawDeg){
         var level=entity.level();
         if(level==null)return new double[]{0,0};
+        var sample=slopes.computeIfAbsent(entity,ignored->new Slope());
+        long tick=level.getGameTime();
+        if(sample.tick==tick && at.equals(sample.at) && sample.yaw==yawDeg)return sample.angles;
         double halfL=Math.max(1.0,entity.definition().length()*.38),halfW=Math.max(.8,entity.definition().width()*.42);
         double rad=Math.toRadians(yawDeg),c=Math.cos(rad),s=Math.sin(rad);
         double fY=surfaceHeight(level,at.x+halfL*s,at.y,at.z+halfL*c);
@@ -88,7 +107,12 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
                 ?Mth.clamp(-Math.toDegrees(Math.atan2(fY-rY,2*halfL)),-14,14):0;
         double slopeRoll=Double.isFinite(lY)&&Double.isFinite(rrY)&&Math.abs(rrY-lY)<=1.0
                 ?Mth.clamp(Math.toDegrees(Math.atan2(rrY-lY,2*halfW)),-7,7):0;
-        return new double[]{slopePitch,slopeRoll};
+        sample.tick=tick;
+        sample.at=Double.isFinite(fY) && Double.isFinite(rY) && Double.isFinite(lY) && Double.isFinite(rrY) ? at : null;
+        sample.yaw=yawDeg;
+        sample.angles[0]=slopePitch;
+        sample.angles[1]=slopeRoll;
+        return sample.angles;
     }
     private static double surfaceHeight(Level level,double x,double refY,double z){
         int bx=Mth.floor(x),bz=Mth.floor(z),baseY=Mth.floor(refY);

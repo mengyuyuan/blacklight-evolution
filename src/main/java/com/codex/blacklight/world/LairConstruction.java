@@ -27,10 +27,24 @@ final class LairConstruction {
 
     private LairConstruction(BlockPos entrance, long[] positions, int[] original, int[] target,
                              List<BlockState> palette, List<CompoundTag> hives) {
+        this(entrance,positions,original,target,palette,hives,chunksOf(positions));
+    }
+
+    private static long chunk(long pos) {
+        return ChunkPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
+    }
+
+    private static long[] chunksOf(long[] positions) {
+        var chunks=new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
+        for(long pos:positions) chunks.add(chunk(pos));
+        return chunks.toLongArray();
+    }
+
+    private LairConstruction(BlockPos entrance,long[] positions,int[] original,int[] target,
+                             List<BlockState> palette,List<CompoundTag> hives,long[] chunks) {
         this.entrance = entrance;
         this.positions = positions;
-        this.requiredChunks = Arrays.stream(positions)
-                .map(pos -> ChunkPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4)).distinct().toArray();
+        this.requiredChunks = chunks;
         this.original = original;
         this.target = target;
         this.palette = palette;
@@ -38,22 +52,78 @@ final class LairConstruction {
     }
 
     static LairConstruction plan(BlockPos entrance, Map<Long, Edit> edits, List<CompoundTag> hives) {
-        var states = new LinkedHashMap<BlockState, Integer>();
-        int count = (int) edits.values().stream().filter(edit -> edit.original != edit.target).count();
-        long[] positions = new long[count];
-        int[] original = new int[count], target = new int[count];
-        int i = 0;
-        // Seal the walls and roof before excavating air, as in the original builder.
-        for (boolean air : new boolean[]{false, true}) {
-            for (var entry : edits.entrySet()) {
-                Edit edit = entry.getValue();
-                if (edit.original == edit.target || edit.target.isAir() != air) continue;
-                positions[i] = entry.getKey();
-                original[i] = states.computeIfAbsent(edit.original, key -> states.size());
-                target[i++] = states.computeIfAbsent(edit.target, key -> states.size());
-            }
+        var encoder=new Encoder(entrance,edits,hives);
+        while(!encoder.advance(4096)) { /* tests and small synchronous callers */ }
+        return encoder.finish();
+    }
+
+    /** The source stays frozen for all three passes. Never publish a half-filled journal. */
+    static final class Encoder {
+        private final BlockPos entrance;
+        private final Map<Long,Edit> edits;
+        private final List<CompoundTag> hives;
+        private final Map<BlockState,Integer> states=new LinkedHashMap<>();
+        private final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet chunks =
+                new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
+        private Iterator<? extends Map.Entry<Long,Edit>> iterator;
+        private int pass, count, cursor;
+        private long[] positions;
+        private int[] original,target;
+
+        Encoder(BlockPos entrance,Map<Long,Edit> edits,List<CompoundTag> hives) {
+            this.entrance=entrance;
+            this.edits=edits;
+            this.hives=hives;
+            iterator=entries();
         }
-        return new LairConstruction(entrance, positions, original, target, List.copyOf(states.keySet()), List.copyOf(hives));
+
+        // Consume the primitive cursor immediately. A fast iterator reuses the entry object.
+        private Iterator<? extends Map.Entry<Long,Edit>> entries(){
+            if(edits instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap<Edit> map)
+                return it.unimi.dsi.fastutil.longs.Long2ObjectMaps.fastIterator(map);
+            return edits.entrySet().iterator();
+        }
+
+        boolean advance(int budget) {
+            if(budget<=0) throw new IllegalArgumentException("budget");
+            while(pass<3 && budget-->0) {
+                if(!iterator.hasNext()) {
+                    if(pass==0) {
+                        positions=new long[count];
+                        original=new int[count];
+                        target=new int[count];
+                    }
+                    if(++pass<3)iterator=entries();
+                    continue;
+                }
+                var entry=iterator.next();
+                Edit edit=entry.getValue();
+                if(edit.original==edit.target)continue;
+                if(pass==0){count++;continue;}
+                // A reload must always seal the boundaries before excavating air.
+                if(edit.target.isAir()!=(pass==2))continue;
+                long pos=entry instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap.Entry<?> e ? e.getLongKey() : entry.getKey();
+                positions[cursor]=pos;
+                chunks.add(chunk(pos));
+                original[cursor]=id(edit.original);
+                target[cursor++]=id(edit.target);
+            }
+            return pass==3;
+        }
+
+        private int id(BlockState state){
+            var value=states.get(state);
+            if(value!=null)return value;
+            int id=states.size();
+            states.put(state,id);
+            return id;
+        }
+
+        LairConstruction finish() {
+            if(pass!=3 || cursor!=count)throw new IllegalStateException("Incomplete lair plan");
+            return new LairConstruction(entrance,positions,original,target,List.copyOf(states.keySet()),
+                    List.copyOf(hives),chunks.toLongArray());
+        }
     }
 
     Edit edit(int index) {

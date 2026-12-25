@@ -13,10 +13,17 @@ public final class SceneDetail {
     public static float spray(int population, double d2, boolean charged, float intensity) {
         if (intensity<=0 || !Double.isFinite(d2)) return 0;
         float factor = population<20 ? 1F : population<44 ? .72F : population<76 ? .45F : .28F;
-        if (d2>32*32) factor *= .30F;
-        else if (d2>16*16) factor *= .62F;
+        if (d2>40*40) factor *= .10F; // keep the leading contact, drop secondary ribbons
+        else if (d2>16*16) factor *= .50F;
         else if (d2<5*5 || charged) factor = Math.max(factor,.64F);
         return factor * intensity;
+    }
+
+    /** Look up the cached active target only on a distant contact, never scan nearby entities. */
+    public static double contactDistance(int victim, double d2) {
+        if (d2<=16*16 || victim<0 || !Double.isFinite(d2) || ClientTargetLock.requestedId()!=victim) return d2;
+        var focus=ClientTargetLock.entityTarget();
+        return focus!=null && focus.getId()==victim ? 0 : d2;
     }
 
     public static int iterations(int original, int bodies, double d2, boolean paired) {

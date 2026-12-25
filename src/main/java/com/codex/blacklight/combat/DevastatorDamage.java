@@ -25,6 +25,6 @@ public final class DevastatorDamage {
         var body = AnimatedHurtBody.of(target);
         var damageSource = BossSkillDamage.applies(target) ? player.damageSources().playerAttack(player) : source(player);
         return contact != null && body != null ? body.hurtAt(damageSource, amount, contact)
-                : com.codex.blacklight.compat.ParasiteSupremacy.hurt(target, damageSource, amount);
+                : GuardContact.weapon(target, damageSource, amount) == GuardContact.BODY;
     }
 }

@@ -1011,7 +1011,6 @@ public final class MorphBodyManager {
         var newLib = lib.replaceMatching(updated);
         if (newLib != lib) {
             ModAttachments.setData(player, ModAttachments.DISGUISE_LIBRARY, newLib);
-            ModAttachments.syncData(player, ModAttachments.DISGUISE_LIBRARY);
         }
         return updated;
     }
@@ -1109,7 +1108,6 @@ public final class MorphBodyManager {
         }
         if (updatedLib != lib) {
             ModAttachments.setData(player, ModAttachments.DISGUISE_LIBRARY, updatedLib);
-            ModAttachments.syncData(player, ModAttachments.DISGUISE_LIBRARY);
         }
         if (!updatedActive.equals(activeId)) {
             ModAttachments.setData(player, ModAttachments.DISGUISE_IDENTITY, updatedActive);

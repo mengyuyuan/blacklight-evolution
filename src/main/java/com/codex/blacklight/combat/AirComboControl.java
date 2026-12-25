@@ -44,6 +44,27 @@ public final class AirComboControl {
 
     /** After a real contact the victim may momentarily leave the crosshair vertically.
      * Never transfer that grace to another entity, a side target or a target behind us. */
+    /** A brief load into the fourth blow. Only a plate already in reach
+     * can influence it. Reserve the final three ticks for downward travel. */
+    static Vec3 plateStep(Vec3 step, int ticksLeft, boolean finisher, boolean charging,
+                          double remaining) {
+        if (remaining<=0) return Vec3.ZERO;
+        double y=step.y;
+        if(finisher && !charging && ticksLeft<=3) {
+            y=Math.min(y,ticksLeft<=0?-.235:-.24+.054*ticksLeft);
+        } else if (Math.abs(y)<.038) {
+            y=finisher?.064:-.049;
+        }
+        return limit(new Vec3(step.x,y,step.z),Math.min(.49,remaining));
+    }
+
+    // Briefly absorb the impulse between contacts without planting the player
+    // in the air. The four-hit series limit is unchanged.
+    static Vec3 afterPlate(Vec3 motion) {
+        double y=Math.max(-.097,Math.min(-.046,motion.y*.38));
+        return new Vec3(motion.x,y,motion.z);
+    }
+
     static boolean linked(Vec3 delta, Vec3 forward) {
         double flat=delta.horizontalDistance();
         return Double.isFinite(flat) && flat>.16 && flat<=3.6 && Math.abs(delta.y)<=2.45
@@ -61,6 +82,24 @@ public final class AirComboControl {
         double scale=length<1.e-6||delta.x*v.x+delta.z*v.z<=0?0:Math.min(1,room/length);
         double up=delta.y*v.y>0?Math.copySign(Math.min(Math.abs(v.y),Math.abs(delta.y)),v.y):0;
         return new Vec3(v.x*scale,up,v.z*scale);
+    }
+
+    /** Mobile follow-through may keep existing tangent velocity. Only the component
+     * closing the receiver is stopped at the contact plane. No new pursuit or lift. */
+    public static Vec3 coast(Vec3 previous, Vec3 delta, boolean finisher) {
+        if (!Double.isFinite(delta.lengthSqr())) return Vec3.ZERO;
+        var v=limit(previous,.45);
+        double length=delta.horizontalDistance();
+        double x=v.x, z=v.z;
+        if(length>1e-5){
+            double nx=delta.x/length, nz=delta.z/length;
+            double closing=nx*x+nz*z;
+            double remove=Math.max(0,closing-Math.max(0,length-(STAND_OFF-.14)));
+            x-=nx*remove;
+            z-=nz*remove;
+        }
+        double carry=finisher?.53:.73;
+        return new Vec3(x*carry, Math.max(-.11,Math.min(finisher?0:.10,v.y*.46)), z*carry);
     }
 
     static Vec3 release(Vec3 previous, boolean flight, boolean finisher) {

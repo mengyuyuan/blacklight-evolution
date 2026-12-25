@@ -22,6 +22,8 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     private static final boolean DISABLED=Boolean.getBoolean("blacklight.disableShaderQuads");
     private static ShaderQuads active;
     private final int[] page=new int[COUNT*WORDS];
+    private final QuadUv[] authoredUv=new QuadUv[COUNT/4];
+    private boolean hasAuthoredUv;
     private final IntBuffer data=ByteBuffer.allocateDirect(COUNT*WORDS*4).order(ByteOrder.nativeOrder()).asIntBuffer();
     private final MethodHandle lookup,push;
     private VertexConsumer target;
@@ -143,6 +145,14 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     }
 
     /** Only for entity materials using NEW_ENTITY. Does not depend on the combat crowd budget. */
+    /** The vanilla outline pass returns a two-destination consumer. Its public writer
+     * can accept a whole quad page. Never unwrap it, or bypass its per-target colour.
+     * beginModel still requires the active renderer to advertise a compatible writer. */
+    public static boolean vehicleConsumer(VertexConsumer out) {
+        return out instanceof BufferBuilder || !DISABLED && out!=null
+                && out.getClass().getNestHost()==com.mojang.blaze3d.vertex.VertexMultiConsumer.class;
+    }
+
     public static ShaderQuads beginModel(VertexConsumer out) {
         return begin(out,false,true);
     }
@@ -176,6 +186,12 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     @Override public void packed(float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
         if(used==COUNT)flush();
         put(used++*WORDS,x,y,z,rgba,u,v,overlay,light,normal);
+    }
+    // Store after quad() so a full page is flushed before tagging the new face.
+    void authored(QuadUv uv){
+        if ((used&3)!=0 || used==0) return;
+        authoredUv[(used>>2)-1]=uv;
+        hasAuthoredUv=true;
     }
     @Override public void quad(org.joml.Vector3f a,org.joml.Vector3f b,org.joml.Vector3f c,org.joml.Vector3f d,
                                int color,int overlay,int light,int normal,
@@ -222,6 +238,9 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     }
     /** Only the selected prefix of the reusable hand buffer belongs to this draw. */
     public void skin(float[] xyz, int[] packedNormals, int[] corners, int length, int color, int overlay, int light) {
+        skin(xyz,packedNormals,corners,length,color,overlay,light,null);
+    }
+    public void skin(float[] xyz,int[] packedNormals,int[] corners,int length,int color,int overlay,int light,QuadUv[] uv) {
         if ((used & 3) != 0 || length < 0 || length > corners.length || length % 16 != 0)
             throw new IllegalArgumentException("Incomplete skin quads");
         int tint = CrowdStream.abgr(color);
@@ -229,6 +248,10 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         while (src < length) {
             if (used == COUNT) flush();
             int count = Math.min(COUNT - used, (length - src) / 4);
+            if(uv!=null){
+                System.arraycopy(uv,src/16,authoredUv,used/4,count/4);
+                hasAuthoredUv=true;
+            }
             int dst = used * WORDS;
             for (int end = src + count*4; src < end; src += 4) {
                 int p = corners[src];
@@ -364,9 +387,20 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     private void flush(){
         int n=used;used=0;
         if(n==0)return;
+        try {
+            submitPage(n);
+        } finally {
+            // A following material can mix dynamic triangles with rigid faces.
+            if(hasAuthoredUv) {
+                java.util.Arrays.fill(authoredUv,0,(n+3)/4,null);
+                hasAuthoredUv=false;
+            }
+        }
+    }
+    private void submitPage(int n){
         if((n&3)!=0)throw new IllegalStateException("Incomplete model quad");
         if(target!=null&&writer==target&&target.getClass()==BufferBuilder.class&&ShaderPackCompat.active()
-                &&ShaderEntitySink.submit(writer,page,n))return;
+                &&ShaderEntitySink.submit(writer,page,n,hasAuthoredUv?authoredUv:null))return;
         data.clear().put(page,0,n*WORDS).flip();
         // Outline and glint writers may duplicate the input onto LWJGL's stack for each delegate.
         int block = blockSize;

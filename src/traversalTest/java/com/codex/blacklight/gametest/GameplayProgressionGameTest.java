@@ -57,7 +57,7 @@ public final class GameplayProgressionGameTest {
         int amount=CombatRewards.fraction(AssimilationSystem.fullReward(hive),.5);
         hive.die(p.damageSources().playerAttack(p));
         h.runAfterDelay(3,()->{
-            h.assertTrue(state.getEvolutionPoints()==amount && state.getBiomass()==Math.min(1000,250+amount),"one clear produces exactly one reward");
+            h.assertTrue(state.getEvolutionPoints()==amount && state.getBiomass()==250+amount,"one clear produces exactly one reward");
             hive.discard();restored.discard();h.succeed();
         });
     }

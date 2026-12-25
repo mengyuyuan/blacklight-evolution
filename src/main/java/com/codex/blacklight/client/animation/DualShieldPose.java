@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.animation;
 
+import com.codex.blacklight.power.GuardReactionClock;
+
 import com.codex.blacklight.animation.BlacklightPose;
 import com.codex.blacklight.animation.BlacklightSkeleton;
 import com.codex.blacklight.animation.NativeLandingPose;
@@ -67,20 +69,19 @@ public final class DualShieldPose {
         static final Sweep FRONT=new Sweep(0,0,0,Counter.NONE);
         float turn(){return lateral*.48F;}
         float arc(int side){return 1.26F*Math.max(0,side*lateral);}
-        static Sweep at(float age,float back,float across,float strength) {
+        static Sweep at(float age,float back,float across,float strength,boolean right) {
             float rear=smooth((back-.04F)/.73F);
             float flank=smooth((back+.68F)/.64F)*smooth((Math.abs(across)-.15F)/.70F);
             if(rear<=0&&flank<=0)return FRONT;
-            float catchUp=smooth(age/2.8F)*(1-smooth((age-5.6F)/8.4F));
-            float recoil=smooth((age-2.1F)/1.2F)*(1-smooth((age-3.3F)/3.7F));
+            float catchUp=smooth(age/2.20F)*(1-smooth((age-4.8F)/9.2F));
+            float recoil=smooth(age/.95F)*(1-smooth((age-1.10F)/3.2F));
             float pressure=recoil*Math.max(rear,flank)*Mth.clamp(strength,.55F,1.2F);
             float lateral=catchUp*flank*Math.signum(across)*(1-rear);
             if(rear<=0)return new Sweep(0,lateral,pressure,Counter.NONE);
-            // Prefer the right shoulder on a dead-centre hit. Ease through the tie
-            // instead of flipping 120 degrees when the view moves by a fraction.
-            float side=1-2*smooth((across+.20F)/.18F);
-            float catchArm=rear*smooth(age/2.05F)*(1-smooth((age-5.4F)/7.8F));
-            float cover=rear*smooth((age-.95F)/3.05F)*(1-smooth((age-6.25F)/7.75F));
+            // Choose one receiving wrist, never a zero blend between the two.
+            float side=right?-1F:1F;
+            float catchArm=rear*smooth(age/1.55F)*(1-smooth((age-5.4F)/7.8F));
+            float cover=rear*smooth((age-.60F)/2.45F)*(1-smooth((age-6.25F)/7.75F));
             float step=rear*(float)Math.sin(Math.PI*smooth((age-.55F)/3.8F));
             float pivot=side*.45F*cover;
             float twist=side*(.48F*catchArm+.14F*cover);
@@ -92,7 +93,7 @@ public final class DualShieldPose {
     private static Sweep direction(Player p,float partial,float aim) {
         var impact=ModAttachments.getData(p,ModAttachments.DEFENSE_IMPACT);
         if(!impact.shield()||!impact.braced()||ParryPulse.owns(p,impact.at()))return Sweep.FRONT;
-        float age=(p.level().getGameTime()-impact.at())+partial;
+        float age=GuardReactionClock.age(p,impact.at(),partial);
         if(age<0||age>=18)return Sweep.FRONT;
         float radians=aim*((float)Math.PI/180F);
         float sin=(float)Math.sin(radians),cos=(float)Math.cos(radians);
@@ -101,7 +102,9 @@ public final class DualShieldPose {
         // Incoming is the direction of travel: alignment with our forward means a hit from behind.
         float back=(-impact.x()*sin+impact.z()*cos)/length;
         float across=(impact.x()*cos+impact.z()*sin)/length;
-        return Sweep.at(age,back,across,impact.strength());
+        float origin=GuardReactionClock.facing(p,impact.at())*((float)Math.PI/180F);
+        float initial=(impact.x()*(float)Math.cos(origin)+impact.z()*(float)Math.sin(origin))/length;
+        return Sweep.at(age,back,across,impact.strength(),GuardReactionClock.rightCatches(initial));
     }
     /** Share the guard sweep with the hand camera. Opposite arm stays visible on a side hit. */
     public static float handSweep(Player player,float partial,boolean right) {
@@ -137,18 +140,24 @@ public final class DualShieldPose {
         x=Mth.clamp(x,0F,1F);
         return x*x*(3-2*x);
     }
+    static float catchWeight(float age) {
+        return age<0||age>=2.7F ? 0 : smooth(age/.68F)*(1-smooth((age-1F)/1.7F));
+    }
+    static float releaseWeight(float age) {
+        return age<1||age>=6 ? 0 : smooth((age-1F)/1.32F)*(1-smooth((age-2.32F)/3.68F));
+    }
     private static Guard sample(Player p,float partial) {
         var state=ModAttachments.getData(p,ModAttachments.UTILITY_STATE);
         float age=p.level().getGameTime()-state.changedAt()+partial;
-        float hit=p.level().getGameTime()-state.hitAt()+partial;
+        float hit=GuardReactionClock.age(p,state.hitAt(),partial);
         float w=UtilityPowerSystem.visualWeight(p,PowerForm.SHIELD,partial);
         boolean active=UtilityPowerSystem.shieldReady(p), dual=ShieldGuard.dual(p);
         float aim=Mth.rotLerp(partial,p.yRotO,p.getYRot());
         float yaw=dual?Mth.clamp(Mth.wrapDegrees(BlacklightRenderPose.facing(p,partial)-aim),-48F,48F)*((float)Math.PI/180F):0;
         float ready=ShieldGuard.window(p)?1-smooth((age-4)/4):0;
         boolean owned=dual&&ParryPulse.owns(p,state.hitAt());
-        float press=hit<0||owned?0:(1-smooth((hit-.4F)/1.75F))*.70F;
-        float rebound=owned?0:smooth((hit-.75F)/1.5F)*(1-smooth((hit-2.25F)/3.75F))*.46F;
+        float press=owned?0:catchWeight(hit)*.82F;
+        float rebound=owned?0:releaseWeight(hit)*.52F;
         float prep=active?smooth(age/.75F)*(1-smooth((age-.75F)/1.65F)):0;
         float drive=active?smooth((age-1.1F)/1.8F)*(1-smooth((age-2.9F)/3.4F)):0;
         if(dual&&active) {

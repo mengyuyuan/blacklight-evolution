@@ -41,6 +41,13 @@ public final class CombatImpactEffects {
             com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_pass",origin,.72F,speed);
         } else com.codex.blacklight.registry.ModWeaponSounds.play(p,form,"swing",origin,.75F,pitch);
     }
+    static void touchdown(ServerPlayer p,WeaponMove move,Vec3 at,float scale) {
+        if(!AirDescent.owns(move))return;
+        float power=net.minecraft.util.Mth.clamp(scale,1F,1.85F);
+        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"impact.touchdown",at,
+                .75F+.30F*(power-1F),(move==WeaponMove.BLADE_DIVE?1.105F:.98F)-.125F*(power-1F));
+    }
+
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward){return ground(p,move,forward,1F);}
     public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward,float heightScale){
         if(!p.onGround())return false;
@@ -61,16 +68,20 @@ public final class CombatImpactEffects {
         boolean hammer = form == PowerForm.HAMMERFISTS;
         float pitch = Math.max(.70F,(hammer?.92F:1F)-(scale-1F)*.16F);
         float volume = Math.min(1.25F,(move.quake()?.90F:1F)*Math.max(1F,scale*.85F));
-        if(WeaponCombatSystem.audibleFloor(p,move))
-            TerrainImpactEffects.weaponGroundSound(p,form,hit,volume,pitch);
+        boolean audible=WeaponCombatSystem.audibleFloor(p,move);
+        if(audible) {
+            TerrainImpactEffects.weaponGroundSound(p,form,hit,AirDescent.owns(move)?volume*.69F:volume,pitch);
+            touchdown(p,move,center,scale);
+        }
         var feedback=move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE
                 :hammer?PhysicalFeedbackPayload.Effect.HAMMER_SLAM:PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
         float intensity=Math.min(1.65F,(move.quake()?1F:hammer?.52F:.42F)*scale);
-        PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(feedback,intensity));
+        // Devastator contact feedback is sent once by the first confirmed target, not the cast.
+        if(audible&&!move.id.startsWith("dev_"))WeaponCombatSystem.feedback(p,move,new PhysicalFeedbackPayload(feedback,intensity));
         return true;
     }
     private static void hammerEmitters(ServerPlayer p,WeaponMove move,Vec3 center,float radius,float heightScale) {
-        if (!HammerQuakeContact.owns(move) && move!=WeaponMove.HAMMER_DROP && !move.hammerComboSlam()) return;
+        if (!HammerQuakeContact.owns(move) && move!=WeaponMove.HAMMER_DROP && move!=WeaponMove.AIR_GROUND_POUND && !move.hammerComboSlam()) return;
         var level=p.serverLevel();
         double y=center.y+.12;
         // shockWave001 combines distortion and dust. The existing terrain ripple
@@ -82,7 +93,7 @@ public final class CombatImpactEffects {
             level.sendParticles(ModParticles.HAMMER_WAVE_DUST.get(),center.x+dx*distance,y,center.z+dz*distance,
                     0,dx*.14*heightScale,0,dz*.14*heightScale,1);
         }
-        boolean drop=move==WeaponMove.HAMMER_DROP || move.hammerComboSlam();
+        boolean drop=move==WeaponMove.HAMMER_DROP || move==WeaponMove.AIR_GROUND_POUND || move.hammerComboSlam();
         if (move==WeaponMove.HAMMER_QUAKE) return;
         int delay=drop && move==move.uncharged()?0:1;
         level.sendParticles(ModParticles.HAMMER_FIRE.get(),center.x,y+.1,center.z,0,delay,0,0,1);
@@ -116,6 +127,8 @@ public final class CombatImpactEffects {
     }
     public static void target(ServerPlayer p,LivingEntity v,WeaponMove move,WeaponCutContact.Report contact,boolean fullyCharged){
         var strike=FleshStrike.of(ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getActivePower(),move);
+        if ((move.form==PowerForm.CLAWS || move.form==PowerForm.BLADE)
+                && !contact.contacts().isEmpty() && !StrikeAudio.cutting(contact)) strike=FleshStrike.FIST;
         float size=switch(strike){
             case FIST -> .66F;
             case LASH -> .6F;

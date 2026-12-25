@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.model;
 
+import com.codex.blacklight.power.GuardReactionClock;
+
 import com.codex.blacklight.client.renderer.ShaderQuads;
 import com.codex.blacklight.client.renderer.ShieldShardEffects;
 import com.codex.blacklight.client.renderer.VisionPowerRenderer;
@@ -189,7 +191,7 @@ public final class BlockShieldModel {
         double length=Math.hypot(lateral,rear);
         if(length<.01)return 0F;
         if(rear>0) {
-            float right=2*smooth(((float)(lateral/length)+.20F)/.18F)-1;
+            float right=GuardReactionClock.rightCatches((float)(lateral/length))?1F:-1F;
             return rightHand?right:-right;
         }
         return handBias((float)Math.atan2(lateral,-rear),rightHand);
@@ -412,16 +414,17 @@ public final class BlockShieldModel {
         stack.pushPose();
         com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,com.codex.blacklight.client.animation.DefenseImpactPose.shield(player,partial));
         var hit=ModAttachments.getData(player, ModAttachments.DEFENSE_IMPACT);
+        float elapsed=GuardReactionClock.age(player,utility.hitAt(),partial);
         boolean owned=paired&&ParryPulse.owns(player,utility.hitAt());
         boolean localized=hit.shield()&&Math.abs(hit.at()-utility.hitAt())<=2
                 &&(!paired||!ParryPulse.owns(player,hit.at()));
         if(localized&&state.routedAt!=hit.at()){
             state.routedAt=hit.at();
-            state.bias=impactBias(hit,player.getYRot(),rightHand);
+            state.bias=impactBias(hit,GuardReactionClock.facing(player,hit.at()),rightHand);
         }
         float bias=paired&&localized?state.bias:0F;
         if(effects && utility.hitAt()!=state.hit) {
-            if(!owned&&now-utility.hitAt()>=0&&now-utility.hitAt()<3&&utility.shield()<state.hp) {
+            if(!owned&&elapsed>=0&&elapsed<3&&utility.shield()<state.hp) {
                 double yaw=Math.toRadians(player.getYRot());
                 double across=hit.x()*Math.cos(yaw)+hit.z()*Math.sin(yaw);
                 boolean lateral=Math.abs(bias)>.5F;
@@ -465,7 +468,6 @@ public final class BlockShieldModel {
         boolean parry=counter&&response.active();
         float emphasis=1F-.62F*trailing;
         // Give a fresh ordinary hit its own flash without cutting the stroke short.
-        float elapsed=(float)(now-utility.hitAt());
         float flare=owned?(parry?flash(response.age())*emphasis:0F):catchLight(elapsed,bias);
         double beat=now*.265+player.getId();
         double blood=Math.pow(.5+.5*Math.sin(beat),5);

@@ -27,7 +27,7 @@ public final class ConsumeLastChanceGameTest {
         h.getLevel().getServer().setDifficulty(net.minecraft.world.Difficulty.NORMAL,true);
         var p=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"LastChanceQA"));
         p.moveTo(h.absolutePos(new BlockPos(5,30,5)).getCenter());if(infected)state(p).infect();
-        state(p).setPrototypeMode(false);state(p).addBiomass(-BlacklightState.MAX_BIOMASS);state(p).addEvolutionPoints(-Integer.MAX_VALUE);return p;
+        state(p).setPrototypeMode(false);state(p).addBiomass(-state(p).getBiomass());state(p).addEvolutionPoints(-Integer.MAX_VALUE);return p;
     }
     private static Cow mob(GameTestHelper h){var m=EntityType.COW.create(h.getLevel());m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);m.setHealth(100);m.setNoAi(true);m.moveTo(h.absolutePos(new BlockPos(7,30,5)).getCenter());h.getLevel().addFreshEntity(m);return m;}
     private static void kill(ServerPlayer p,Mob m){m.invulnerableTime=0;m.hurt(p.damageSources().playerAttack(p),1000000);}

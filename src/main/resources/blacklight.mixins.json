@@ -18,6 +18,7 @@
     "LivingDeathAccess",
     "GoddessPlayerDamageMixin",
     "GreeneHealthFloorMixin",
+    "PlayerDeathGuardMixin",
     "HydraDeathGuardMixin",
     "ServerEntityTickMixin",
     "ScaledLivingDamageMixin",
@@ -62,6 +63,7 @@
     "ItemPickupTargetAccess",
     "PendingChunkReadMixin",
     "CityChunkUnloadMixin",
+    "OptionalRevelationDeathMixin",
     "OptionalTheBoysFakeDeathMixin",
     "OptionalTheBoysRegenDeathMixin",
     "OptionalTheBoysSeverMixin",
@@ -90,6 +92,7 @@
     "BlacklightEntityAttachmentMixin"
   ],
   "client": [
+    "client.CombatSamplesMixin",
     "client.HeavySlowMotionTimerMixin",
     "client.PostChainAccess",
     "client.OptionalEpicFightPlayerRenderMixin",
@@ -122,6 +125,7 @@
     "client.PrototypeVehiclePickMixin",
     "client.OptionalMcaNativeBodyMixin",
     "client.OptionalPhysicsDeathMixin",
+    "client.OptionalPhysicsDebrisAudioMixin",
     "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.PrototypeBodyYawMixin",

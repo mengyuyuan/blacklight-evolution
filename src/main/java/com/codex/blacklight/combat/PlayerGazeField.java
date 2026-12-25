@@ -110,7 +110,7 @@ public final class PlayerGazeField extends Entity {
                 || BiomassSystem.active(player) || BlockThrowSystem.held(player)!=null)return false;
         var level=player.serverLevel();
         long now=level.getGameTime();
-        if(now<player.getPersistentData().getLong(READY) || state.getBiomass()<BIOMASS){
+        if(now<player.getPersistentData().getLong(READY) || !state.hasBiomass(BIOMASS)){
             player.displayClientMessage(Component.translatable(now<player.getPersistentData().getLong(READY)
                     ?"message.blacklight.gaze_cooling":"message.blacklight.gaze_biomass"),true);
             return false;

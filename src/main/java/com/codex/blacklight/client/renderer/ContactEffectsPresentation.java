@@ -66,6 +66,7 @@ public final class ContactEffectsPresentation {
         MIX.begin(level.getGameTime());
         var hit = p.flash();
         double distance = mc.player.distanceToSqr(hit.x(), hit.y(), hit.z());
+        if (p.tissue()!=null) distance=com.codex.blacklight.client.SceneDetail.contactDistance(p.tissue().victim(),distance);
         boolean accent = p.heavy() || p.kind() == ContactEffectsPayload.GUARD
                 || p.kind() == ContactEffectsPayload.BOSS_WEAK || p.kind() == ContactEffectsPayload.BOSS_BREAK;
         var priority = distance > 18*18 ? Priority.DISTANT : accent ? Priority.ACCENT : Priority.NEAR;

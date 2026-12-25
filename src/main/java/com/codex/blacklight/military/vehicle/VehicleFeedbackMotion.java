@@ -17,6 +17,14 @@ public final class VehicleFeedbackMotion {
         // Fast compression, a visibly slower hydraulic return; no kick before a shot.
         return age<.65?age/.65:Math.pow(Math.max(0,1-(age-.65)/11.35),2);
     }
+    /** Compression transmitted through a track, a wheel or a hanging fuselage.
+     * Normalized for a visible first stroke, with a slower and weaker return. */
+    public static double armorStroke(double age,boolean aircraft,boolean tracked) {
+        if(!Double.isFinite(age)||age<=0||age>=18)return 0;
+        double time=age/(aircraft?1.27:tracked?.94:1.09);
+        double fade=Math.min(1,(18-age)/5);
+        return Math.sin(time*.723)*Math.exp(-.142*time)*1.33*fade*fade;
+    }
     public static double spring(double age){
         if(!Double.isFinite(age)||age<0||age>=18)return 0;
         double end=1-age/18;

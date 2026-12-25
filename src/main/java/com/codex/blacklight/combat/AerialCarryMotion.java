@@ -9,7 +9,7 @@ public final class AerialCarryMotion {
     private AerialCarryMotion(){}
     public static boolean airborne(LivingEntity owner){
         return !owner.onGround()&&!owner.isInWaterOrBubble()&&!owner.isInLava()
-                &&!owner.isFallFlying()&&com.codex.blacklight.registry.ModAttachments.getData(owner,ModAttachments.GLIDE_UNTIL)<owner.level().getGameTime();
+                &&!owner.isFallFlying()&&!com.codex.blacklight.movement.GlideWindow.active(com.codex.blacklight.registry.ModAttachments.getData(owner,ModAttachments.GLIDE_UNTIL), owner.level().getGameTime());
     }
     public static int duration(){return definition().durationTicks();}
     public static int holdDuration(){return LocalVisualMotion.find("consume_carry_air_actor").orElseThrow().durationTicks();}

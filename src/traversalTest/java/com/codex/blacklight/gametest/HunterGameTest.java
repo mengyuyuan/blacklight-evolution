@@ -80,7 +80,7 @@ public final class HunterGameTest {
         h.assertTrue(quoted.healing()==8&&Math.abs(p.getMaxHealth()-expectedMax)<.001
                 &&Math.abs(p.getHealth()-expected)<.001,
                 "hunter heal expected "+expected+"/"+expectedMax+" got "+p.getHealth()+"/"+p.getMaxHealth());
-        h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getBiomass()==Math.min(com.codex.blacklight.state.BlacklightState.MAX_BIOMASS,biomass+quoted.biomass()) && com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getEvolutionPoints()==quoted.ep(),"reward exactly once at the current quoted threat-based yield");
+        h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getBiomass()==biomass+quoted.biomass() && com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getEvolutionPoints()==quoted.ep(),"reward exactly once at the current quoted threat-based yield");
         h.assertTrue(!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING),"action lock must clear");h.succeed();
     }
     @GameTest(template="wall_test", timeoutTicks=30)

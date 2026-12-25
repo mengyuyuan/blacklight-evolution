@@ -26,6 +26,35 @@ public final class TerrainImpactEffects {
             com.codex.blacklight.power.PowerForm form,BlockHitResult hit,float gain,float pitch) {
         ContactAudio.landing(owner,form,hit,gain,pitch);
     }
+    /** Caller has confirmed both ground state and actual support under the bounding box. */
+    static void dive(net.minecraft.server.level.ServerPlayer owner, Vec3 foot, double fall) {
+        float weight = BulletdivePhysics.touchdown(fall);
+        var hit = ray(owner, foot.add(0,.14,0), foot.add(0,-.18,0));
+        // At a ledge the centre can be over air. Check the feet without reaching
+        // down to a different floor or sampling the block in front of the player.
+        if (hit.getType()!=HitResult.Type.BLOCK) {
+            double edge = owner.getBbWidth() * .46;
+            for (int i=0; i<4; ++i) {
+                Vec3 corner = foot.add((i&1)==0 ? edge : -edge, 0, (i&2)==0 ? edge : -edge);
+                hit = ray(owner, corner.add(0,.14,0), corner.add(0,-.18,0));
+                if (hit.getType()==HitResult.Type.BLOCK) break;
+            }
+        }
+        diveFeedback(owner,foot,fall);
+        if (emitWeapon(owner,hit,(float)(1.65*AttackReach.scale(owner)),WeaponMove.BULLETDIVE_DROP))
+            surfaceSound(owner,hit,.24F+.40F*weight,1.12F-.25F*weight);
+    }
+
+    /** Shared body impact. A deck gets its metal response from HullImpact,
+     * without sampling blocks or opening a crater under a moving vehicle. */
+    static void diveFeedback(net.minecraft.server.level.ServerPlayer owner, Vec3 foot, double fall) {
+        float weight = BulletdivePhysics.touchdown(fall);
+        com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,"skill.dive",foot,
+                .57F + .60F*weight, 1.17F - .32F*weight);
+        SkillImpact.pulse(owner,foot,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.DEVASTATING_LANDING,
+                .21F + 1.18F*weight);
+    }
+
     static void surfaceSound(Entity actor, BlockHitResult contact, float volume, float pitch) {
         if (contact.getType() != HitResult.Type.BLOCK) return;
         var level = actor.level();

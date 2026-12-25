@@ -89,6 +89,24 @@ def encodeCompactMotions=tasks.register('encodeCompactMotions', JavaExec) {
     jvmArgs '-XX:ActiveProcessorCount=2'
     javaLauncher=javaToolchains.launcherFor {languageVersion=JavaLanguageVersion.of(17)}
 }
+// The optional startup index is a hint. Runtime validation still walks every required move.
+def weaponIndexSource = file('src/main/java/com/codex/blacklight/combat/WeaponMove.java')
+def weaponIndexOutput = layout.buildDirectory.dir('generated/weaponProfileIndex')
+def generateWeaponProfileIndex = tasks.register('generateWeaponProfileIndex') {
+    inputs.file(weaponIndexSource)
+    outputs.dir(weaponIndexOutput)
+    doLast {
+        def ids = new LinkedHashSet<String>()
+        def pattern = ~/(?m)^\s*[A-Z][A-Z0-9_]*\s*\(\s*PowerForm\.\w+\s*,\s*"([a-z0-9_]{1,80})"/
+        def matches = pattern.matcher(weaponIndexSource.getText('UTF-8'))
+        while (matches.find()) ids.add(matches.group(1))
+        if (ids.empty) throw new GradleException('No weapon profile IDs found')
+        def dest = new File(weaponIndexOutput.get().asFile, 'blacklight/weapon-profiles-v1.txt')
+        dest.parentFile.mkdirs()
+        dest.setText(ids.join('\n') + '\n','UTF-8')
+    }
+}
+sourceSets.main.resources.srcDir(generateWeaponProfileIndex)
 def stageBundledMotions = tasks.register('stageBundledMotions', Sync) {
     dependsOn encodeCompactMotions
     into layout.buildDirectory.dir('generated/bundledMotionResources')

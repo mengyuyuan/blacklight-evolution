@@ -4,6 +4,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BulletdivePhysicsTest {
+    @Test void fallWeightTracksTheExistingRippleWhileDamageKeepsGrowing() {
+        float previous=0;
+        for (double drop : new double[]{0, 4, 16, 64, 128, 320, 2048, 1e6}) {
+            float weight=BulletdivePhysics.touchdown(drop);
+            assertEquals(.4 + .6*Math.sqrt(Math.min(1,drop/320)),weight,1.e-6);
+            assertTrue(weight>=previous && weight<=1);
+            previous=weight;
+        }
+        assertEquals(.4F,BulletdivePhysics.touchdown(Double.NaN));
+        assertTrue(BulletdivePhysics.damageMultiplier(1e6)>BulletdivePhysics.damageMultiplier(320));
+    }
     @Test void continuedFallNeverFlattensAtOldTerminalSpeed() {
         assertTrue(BulletdivePhysics.downSpeed(30)>5);
         assertTrue(BulletdivePhysics.downSpeed(600)>BulletdivePhysics.downSpeed(200));

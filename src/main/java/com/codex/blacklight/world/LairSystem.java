@@ -65,9 +65,7 @@ public final class LairSystem {
                 long key=it.next();it.remove();
                 if(!active)continue; // chunks seen before the outbreak roll on their next load
                 var chunk=level.getChunkSource().getChunkNow(ChunkPos.getX(key),ChunkPos.getZ(key));
-                var rolled=Data.get(level);
-                if(chunk==null||!rolled.rolled.add(key))continue;
-                rolled.setDirty();
+                if(chunk==null||!data.rolls.mark(level,key))continue;
                 // Never surprise a place players have lived in.
                 if(level.dimension()==Level.OVERWORLD&&chunk.getInhabitedTime()>72000)continue;
                 if(level.random.nextDouble()<chance)
@@ -89,6 +87,7 @@ public final class LairSystem {
             }
             return;
         }
+        if(advancePlan(level,data))return;
         if(level.getGameTime()%40==0)rebuildStale(level);
         var queue=data.pending;
         if(queue.isEmpty()||level.getGameTime()%10!=0)return;
@@ -110,7 +109,7 @@ public final class LairSystem {
             int cx=(player.getBlockX()>>4)+(int)Math.round(Math.cos(a)*r),cz=(player.getBlockZ()>>4)+(int)Math.round(Math.sin(a)*r);
             var chunk=level.getChunkSource().getChunkNow(cx,cz);if(chunk==null)continue;
             long key=ChunkPos.asLong(cx,cz);
-            if(!Data.get(level).rolled.contains(key))set.add(key);
+            if(!Data.get(level).rolls.seen(level,key))set.add(key);
         }
     }
 
@@ -125,6 +124,7 @@ public final class LairSystem {
             int sx=x+o[0],sz=z+o[1];
             if(data.nearSuspended(sx,sz,force ? 1 : Math.max(spacing,1)))continue;
             if(force&&data.jobs.stream().anyMatch(job->job.entrance.getX()==sx&&job.entrance.getZ()==sz))return Result.PLACED;
+            if(queuedAt(data,sx,sz)){if(force)return Result.PLACED; continue;}
             if(!force&&crowded(data2,sx,sz,spacing))continue;
             if(WorldOutbreakSystem.sanctuary(level,new BlockPos(sx,64,sz)))continue;
             if(TerrainWards.get(level).overlaps(sx-OX,sz-OZ,sx+OX,sz+OZ))continue;
@@ -133,13 +133,22 @@ public final class LairSystem {
             var plan=plan(level,sx,sz,d);
             if(plan==null)continue;
             build(level,plan);
-            com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Blacklight lair placed at {} facing {} in {}",plan.entrance,d,level.dimension().location());
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Blacklight lair queued at {} facing {} in {}",plan.entrance,d,level.dimension().location());
             return Result.PLACED;
         }
         if(waiting)return Result.WAIT;
         return Result.REJECTED;
     }
+    private static boolean queuedAt(Data data,int x,int z) {
+        for(var plan:data.surveys)
+            if(plan.entrance.getX()==x && plan.entrance.getZ()==z)return true;
+        return false;
+    }
     private static boolean crowded(Data data,int x,int z,int spacing){
+        for(var plan:data.surveys){
+            long dx=(long)plan.entrance.getX()-x,dz=(long)plan.entrance.getZ()-z;
+            if(dx*dx+dz*dz<(long)spacing*spacing)return true;
+        }
         for(long l:data.lairs){var b=BlockPos.of(l);if((long)(b.getX()-x)*(b.getX()-x)+(long)(b.getZ()-z)*(b.getZ()-z)<(long)spacing*spacing)return true;}
         for(var job:data.jobs){
             var b=job.entrance;
@@ -196,23 +205,10 @@ public final class LairSystem {
     }
     private static long hash(int x,int y,int z){long h=x*3129871L^z*116129781L^y*7919L;h=h*h*42317861L+h*11L;return h>>>16;}
     private static double noise(int x,int y,int z){return (hash(x,y,z)%1000)/1000D;}
-    private static final class Stage {
-        final Map<Long,LairConstruction.Edit> edits=new LinkedHashMap<>();
-        final List<CompoundTag> hives=new ArrayList<>();
-    }
-
-    private static BlockState get(ServerLevel level,BlockPos pos){
-        var stage=Data.get(level).staging;
-        var edit=stage==null?null:stage.edits.get(pos.asLong());
-        return edit==null?level.getBlockState(pos):edit.target();
-    }
-
     private static void set(ServerLevel level,BlockPos pos,BlockState state){
         var original=level.getBlockState(pos);
         if(original.is(Blocks.BEDROCK)||original.hasBlockEntity()||level.getBlockEntity(pos)!=null)return;
-        var stage=Data.get(level).staging;
-        if(stage==null){if(!TerrainWards.protects(level,pos))level.setBlock(pos,state,2);return;}
-        stage.edits.put(pos.asLong(),new LairConstruction.Edit(original,state));
+        if(!TerrainWards.protects(level,pos))level.setBlock(pos,state,2);
     }
 
     private static void checkpoint(ServerLevel level,Data data){
@@ -228,7 +224,7 @@ public final class LairSystem {
             var edit=job.edit(index);
             if(!wards.covers(pos.getX(),pos.getZ()) && edit.canApply(current,current.hasBlockEntity()||level.getBlockEntity(pos)!=null))
                 level.setBlock(pos,edit.target(),2);
-            if((job.cursor&255)==0&&System.nanoTime()>=deadline)return;
+            if((job.cursor&63)==0&&System.nanoTime()>=deadline)return;
         }
     }
 
@@ -261,7 +257,10 @@ public final class LairSystem {
     }
 
     private static boolean finish(ServerLevel level,LairConstruction job){
-        placeBlocks(level,job,System.nanoTime()+3_000_000L);
+        long start=System.nanoTime();
+        int before=job.cursor;
+        placeBlocks(level,job,start+3_000_000L);
+        com.codex.blacklight.diagnostics.TickDiagnostics.place(System.nanoTime()-start,job.cursor-before);
         if(job.cursor<job.positions.length)return false;
         if(!spawnHives(level,job)){
             // A cancelled spawn keeps its journal and yields to other construction jobs.
@@ -277,66 +276,41 @@ public final class LairSystem {
     private static double shaftR(BlockPos s,int y){return 1.55+.55*noise(s.getX(),y>>1,s.getZ());}
     private static void build(ServerLevel l,Plan p){
         var data=Data.get(l);
-        var stage=new Stage();
-        data.staging=stage;
-        try{
-            buildStaged(l,p);
-            data.jobs.add(LairConstruction.plan(p.entrance,stage.edits,stage.hives));
-            // A persisted partial chunk must always have a persisted plan to replay.
+        if(!data.surveys.contains(p)){
+            data.surveys.add(p);
             checkpoint(l,data);
-        }finally{data.staging=null;}
-    }
-    private static void buildStaged(ServerLevel l,Plan p){
-        var s=p.entrance;var d=p.d;int sy=p.surface;
-        int roof=cavern(l,p);
-        // --- Drop shaft: the original lair is entered by jumping into the burst pustule; no stairs.
-        for(int y=roof;y<sy;y++)for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++){
-            var pos=new BlockPos(s.getX()+dx,y,s.getZ()+dz);
-            double ox=.6*(noise(s.getX(),y>>2,1)-.5),oz=.6*(noise(s.getZ(),y>>2,2)-.5);
-            double dist=Math.sqrt((dx-ox)*(dx-ox)+(dz-oz)*(dz-oz)),R=shaftR(s,y);
-            if(dist<=R){set(l,pos,b(Blocks.AIR));continue;}
-            if(dist>R+1.4||get(l,pos).isAir()&&get(l,pos).getFluidState().isEmpty())continue;
-            double n=noise(pos.getX(),pos.getY(),pos.getZ()),tissue=.35+.5*(sy-y)/(double)(sy-roof);
-            set(l,pos,n<tissue*.5?b(n<tissue*.12?ModBlocks.HIVE_SAC.get():n<tissue*.3?ModBlocks.HIVE_FLESH.get():ModBlocks.HIVE_VEIN.get())
-                    :n>.8?b(ModBlocks.INFECTED_STONE.get()):n>.6?b(Blocks.TUFF):n>.35?b(Blocks.COBBLED_DEEPSLATE):b(Blocks.DEEPSLATE));
-        }
-        // --- Pustule mound (source: packages/missions/pustule): a burst flesh blister sitting on a
-        // grey heap of infected ground, its crown torn open over the drop.
-        for(int a=-10;a<=10;a++)for(int r=-10;r<=10;r++){
-            var c0=at(s,d,a,r,0);int x=c0.getX(),z=c0.getZ();
-            double dist=Math.sqrt(a*a+r*r),ang=Math.atan2(r,a);
-            double R=MOUND+.9*(noise(x>>1,5,z>>1)-.5)+.6*Math.sin(ang*3+s.getX());
-            if(dist>R+5)continue;
-            int h=l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
-            var ground=new BlockPos(x,h-1,z);double n=noise(x,h,z);
-            double sx=x-s.getX(),sz=z-s.getZ(),sd=Math.sqrt(sx*sx+sz*sz);
-            boolean crater=sd<=shaftR(s,sy)+.15;
-            if(dist>R){
-                // Grey crust thinning out, with veins radiating from the blister.
-                double fall=(dist-R)/5;boolean vein=Math.abs(Math.sin(ang*5+s.getZ()))<.16;
-                if(!get(l,ground).isSolid())continue;
-                if(vein&&n>fall*.7)set(l,ground,b(ModBlocks.HIVE_VEIN.get()));
-                else if(n>fall*1.1+.1)set(l,ground,b(n>.8?ModBlocks.INFECTED_STONE.get():n>.55?ModBlocks.INFECTED_SOIL.get():n>.35?Blocks.TUFF:Blocks.GRAVEL));
-                if(dist<R+1.6&&n>.72&&get(l,ground.above()).isAir())set(l,ground.above(),b(n>.9?Blocks.COBBLED_DEEPSLATE:Blocks.TUFF));
-                continue;
-            }
-            if(crater)continue; // the shaft already opened this column
-            set(l,ground,b(ModBlocks.INFECTED_STONE.get()));
-            double t=dist/R,grey=Math.max(0,(t-.5)/.5);
-            int H=(int)Math.round(3.6*Math.pow(Math.max(0,1-t*t),.7)+1.1*(noise(x,9,z)-.4));
-            boolean rim=sd<=shaftR(s,sy)+1.3;
-            int top=h+H-1+(rim?1:0);
-            for(int y=h;y<=top;y++){
-                var pos=new BlockPos(x,y,z);double m=noise(x,y,z);
-                BlockState st;
-                if(y-h<grey*2.2)st=b(m>.6?Blocks.TUFF:m>.3?ModBlocks.INFECTED_STONE.get():Blocks.COBBLED_DEEPSLATE);
-                else if(rim&&y>=top-1)st=b(m>.5?ModBlocks.HIVE_MEMBRANE.get():m>.2?ModBlocks.HIVE_SAC.get():ModBlocks.TISSUE_FIBER.get());
-                else if(y==top||t>.7)st=b(m<.12?ModBlocks.HIVE_SAC.get():m<.45?ModBlocks.HIVE_FLESH.get():m<.7?ModBlocks.HIVE_CARAPACE.get():ModBlocks.HIVE_VEIN.get());
-                else st=b(ModBlocks.HIVE_FLESH.get());
-                set(l,pos,st);
-            }
         }
     }
+
+    private static boolean canPlan(ServerLevel level,Plan p){
+        int x=p.entrance.getX(),z=p.entrance.getZ();
+        return p.floor-4>level.getMinBuildHeight()+6 && p.surface+10<level.getMaxBuildHeight()
+                && loaded(level,x,z) && !TerrainWards.get(level).overlaps(x-OX,z-OZ,x+OX,z+OZ);
+    }
+
+    private static boolean advancePlan(ServerLevel level,Data data){
+        // One working set per dimension, no forced tickets. A suspended plan retains its seed,
+        // not tens of thousands of edits. No blocks change until the redo journal is complete.
+        if(data.staging!=null && !canPlan(level,data.staging.p))data.staging=null;
+        long deadline=System.nanoTime()+2_000_000L;
+        if(data.staging==null){
+            if(data.surveys.isEmpty())return false;
+            for(var plan:data.surveys)if(canPlan(level,plan)){
+                data.staging=new Stage(plan);
+                break;
+            }
+        }
+        if(data.staging==null)return false;
+        var ready=data.staging.advance(level,deadline);
+        if(ready!=null){
+            data.jobs.add(ready);
+            data.surveys.remove(data.staging.p);
+            data.staging=null;
+            checkpoint(level,data);
+        }
+        return true;
+    }
+
     private static double smooth(int x,int z,int cell,int seed){
         int gx=Math.floorDiv(x,cell),gz=Math.floorDiv(z,cell);
         double fx=(x-gx*cell)/(double)cell,fz=(z-gz*cell)/(double)cell;fx=fx*fx*(3-2*fx);fz=fz*fz*(3-2*fz);
@@ -364,8 +338,8 @@ public final class LairSystem {
         }
     }
     private static final byte HANGAR=0,ROOM=1,CORRIDOR=2,BREACH=3,STORE=4,ARMORY=5,LAB=6;
-    /** Builds the base and returns the hangar ceiling height (the drop shaft opens there). */
-    private static int cavern(ServerLevel l,Plan p){
+    /** Pure layout. Preserve the original seed and random draw order for the dressing pass. */
+    private static Layout layout(Plan p){
         var c=p.centre;int floor=p.floor;var rnd=new Random(hash(c.getX(),floor,c.getZ()));
         var B=new Base();
         // Hangar: 37 x 37, 15 high, with raised container/platform blocks along its edges.
@@ -419,9 +393,117 @@ public final class LairSystem {
                 if(!B.in(x,y,z)||x*x/(double)(RX*RX)+z*z/(double)(RZ*RZ)>1)continue;
                 double e=Math.pow((x-bx)/rx,2)+Math.pow((y-by)/ry,2)+Math.pow((z-bz)/rz,2)+.35*(noise(c.getX()+x,y,c.getZ()+z)-.5);
                 if(e<=1){int k2=B.i(x,y,z);if(!B.open[k2]){B.open[k2]=true;B.zone[k2]=BREACH;}B.inf[k2]=1;}}}
-        // --- Blocks.
-        for(int x=-OX;x<=OX;x++)for(int z=-OZ;z<=OZ;z++){
-            if(x*x/(double)(OX*OX)+z*z/(double)(OZ*OZ)>1)continue;
+        // Prepare the empty table here, before handing it to the main thread. A very
+        // porous footprint can exceed 98,304 edits and would otherwise rehash mid-tick.
+        return new Layout(B,dirs,rooms,halls,breaches,rnd,
+                new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>((2*OX+1)*(2*OZ+1)*HY));
+    }
+
+    private record Layout(Base base,int[][] dirs,List<int[]> rooms,List<int[]> halls,
+                          List<int[]> breaches,Random random,
+                          it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<LairConstruction.Edit> edits) {}
+
+    /** An uncommitted survey contains no world writes. Only immutable numeric inputs go to the
+     * layout worker. Every block access, hive creation and change to saved data is server-thread only. */
+    private static final class Stage {
+        final Plan p;
+        final BlockPos c;
+        final int floor;
+        final java.util.concurrent.CompletableFuture<Layout> layout;
+        private it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<LairConstruction.Edit> edits;
+        final List<CompoundTag> hives=new ArrayList<>();
+        final List<int[]> spots=new ArrayList<>();
+        private Base B;
+        private int[][] dirs;
+        private List<int[]> rooms,halls,breaches;
+        private Random rnd;
+        private int index;
+        private Phase phase=Phase.LAYOUT;
+        private LairConstruction.Encoder encoder;
+        private enum Phase { LAYOUT, COLUMNS, ROOMS, DRESSING, HALLS, TENDRILS, SPOTS, HIVES, SHAFT, MOUND, JOURNAL }
+
+        Stage(Plan plan) {
+            p=plan;
+            c=p.centre;
+            floor=p.floor;
+            layout=java.util.concurrent.CompletableFuture.supplyAsync(()->layout(plan),net.minecraft.Util.backgroundExecutor());
+        }
+
+        private BlockState get(ServerLevel level,BlockPos pos){
+            var edit=edits.get(pos.asLong());
+            return edit==null?level.getBlockState(pos):edit.target();
+        }
+
+        private void set(ServerLevel level,BlockPos pos,BlockState state){
+            long key=pos.asLong();
+            var prior=edits.get(key);
+            // Compare against the first observation, never reinterpret an intervening player edit.
+            var original=prior==null?level.getBlockState(pos):prior.original();
+            if(original.is(Blocks.BEDROCK)||original.hasBlockEntity()||level.getBlockEntity(pos)!=null)return;
+            edits.put(key,new LairConstruction.Edit(original,state));
+        }
+
+        private void next(Phase target){phase=target; index=0;}
+
+        LairConstruction advance(ServerLevel level,long deadline){
+            int steps=0;
+            long start=System.nanoTime();
+            try {
+                while(steps<1024 && System.nanoTime()<deadline) {
+                    steps++;
+                    switch(phase) {
+                        case LAYOUT -> {
+                            if(!layout.isDone())return null;
+                            var result=layout.join();
+                            B=result.base; dirs=result.dirs; rooms=result.rooms; halls=result.halls;
+                            breaches=result.breaches; rnd=result.random; edits=result.edits;
+                            next(Phase.COLUMNS);
+                        }
+                        case COLUMNS,TENDRILS -> {
+                            int x=index/(2*OZ+1)-OX, z=index%(2*OZ+1)-OZ;
+                            if(phase==Phase.COLUMNS)column(level,x,z);
+                            else tendrils(level,x,z);
+                            if(++index==(2*OX+1)*(2*OZ+1))next(phase==Phase.COLUMNS?Phase.ROOMS:Phase.SPOTS);
+                        }
+                        case ROOMS -> {
+                            if(index<rooms.size())room(level,rooms.get(index++));
+                            else next(Phase.DRESSING);
+                        }
+                        case DRESSING -> { dressing(level); next(Phase.HALLS); }
+                        case HALLS -> {
+                            if(index<halls.size())hall(level,halls.get(index++));
+                            else next(Phase.TENDRILS);
+                        }
+                        case SPOTS -> { sacs(); next(Phase.HIVES); }
+                        case HIVES -> {
+                            if(index<spots.size())hive(level,spots.get(index++));
+                            else next(Phase.SHAFT);
+                        }
+                        case SHAFT -> {
+                            int y=floor+15+index++;
+                            if(y<p.surface)shaft(level,y);
+                            else next(Phase.MOUND);
+                        }
+                        case MOUND -> {
+                            mound(level,index++-10);
+                            if(index==21){
+                                encoder=new LairConstruction.Encoder(p.entrance,edits,hives);
+                                next(Phase.JOURNAL);
+                            }
+                        }
+                        case JOURNAL -> {
+                            if(encoder.advance(128))return encoder.finish();
+                        }
+                    }
+                }
+                return null;
+            } finally {
+                com.codex.blacklight.diagnostics.TickDiagnostics.plan(System.nanoTime()-start,steps);
+            }
+        }
+
+        private void column(ServerLevel l,int x,int z) {
+            if(x*x/(double)(OX*OX)+z*z/(double)(OZ*OZ)>1)return;
             for(int y=0;y<HY;y++){var pos=new BlockPos(c.getX()+x,floor+y-1,c.getZ()+z);
                 if(B.open(x,y,z)){if(!get(l,pos).isAir())set(l,pos,b(Blocks.AIR));continue;}
                 int kind=-1;int nx=x,ny=y,nz=z; // nearest open neighbour: 0 floor,1 ceiling,2 wall
@@ -431,8 +513,8 @@ public final class LairSystem {
                 int k=B.i(nx,ny,nz);set(l,pos,shell(pos,kind,B.zone[k],B.inf[k],y));
             }
         }
-        // --- Set dressing.
-        for(var r:rooms){int cx=r[0],cz=r[1],hw=r[2],hd=r[3],type=r[4],h=r[5];
+        private void room(ServerLevel l,int[] r) {
+            int cx=r[0],cz=r[1],hw=r[2],hd=r[3],type=r[4],h=r[5];
             for(int x=cx-hw;x<=cx+hw;x++)for(int z=cz-hd;z<=cz+hd;z++){
                 boolean wall=Math.abs(x-cx)==hw||Math.abs(z-cz)==hd;if(!wall||!B.open(x,1,z))continue;
                 boolean door=false;for(var d:dirs)if(!B.in(x+d[0],1,z+d[1])||B.open(x+d[0],1,z+d[1])&&B.zone[B.i(x+d[0],1,z+d[1])]==CORRIDOR)door=true;
@@ -441,39 +523,97 @@ public final class LairSystem {
                 if(type==STORE&&n<.6){int st=1+(int)(n*4);for(int y=0;y<st&&y<h-1;y++)set(l,at.above(y),b(noise(x,y,z)<.5?Blocks.GREEN_TERRACOTTA:Blocks.BROWN_TERRACOTTA));}
                 else if(type==ARMORY&&n<.7){set(l,at,b(Blocks.IRON_BLOCK));set(l,at.above(),b(Blocks.IRON_BARS));if(n<.3)set(l,at.above(2),b(Blocks.IRON_BARS));}
                 else if(type==LAB&&n<.6){set(l,at,b(Blocks.POLISHED_ANDESITE));set(l,at.above(),b(n<.25?Blocks.LIGHT_GRAY_STAINED_GLASS:Blocks.GLASS));}
-            }}
-        for(int k=0;k<14;k++){int x=rnd.nextInt(33)-16,z=rnd.nextInt(33)-16;if(Math.hypot(x,z)<5||!B.open(x,1,z)||!B.open(x,2,z))continue;
-            var at=new BlockPos(c.getX()+x,floor,c.getZ()+z);int st=1+rnd.nextInt(3);
-            for(int y=0;y<st;y++)for(int w=0;w<2;w++)set(l,at.offset(w,y,0),b(rnd.nextFloat()<.5?Blocks.GREEN_TERRACOTTA:Blocks.BROWN_TERRACOTTA));}
-        for(int k=0;k<10;k++){int x=rnd.nextInt(31)-15,z=rnd.nextInt(31)-15;if(!B.open(x,15,z))continue;int len=1+rnd.nextInt(4);
-            for(int y=15;y>15-len;y--)set(l,new BlockPos(c.getX()+x,floor+y-1,c.getZ()+z),b(Blocks.CHAIN));
-            set(l,new BlockPos(c.getX()+x,floor+15-len-1,c.getZ()+z),b(rnd.nextFloat()<.6?Blocks.LANTERN:Blocks.SOUL_LANTERN));}
-        for(int x=-4;x<=4;x++)for(int z=-4;z<=4;z++){double n=noise(c.getX()+x,7,c.getZ()+z);if(Math.hypot(x,z)>4.5||n<.45||!B.open(x,1,z))continue;
-            var at=new BlockPos(c.getX()+x,floor,c.getZ()+z);set(l,at,b(n>.85?Blocks.CRACKED_STONE_BRICKS:n>.65?Blocks.GRAY_CONCRETE_POWDER:Blocks.COBBLED_DEEPSLATE));
-            if(n>.9&&B.open(x,2,z))set(l,at.above(),b(Blocks.COBBLED_DEEPSLATE));}
-        // Torn bulkheads (lairWall001): bar grate across some corridors, lower panels ripped out.
-        for(var h:halls){if(rnd.nextFloat()>.45)continue;int mx=(h[0]+h[2])/2,mz=(h[1]+h[3])/2;boolean alongX=h[1]==h[3];
+            }
+        }
+        private void dressing(ServerLevel l) {
+            for(int k=0;k<14;k++){int x=rnd.nextInt(33)-16,z=rnd.nextInt(33)-16;if(Math.hypot(x,z)<5||!B.open(x,1,z)||!B.open(x,2,z))continue;
+                var at=new BlockPos(c.getX()+x,floor,c.getZ()+z);int st=1+rnd.nextInt(3);
+                for(int y=0;y<st;y++)for(int w=0;w<2;w++)set(l,at.offset(w,y,0),b(rnd.nextFloat()<.5?Blocks.GREEN_TERRACOTTA:Blocks.BROWN_TERRACOTTA));}
+            for(int k=0;k<10;k++){int x=rnd.nextInt(31)-15,z=rnd.nextInt(31)-15;if(!B.open(x,15,z))continue;int len=1+rnd.nextInt(4);
+                for(int y=15;y>15-len;y--)set(l,new BlockPos(c.getX()+x,floor+y-1,c.getZ()+z),b(Blocks.CHAIN));
+                set(l,new BlockPos(c.getX()+x,floor+15-len-1,c.getZ()+z),b(rnd.nextFloat()<.6?Blocks.LANTERN:Blocks.SOUL_LANTERN));}
+            for(int x=-4;x<=4;x++)for(int z=-4;z<=4;z++){double n=noise(c.getX()+x,7,c.getZ()+z);if(Math.hypot(x,z)>4.5||n<.45||!B.open(x,1,z))continue;
+                var at=new BlockPos(c.getX()+x,floor,c.getZ()+z);set(l,at,b(n>.85?Blocks.CRACKED_STONE_BRICKS:n>.65?Blocks.GRAY_CONCRETE_POWDER:Blocks.COBBLED_DEEPSLATE));
+                if(n>.9&&B.open(x,2,z))set(l,at.above(),b(Blocks.COBBLED_DEEPSLATE));}
+        }
+        private void hall(ServerLevel l,int[] h) {
+            if(rnd.nextFloat()>.45)return;int mx=(h[0]+h[2])/2,mz=(h[1]+h[3])/2;boolean alongX=h[1]==h[3];
             for(int w=-2;w<=2;w++)for(int y=1;y<=5;y++){int x=alongX?mx:mx+w,z=alongX?mz+w:mz;var pos=new BlockPos(c.getX()+x,floor+y-1,c.getZ()+z);
                 if(!B.in(x,y,z))continue;boolean o=B.open(x,y,z);
                 if(!o&&(Math.abs(w)==2||y==5)){set(l,pos,b(Blocks.POLISHED_DEEPSLATE));continue;}
                 if(o&&(y==4||Math.abs(w)==1&&y>=3&&rnd.nextFloat()<.6))set(l,pos,b(Blocks.IRON_BARS));}
-            for(int w=-1;w<=1;w++){int x=alongX?mx:mx+w,z=alongX?mz+w:mz;if(B.open(x,1,z))set(l,new BlockPos(c.getX()+x,floor-1,c.getZ()+z),b((x+z&1)==0?Blocks.YELLOW_CONCRETE:Blocks.BLACK_CONCRETE));}}
-        // Tendrils from infested ceilings.
-        for(int x=-OX;x<=OX;x++)for(int z=-OZ;z<=OZ;z++)for(int y=HY-2;y>=3;y--){
-            if(!B.open(x,y,z)||B.open(x,y+1,z))continue;int k=B.i(x,y,z);
-            if(noise(c.getX()+x,y*7,c.getZ()+z)<B.inf[k]*.09){int len=1+(int)(noise(x,y,z)*4);
-                for(int t=0;t<len&&B.open(x,y-t,z)&&B.open(x,y-t-2,z);t++)set(l,new BlockPos(c.getX()+x,floor+y-t-1,c.getZ()+z),b(t==len-1?ModBlocks.HIVE_SAC.get():ModBlocks.HIVE_VEIN.get()));}
-            break;}
-        // Brood sacs: a few in the hangar, then infested rooms and breaches.
-        List<int[]> spots=new ArrayList<>();
-        for(int k=0;k<40&&spots.size()<3;k++){int x=rnd.nextInt(29)-14,z=rnd.nextInt(29)-14;if(Math.hypot(x,z)>7&&B.open(x,1,z)&&B.open(x,4,z))spots.add(new int[]{x,z});}
-        for(var r:rooms)if(spots.size()<10&&rnd.nextFloat()<.55&&B.open(r[0],1,r[1]))spots.add(new int[]{r[0],r[1]});
-        for(var br:breaches)if(spots.size()<10&&rnd.nextFloat()<.5){for(int y=1;y<6;y++)if(B.open(br[0],y,br[2])&&!B.open(br[0],y-1,br[2])){spots.add(new int[]{br[0],br[2],y});break;}}
-        for(var sp:spots){var hive=ModEntities.BLACKLIGHT_HIVE.get().create(l);if(hive==null)break;int y=sp.length>2?sp[2]:1;
+            for(int w=-1;w<=1;w++){int x=alongX?mx:mx+w,z=alongX?mz+w:mz;if(B.open(x,1,z))set(l,new BlockPos(c.getX()+x,floor-1,c.getZ()+z),b((x+z&1)==0?Blocks.YELLOW_CONCRETE:Blocks.BLACK_CONCRETE));}
+        }
+        private void tendrils(ServerLevel l,int x,int z) {
+            for(int y=HY-2;y>=3;y--){
+                if(!B.open(x,y,z)||B.open(x,y+1,z))continue;int k=B.i(x,y,z);
+                if(noise(c.getX()+x,y*7,c.getZ()+z)<B.inf[k]*.09){int len=1+(int)(noise(x,y,z)*4);
+                    for(int t=0;t<len&&B.open(x,y-t,z)&&B.open(x,y-t-2,z);t++)set(l,new BlockPos(c.getX()+x,floor+y-t-1,c.getZ()+z),b(t==len-1?ModBlocks.HIVE_SAC.get():ModBlocks.HIVE_VEIN.get()));}
+                break;
+            }
+        }
+        private void sacs() {
+            for(int k=0;k<40&&spots.size()<3;k++){int x=rnd.nextInt(29)-14,z=rnd.nextInt(29)-14;if(Math.hypot(x,z)>7&&B.open(x,1,z)&&B.open(x,4,z))spots.add(new int[]{x,z});}
+            for(var r:rooms)if(spots.size()<10&&rnd.nextFloat()<.55&&B.open(r[0],1,r[1]))spots.add(new int[]{r[0],r[1]});
+            for(var br:breaches)if(spots.size()<10&&rnd.nextFloat()<.5){for(int y=1;y<6;y++)if(B.open(br[0],y,br[2])&&!B.open(br[0],y-1,br[2])){spots.add(new int[]{br[0],br[2],y});break;}}
+        }
+        private void hive(ServerLevel l,int[] sp) {
+            var hive=ModEntities.BLACKLIGHT_HIVE.get().create(l);if(hive==null){index=spots.size();return;}int y=sp.length>2?sp[2]:1;
             hive.moveTo(c.getX()+sp[0]+.5,floor+y-1,c.getZ()+sp[1]+.5,rnd.nextFloat()*360,0);
-            hive.setGrowth(.3F+rnd.nextFloat()*.3F);hive.getPersistentData().putBoolean("BlacklightLair",true);Data.get(l).staging.hives.add(hive.saveWithoutId(new CompoundTag()));}
-        return floor+15;
+            hive.setGrowth(.3F+rnd.nextFloat()*.3F);hive.getPersistentData().putBoolean("BlacklightLair",true);hives.add(hive.saveWithoutId(new CompoundTag()));
+        }
+        private void shaft(ServerLevel l,int y) {
+            var s=p.entrance; int sy=p.surface,roof=floor+15;
+            for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++){
+                var pos=new BlockPos(s.getX()+dx,y,s.getZ()+dz);
+                double ox=.6*(noise(s.getX(),y>>2,1)-.5),oz=.6*(noise(s.getZ(),y>>2,2)-.5);
+                double dist=Math.sqrt((dx-ox)*(dx-ox)+(dz-oz)*(dz-oz)),R=shaftR(s,y);
+                if(dist<=R){set(l,pos,b(Blocks.AIR));continue;}
+                if(dist>R+1.4||get(l,pos).isAir()&&get(l,pos).getFluidState().isEmpty())continue;
+                double n=noise(pos.getX(),pos.getY(),pos.getZ()),tissue=.35+.5*(sy-y)/(double)(sy-roof);
+                set(l,pos,n<tissue*.5?b(n<tissue*.12?ModBlocks.HIVE_SAC.get():n<tissue*.3?ModBlocks.HIVE_FLESH.get():ModBlocks.HIVE_VEIN.get())
+                        :n>.8?b(ModBlocks.INFECTED_STONE.get()):n>.6?b(Blocks.TUFF):n>.35?b(Blocks.COBBLED_DEEPSLATE):b(Blocks.DEEPSLATE));
+            }
+        }
+        private void mound(ServerLevel l,int a) {
+            var s=p.entrance; var d=p.d; int sy=p.surface;
+            for(int r=-10;r<=10;r++){
+                var c0=at(s,d,a,r,0);int x=c0.getX(),z=c0.getZ();
+                double dist=Math.sqrt(a*a+r*r),ang=Math.atan2(r,a);
+                double R=MOUND+.9*(noise(x>>1,5,z>>1)-.5)+.6*Math.sin(ang*3+s.getX());
+                if(dist>R+5)continue;
+                int h=l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
+                var ground=new BlockPos(x,h-1,z);double n=noise(x,h,z);
+                double sx=x-s.getX(),sz=z-s.getZ(),sd=Math.sqrt(sx*sx+sz*sz);
+                boolean crater=sd<=shaftR(s,sy)+.15;
+                if(dist>R){
+                    // Grey crust thinning out, with veins radiating from the blister.
+                    double fall=(dist-R)/5;boolean vein=Math.abs(Math.sin(ang*5+s.getZ()))<.16;
+                    if(!get(l,ground).isSolid())continue;
+                    if(vein&&n>fall*.7)set(l,ground,b(ModBlocks.HIVE_VEIN.get()));
+                    else if(n>fall*1.1+.1)set(l,ground,b(n>.8?ModBlocks.INFECTED_STONE.get():n>.55?ModBlocks.INFECTED_SOIL.get():n>.35?Blocks.TUFF:Blocks.GRAVEL));
+                    if(dist<R+1.6&&n>.72&&get(l,ground.above()).isAir())set(l,ground.above(),b(n>.9?Blocks.COBBLED_DEEPSLATE:Blocks.TUFF));
+                    continue;
+                }
+                if(crater)continue; // the shaft already opened this column
+                set(l,ground,b(ModBlocks.INFECTED_STONE.get()));
+                double t=dist/R,grey=Math.max(0,(t-.5)/.5);
+                int H=(int)Math.round(3.6*Math.pow(Math.max(0,1-t*t),.7)+1.1*(noise(x,9,z)-.4));
+                boolean rim=sd<=shaftR(s,sy)+1.3;
+                int top=h+H-1+(rim?1:0);
+                for(int y=h;y<=top;y++){
+                    var pos=new BlockPos(x,y,z);double m=noise(x,y,z);
+                    BlockState st;
+                    if(y-h<grey*2.2)st=b(m>.6?Blocks.TUFF:m>.3?ModBlocks.INFECTED_STONE.get():Blocks.COBBLED_DEEPSLATE);
+                    else if(rim&&y>=top-1)st=b(m>.5?ModBlocks.HIVE_MEMBRANE.get():m>.2?ModBlocks.HIVE_SAC.get():ModBlocks.TISSUE_FIBER.get());
+                    else if(y==top||t>.7)st=b(m<.12?ModBlocks.HIVE_SAC.get():m<.45?ModBlocks.HIVE_FLESH.get():m<.7?ModBlocks.HIVE_CARAPACE.get():ModBlocks.HIVE_VEIN.get());
+                    else st=b(ModBlocks.HIVE_FLESH.get());
+                    set(l,pos,st);
+                }
+            }
+        }
     }
+
     private static BlockState shell(BlockPos pos,int kind,byte zone,float inf,int y){
         int x=pos.getX(),z=pos.getZ();double n=noise(x,pos.getY(),z);
         double blob=smooth(x+pos.getY()*3,z-pos.getY()*5,5,71)*.7+n*.3;
@@ -530,7 +670,7 @@ public final class LairSystem {
             var plan=plan(l,e.getX(),e.getZ(),Direction.NORTH);
             if(plan==null){com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Old lair at {} removed (no room for the new hall)",e);return;}
             build(l,plan);
-            com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Old lair at {} rebuilt",e);
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Old lair at {} queued for rebuilding",e);
             return; // one per pass
         }
     }
@@ -539,10 +679,51 @@ public final class LairSystem {
     public static final class Data extends SavedData {
         final List<Long> lairs=new ArrayList<>(),stale=new ArrayList<>();
         Stage staging;
+        private final List<Plan> surveys=new ArrayList<>();
+        private final List<CompoundTag> suspendedSurveys=new ArrayList<>();
+
+        private void loadSurveys(CompoundTag tag) {
+            for(var entry:tag.getList("Surveys",Tag.TAG_COMPOUND)) {
+                var record=(CompoundTag)entry;
+                BlockPos at=BlockPos.of(record.getLong("Entrance"));
+                int floor=record.getInt("Floor");
+                int side=record.getInt("Facing");
+                long depth=(long)at.getY()-floor;
+                if(!record.contains("Entrance",Tag.TAG_LONG)||!record.contains("Floor",Tag.TAG_INT)
+                        ||!record.contains("Facing",Tag.TAG_INT)||side<0||side>3
+                        ||depth<LairSiting.DROP||depth>LairSiting.MAX_SHAFT){
+                    suspendedSurveys.add(record.copy());
+                    continue;
+                }
+                if(!queuedAt(this,at.getX(),at.getZ()))surveys.add(new Plan(at,Direction.from2DDataValue(side),
+                        at.getY(),floor,new BlockPos(at.getX(),floor,at.getZ())));
+            }
+        }
+
+        private void saveSurveys(CompoundTag tag) {
+            if(surveys.isEmpty() && suspendedSurveys.isEmpty())return;
+            var list=new ListTag();
+            for(var p:surveys) {
+                var record=new CompoundTag();
+                record.putLong("Entrance",p.entrance.asLong());
+                record.putInt("Floor",p.floor);
+                record.putInt("Facing",p.d.get2DDataValue());
+                list.add(record);
+            }
+            for(var record:suspendedSurveys)list.add(record.copy());
+            tag.put("Surveys",list);
+        }
         final List<LairConstruction> jobs=new ArrayList<>();
         private final List<CompoundTag> suspendedJobs=new ArrayList<>();
 
         private boolean nearSuspended(int x,int z,int spacing) {
+            for(var record:suspendedSurveys){
+                if(record.contains("Entrance",Tag.TAG_LONG)){
+                    long point=record.getLong("Entrance");
+                    long dx=(long)BlockPos.getX(point)-x,dz=(long)BlockPos.getZ(point)-z;
+                    if(dx*dx+dz*dz<(long)spacing*spacing)return true;
+                }
+            }
             for(var record:suspendedJobs) {
                 if(!record.contains("Entrance",Tag.TAG_LONG))continue;
                 long entrance=record.getLong("Entrance");
@@ -554,10 +735,11 @@ public final class LairSystem {
         final LinkedHashSet<Long> seen=new LinkedHashSet<>();
         final ArrayDeque<Pending> pending=new ArrayDeque<>();
         /** Chunks that already rolled for a Lair (NeoForge keeps this as a chunk attachment). */
-        final Set<Long> rolled=new HashSet<>();
+        final LairRolls rolls=new LairRolls();
         static Data get(ServerLevel level){return level.getDataStorage().computeIfAbsent(Data::load,Data::new,"blacklight_lairs");}
         static Data load(CompoundTag tag){var d=new Data();
-            for(long l:tag.getLongArray("Rolled"))d.rolled.add(l);
+            d.rolls.readLegacy(tag);
+            d.loadSurveys(tag);
             for(long l:tag.getLongArray("Stale"))d.stale.add(l);
             if(tag.getInt("Version")<VERSION){for(long l:tag.getLongArray("Lairs"))d.stale.add(l);d.setDirty();}
             else for(long l:tag.getLongArray("Lairs"))d.lairs.add(l);
@@ -572,7 +754,8 @@ public final class LairSystem {
                 }
             }
             return d;}
-        @Override public CompoundTag save(CompoundTag tag){tag.put("Rolled",new LongArrayTag(new ArrayList<>(rolled)));var construction=new ListTag();
+        @Override public CompoundTag save(CompoundTag tag){rolls.keepLegacy(tag);var construction=new ListTag();
+            saveSurveys(tag);
             for(var job:jobs)construction.add(job.save());
             for(var record:suspendedJobs)construction.add(record.copy());
             tag.put("Construction",construction);

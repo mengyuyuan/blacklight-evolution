@@ -149,7 +149,9 @@ public final class BattleFrames {
             if(!Minecraft.getInstance().isPaused()){
                 previous=seen;
                 massed=massed(massed,seen);
-                LOAD.update(seen,System.nanoTime()-began);
+                long elapsed=System.nanoTime()-began;
+                LOAD.update(seen,elapsed);
+                com.codex.blacklight.client.diagnostics.FrameDiagnostics.scene(seen,elapsed);
                 DENSITY.update(seen);
             }
         }

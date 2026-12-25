@@ -24,7 +24,7 @@ public final class CombatRewardsGameTest {
         var p=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"RewardQA"));
         p.moveTo(h.absolutePos(new BlockPos(5,30,5)).getCenter());
         var state=state(p);if(infected)state.infect();state.setPrototypeMode(mode);
-        state.addBiomass(-BlacklightState.MAX_BIOMASS);state.addEvolutionPoints(-Integer.MAX_VALUE);
+        state.addBiomass(-state.getBiomass());state.addEvolutionPoints(-Integer.MAX_VALUE);
         return p;
     }
     private static BlacklightState state(ServerPlayer p){return ModAttachments.getData(p,ModAttachments.PLAYER_STATE);}
@@ -152,8 +152,8 @@ public final class CombatRewardsGameTest {
     @GameTest(template="wall_test",timeoutTicks=40,batch="rewards_burst")
     public static void areaKillsAndRepeatedDeathCallbacksSettleEachVictimOnce(GameTestHelper h){
         var p=player(h,true,true);var mobs=new ArrayList<Zombie>();for(int i=0;i<32;i++)mobs.add(mob(h));var q=AssimilationSystem.quote(p,mobs.get(0));for(var m:mobs)kill(p,m);
-        h.runAfterDelay(3,()->{expect(h,p,Math.min(BlacklightState.MAX_BIOMASS,32*bio(q)),32*ep(q));for(var m:mobs)net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new LivingDeathEvent(m,p.damageSources().playerAttack(p)));});
-        h.runAfterDelay(6,()->{try{expect(h,p,Math.min(BlacklightState.MAX_BIOMASS,32*bio(q)),32*ep(q));h.succeed();}finally{mobs.forEach(Entity::discard);p.discard();}});
+        h.runAfterDelay(3,()->{expect(h,p,32*bio(q),32*ep(q));for(var m:mobs)net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new LivingDeathEvent(m,p.damageSources().playerAttack(p)));});
+        h.runAfterDelay(6,()->{try{expect(h,p,32*bio(q),32*ep(q));h.succeed();}finally{mobs.forEach(Entity::discard);p.discard();}});
     }
     @GameTest(template="wall_test",timeoutTicks=40,batch="rewards_settings")
     public static void switchAndIndependentFractionsAreServerControlled(GameTestHelper h){

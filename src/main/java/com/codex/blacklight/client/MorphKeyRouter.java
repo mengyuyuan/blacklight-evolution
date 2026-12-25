@@ -228,6 +228,7 @@ public final class MorphKeyRouter {
         if (mapping == DisguiseControls.SWITCH) return false;
         if ((mapping == DisguiseControls.ABILITY
                 || mapping == ClientClawEvents.targetLockKey()
+                || mapping == ApexDomainInput.INFO
                 || mapping == ClientClawEvents.upgradePanelKey()) && !claimsMapping(mapping)) {
             return false;
         }
