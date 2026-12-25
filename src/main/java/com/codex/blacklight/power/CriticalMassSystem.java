@@ -139,8 +139,8 @@ public final class CriticalMassSystem {
         // A death callback has health zero, so use mode/skill flags directly here.
         if (BiomassSystem.active(p) || !state.isInfected() || !state.isPrototypeMode() || !state.hasCombatSkill(CombatSkill.ADRENALINE_SURGE)
                 || !mass.adrenalineArmed()) return;
+        if (!DeathProtection.restore(p, Math.max(1, p.getMaxHealth() * .01F))) return;
         event.setCanceled(true);
-        p.setHealth(Math.max(1, p.getMaxHealth() * .01F));
         publish(p, new CriticalMassState(0, false, mass.lastAdrenalineDevastatorAt()));
         long now = p.level().getGameTime();
         publish(p, new AdrenalineState(now + AdrenalineState.DURATION_TICKS,
