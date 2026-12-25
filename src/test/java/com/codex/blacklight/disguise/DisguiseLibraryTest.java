@@ -1,6 +1,7 @@
 package com.codex.blacklight.disguise;
 
 import io.netty.buffer.Unpooled;
+import com.codex.blacklight.network.MorphPayloads.LibraryEdit;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.nbt.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -257,5 +258,54 @@ class DisguiseLibraryTest {
                 .upsertCapture(new DisguiseIdentity("minecraft:cow", "animal", new CompoundTag(), id28.profile()))
                 .upsertCapture(new DisguiseIdentity("minecraft:cow", "animal", babyTag, id28.profile()));
         assertEquals(2, babyAdultLib.identities().size());
+    }
+
+    @Test void libraryEditMatchesFullSnapshotAndRequestsRepairOnAGap() {
+        var owner=new java.util.UUID(1,2);
+        var lib=DisguiseLibrary.EMPTY;
+        for(int i=0;i<64;i++)lib=lib.remember(identity(i));
+        var edit=new LibraryEdit(owner,lib.revision(),64,42,-1,0);
+        var buffer=new RegistryFriendlyByteBuf(Unpooled.buffer(),RegistryAccess.EMPTY);
+        try {
+            DisguiseLibrary.STREAM_CODEC.encode(buffer,lib);
+            int full=buffer.readableBytes();
+            var client=DisguiseLibrary.STREAM_CODEC.decode(buffer);
+            buffer.clear();
+            LibraryEdit.STREAM_CODEC.encode(buffer,edit);
+            int bytes=buffer.readableBytes();
+            assertTrue(bytes<40 && bytes*10<full);
+            var decoded=LibraryEdit.STREAM_CODEC.decode(buffer);
+            assertEquals(edit,decoded);
+            var next=decoded.apply(client);
+            assertEquals(lib.toggleFavorite(lib.revision(),42),next);
+            assertNull(decoded.apply(next));
+            assertNull(decoded.apply(DisguiseLibrary.EMPTY));
+            assertNull(new LibraryEdit(owner,client.revision(),63,42,-1,0).apply(client));
+            assertNull(new LibraryEdit(owner,client.revision(),64,67,-1,0).apply(client));
+            System.out.println("Library owner payload fullBytes="+full+" favoriteBytes="+bytes);
+        } finally {buffer.release();}
+    }
+
+    @Test void editHandlesKeyConflictsAndRevisionWrap() {
+        var stats = new MorphStatsSnapshot(2500F, 28F, 8F, 2F, 0.32F, 0.75F, 0F, 1.5F, 3.2F, 2.7F, true, true);
+        var skills = MorphKeyPool.assignRandomKeys(List.of(
+                new CapturedSkill("s1", "Pounce", CapturedSkill.SkillKind.PRESET_BOSS, 60, 0, "pounce"),
+                new CapturedSkill("s2", "Slam", CapturedSkill.SkillKind.NATIVE_MELEE, 40, 0, "slam")
+        ), 42L);
+        var profile = new MorphProfile(stats, skills, false);
+        var fullHunter = new DisguiseIdentity("blacklight:blacklight_hunter", "blacklight", new CompoundTag(), profile);
+        var lib=new DisguiseLibrary(Integer.MAX_VALUE,List.of(fullHunter));
+        int first=skills.get(0).boundKeyCode();
+        var update=new LibraryEdit(new java.util.UUID(2,3),lib.revision(),1,0,1,first);
+        var buffer=new RegistryFriendlyByteBuf(Unpooled.buffer(),RegistryAccess.EMPTY);
+        try {
+            LibraryEdit.STREAM_CODEC.encode(buffer,update);
+            assertTrue(buffer.readableBytes()<40);
+            var next=LibraryEdit.STREAM_CODEC.decode(buffer).apply(lib);
+            assertEquals(lib.rebindSkill(lib.revision(),0,1,first),next);
+            assertEquals(0,next.revision());
+            assertEquals(0,next.identities().get(0).profile().skills().get(0).boundKeyCode());
+            assertEquals(first,next.identities().get(0).profile().skills().get(1).boundKeyCode());
+        } finally {buffer.release();}
     }
 }

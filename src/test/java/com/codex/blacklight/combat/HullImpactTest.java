@@ -94,7 +94,8 @@ class HullImpactTest {
             assertEquals(profile, HullImpact.byId(profile.ordinal()));
             assertTrue(packet(profile.ordinal(), 2, 1.9F, 1).valid());
         }
-        assertFalse(packet(8, 1, 1, 1).valid());
+        assertEquals(7, HullImpact.BLAST.ordinal());
+        assertFalse(packet(HullImpact.values().length, 1, 1, 1).valid());
         assertFalse(packet(-1, 1, 1, 1).valid());
         assertFalse(packet(1, -1, 1, 1).valid());
         assertFalse(packet(1, 1, 2.6F, 1).valid());

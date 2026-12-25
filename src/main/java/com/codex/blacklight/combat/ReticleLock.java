@@ -16,6 +16,14 @@ import net.minecraft.world.phys.Vec3;
  * over attacks and does not run on mouse movement, game ticks or render passes. */
 public final class ReticleLock {
     private ReticleLock() {}
+    private record Panel(Vec3 site, Vec3 point, ReticleOrder.Rank rank) {}
+    private static final Comparator<Panel> PANEL_ORDER = Comparator.comparingDouble(p -> p.rank.cost());
+    /** Mutable output belongs to one press on the client thread. No world references escape it. */
+    public static final class Press {
+        public Vec3 aircraftFocus;
+        public long candidatesNs, geometryNs, validationNs;
+        public int candidates, rays;
+    }
     private record Pick(TargetSelection selection, ReticleOrder.Rank rank, Vec3 point) {}
     private static final Comparator<Pick> INITIAL_ORDER =
             Comparator.comparing(Pick::rank, ReticleOrder.order(null, false));
@@ -24,11 +32,22 @@ public final class ReticleLock {
      * No candidate lookup, player state or world rays are cached. */
     public static void prepare() {
         AirframeSight.prepare();
+        for(var type:new Class<?>[]{ReticleLock.class,PressSight.class,ReticleOrder.class,ExplicitTarget.class,
+                ExternalHull.class,CombatTargeting.class,TargetSelection.class,AnimatedHurtBody.class})
+            type.getNestMembers();
     }
 
     public static TargetSelection acquire(Player player, Vec3 from, Vec3 forward, Vec3 up,
                                           double halfHeight, double aspect, float partial, double range,
                                           TargetSelection current, boolean manualLook) {
+        return acquire(player,from,forward,up,halfHeight,aspect,partial,range,current,manualLook,new Press());
+    }
+
+    public static TargetSelection acquire(Player player, Vec3 from, Vec3 forward, Vec3 up,
+                                          double halfHeight, double aspect, float partial, double range,
+                                          TargetSelection current, boolean manualLook, Press press) {
+        long begin = System.nanoTime();
+        press.aircraftFocus = null;
         var dir = forward.normalize();
         var right = dir.cross(up).normalize();
         if (!(dir.lengthSqr()>.9 && right.lengthSqr()>.9 && range>0 && halfHeight>0 && aspect>0)) return null;
@@ -42,6 +61,11 @@ public final class ReticleLock {
             double size=.5*(box.getXsize()+box.getYsize()+box.getZsize());
             return view.nearCone(box.getCenter(),size+mob.getPosition(partial).distanceTo(mob.position()),switching);
         });
+        long gathered=System.nanoTime();
+        press.candidatesNs=gathered-begin;
+        press.candidates=entities.size();
+        var liveEye = player.getEyePosition();
+        PressSight sight=null;
         var aimedPart = TargetSelection.aimedBoss(player,entities,from,to,partial,range);
         var picks = new ArrayList<Pick>();
         ReticleOrder.Rank pivot = null;
@@ -57,6 +81,7 @@ public final class ReticleLock {
                 if (aimedPart!=null && aimedPart.target()==entity && (!switching || manualLook)) {
                     // aimedBoss has already compared the first visible skin and
                     // tested nearer obstructions, including other actors.
+                    press.geometryNs=System.nanoTime()-gathered;
                     return aimedPart;
                 }
                 for (var part : TargetSelection.choices(player,entity)) {
@@ -72,6 +97,7 @@ public final class ReticleLock {
             if(entity instanceof BlackwatchHelicopter craft){
                 if(center.subtract(eye).dot(dir)<-craft.getBbWidth()*.5)continue;
                 if(!view.nearCone(center,10,switching))continue;
+                if(sight==null)sight=new PressSight(from,liveEye,(a,b)->CombatTargeting.clearRay(player,a,b));
                 // The player sees the interpolated pose. Rebase the ray instead of
                 // moving hundreds of plates, and never score a rotor gap as a hit.
                 var localFrom=from.subtract(shift);
@@ -82,8 +108,7 @@ public final class ReticleLock {
                     if(hit.isPresent()){
                         var point=hit.get().add(shift);
                         var rank=view.hull(point,point.distanceTo(from),switching,entity.getId());
-                        if(rank!=null&&CombatTargeting.clearRay(player,from,point)
-                                &&CombatTargeting.clearRay(player,player.getEyePosition(),hit.get())){
+                        if(rank!=null&&sight.camera(point)&&sight.eye(hit.get())){
                             picks.add(new Pick(whole,rank,point));
                             continue;
                         }
@@ -91,17 +116,19 @@ public final class ReticleLock {
                 }
                 // One entry per airframe so cycling still walks distinct entities.
                 // Check exposure from both viewpoints on the SAME structural panel.
-                Pick best=null;
+                var panels=new ArrayList<Panel>(16);
                 for(var site:AirframeSight.sites(craft)){
+                    if(liveEye.distanceToSqr(site)>range*range+1e-6)continue;
                     Vec3 point=site.add(shift);
                     var rank=view.hull(point,-1,switching,entity.getId());
-                    if(rank==null||best!=null&&rank.cost()>=best.rank.cost()
-                            ||player.getEyePosition().distanceToSqr(site)>range*range+1e-6)continue;
-                    if(CombatTargeting.clearRay(player,from,point)
-                            &&CombatTargeting.clearRay(player,player.getEyePosition(),site))
-                        best=new Pick(whole,rank,point);
+                    if(rank!=null)panels.add(new Panel(site,point,rank));
                 }
-                if(best!=null)picks.add(best);
+                // Stable cost order preserves the original tie break, even behind partial cover.
+                panels.sort(PANEL_ORDER);
+                for(var panel:panels)if(sight.camera(panel.point)&&sight.eye(panel.site)){
+                    picks.add(new Pick(whole,panel.rank,panel.point));
+                    break;
+                }
                 continue;
             }
             var animated = AnimatedHurtBody.of(entity);
@@ -144,10 +171,27 @@ public final class ReticleLock {
                 : Comparator.comparing(Pick::rank, ReticleOrder.order(pivot, manualLook)));
         // Only the best geometrical candidates need world-ray checks. Require
         // both camera and player sight so a shoulder view cannot peek through cover.
-        for (var pick : picks)
-            if (CombatTargeting.clearRay(player,from,pick.point())
-                    && CombatTargeting.lockVisible(player,pick.selection(),range)) return pick.selection();
-        return null;
+        long ranked=System.nanoTime();
+        press.geometryNs=ranked-gathered;
+        try {
+            for (var pick : picks) {
+                if(pick.selection.target() instanceof BlackwatchHelicopter craft) {
+                    // Both rays to the winning panel already passed above. Preserve the cabin-first
+                    // eye anchor used by lockVisible, including the range and selectability checks.
+                    if(sight==null || !pick.selection.selectable(player))continue;
+                    var focus=AirframeSight.firstVisible(AirframeSight.sites(craft),liveEye,range,sight::eye);
+                    if(focus!=null) {
+                        press.aircraftFocus=focus;
+                        return pick.selection;
+                    }
+                } else if (CombatTargeting.clearRay(player,from,pick.point())
+                        && CombatTargeting.lockVisible(player,pick.selection(),range)) return pick.selection();
+            }
+            return null;
+        } finally {
+            press.rays=sight==null?0:sight.rays();
+            press.validationNs=System.nanoTime()-ranked;
+        }
     }
 
     private static boolean nearer(Vec3 from, Vec3 candidate, Vec3 previous) {

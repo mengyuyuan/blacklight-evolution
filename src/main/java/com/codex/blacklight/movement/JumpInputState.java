@@ -47,6 +47,9 @@ public final class JumpInputState {
 
     public void cancelPendingCharge() { bufferedUntil = -1; }
 
+    public boolean chargeGesture() { return chargeGesture; }
+    public int offGroundTicks() { return offGroundTicks; }
+
     public boolean canGlide(Player player) {
         return held && !chargeGesture && !player.onGround()
                 && offGroundTicks > PrototypeLocomotion.CHARGE_GROUND_GRACE_TICKS

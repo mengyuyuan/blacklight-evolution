@@ -59,7 +59,7 @@ public final class GlideTrailRenderer {
             double distanceSq=player.distanceToSqr(camera);
             if(distanceSq>64*64 || player.isInvisible() || !player.isAlive() || player.isSpectator()
                     || player.onGround() || player.isInWater() || player.isPassenger()
-                    ||player.getData(ModAttachments.GLIDE_UNTIL)<now
+                    ||!com.codex.blacklight.movement.GlideWindow.active(player.getData(ModAttachments.GLIDE_UNTIL), mc.level.getGameTime())
                     ||player.getData(ModAttachments.WEAPON_VISUAL).spec()!=null) continue;
             if(TRAILS.size()>=16 && !TRAILS.containsKey(player))continue;
             var velocity=player.isControlledByLocalInstance()?player.getDeltaMovement():

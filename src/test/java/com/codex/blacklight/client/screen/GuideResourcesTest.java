@@ -41,7 +41,7 @@ class GuideResourcesTest {
                 assertTrue(lang.has("guide.blacklight.group." + key.get(1).getAsString()), name);
             }
         }
-        for (var name : List.of("upgrades", "prototype_mode", "cycle_form", "toggle_claws", "target_lock",
+        for (var name : List.of("status", "upgrades", "prototype_mode", "cycle_form", "toggle_claws", "target_lock",
                 "target_info", "dodge", "grab", "disguise", "context_action", "species_ability", "gaze",
                 "apex_domain", "defense", "senses", "firearm_reload", "vehicle_next_ammo", "vehicle_next_seat"))
             assertTrue(keys.contains("key.blacklight." + name), name);

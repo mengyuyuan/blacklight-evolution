@@ -449,6 +449,10 @@ public final class BlackwatchHelicopter extends Entity {
     }
     public boolean hurtAt(DamageSource source,float amount,Vec3 contact,
                           com.codex.blacklight.military.vehicle.PlateImpact strike){
+        return hurtAt(source,amount,contact,strike,null);
+    }
+    public boolean hurtAt(DamageSource source,float amount,Vec3 contact,
+                          com.codex.blacklight.military.vehicle.PlateImpact strike,Vec3 travel){
         if(level().isClientSide||isRemoved()||crashExploded||health()<=0||isInvulnerableTo(source)||!Float.isFinite(amount)||amount<=0||source.getEntity()!=null&&hasPassenger(source.getEntity()))return false;
         if(source.getEntity() instanceof LivingEntity actor&&com.codex.blacklight.military.vehicle.VehicleDamageBridge.protectedAircraft(actor,this))return false;
         entityData.set(HEALTH,Math.max(0,health()-amount));markHurt();
@@ -456,7 +460,7 @@ public final class BlackwatchHelicopter extends Entity {
         if(source.getDirectEntity() instanceof LivingEntity living)from=living.getEyePosition();
         if(from!=null&&Double.isFinite(from.lengthSqr())){
             if(contact==null)contact=HelicopterSkinContact.closestPoint(this,from);
-            var incoming=contact.subtract(from);
+            var incoming=travel!=null&&Double.isFinite(travel.lengthSqr())?travel:contact.subtract(from);
             if(incoming.lengthSqr()<1e-8&&source.getDirectEntity()!=null)incoming=source.getDirectEntity().getDeltaMovement();
             if(incoming.lengthSqr()<1e-8)incoming=weaponPoint(new Vec3(0,1.5,0)).subtract(contact);
             var dent=HelicopterSkinContact.dent(this,contact,incoming,amount);

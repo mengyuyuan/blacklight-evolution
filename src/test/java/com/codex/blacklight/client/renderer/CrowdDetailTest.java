@@ -477,6 +477,45 @@ class CrowdDetailTest {
         assertEquals(36,pages.received.get(0).length);
     }
 
+    @Test void onlyRecognisedVehicleConsumersCanUseTheDualWriter(){
+        var main=capture(new ArrayList<>());
+        var outline=capture(new ArrayList<>());
+        assertFalse(ShaderQuads.vehicleConsumer(main));
+        assertFalse(ShaderQuads.vehicleConsumer(null));
+        var combined=com.mojang.blaze3d.vertex.VertexMultiConsumer.create(main,outline);
+        assertTrue(ShaderQuads.vehicleConsumer(combined));
+        assertNull(ShaderQuads.beginModel(combined),"No optional writer on the plain unit-test classpath");
+    }
+
+    @Test void sharedHullDirectionsMatchIndependentBoxesThroughMirrorsAndNewPasses(){
+        var group=new CrowdDetail.RigidFaces();
+        var pose=new PoseStack();
+        for(int pass=0;pass<6;pass++){
+            pose.pushPose();
+            pose.translate(1.25,-2,-15);
+            pose.mulPose(Axis.YP.rotationDegrees(37*pass));
+            pose.scale(1+.15F*pass,(pass&1)==0?1F:-1F,1F+.07F*pass);
+            group.begin();
+            for(int j=0;j<7;j++){
+                var cube=new ModelPart.Cube(j,1,-3+j,-4,-1,6,8,2,.15F,.16F,.07F,
+                        (j&1)==0,64,64,EnumSet.allOf(Direction.class));
+                var box=CrowdDetail.Box.bake(cube);
+                List<Object[]> old=new ArrayList<>(),batch=new ArrayList<>();
+                boolean cull=(pass&2)!=0;
+                box.draw(pose.last(),capture(old),420,8,1F,.4F,.5F,1F,cull,false);
+                box.draw(pose.last(),capture(batch),420,8,1F,.4F,.5F,1F,cull,false,group);
+                assertEquals(old.size(),batch.size());
+                for(int i=0;i<old.size();i++)for(int k=0;k<old.get(i).length;k++){
+                    var value=old.get(i)[k];
+                    if(value instanceof Float f)assertEquals(f.floatValue(),(float)batch.get(i)[k],0F);
+                    else assertEquals(value,batch.get(i)[k]);
+                }
+            }
+            pose.popPose();
+        }
+        assertEquals(-1,CrowdDetail.RigidFaces.axis(new org.joml.Vector3f(.9F,.1F,0)));
+    }
+
     @Test void repeatedDrawReusesLocalCornersButNeverTheLastPose(){
         var stack=new PoseStack();
         var cube=new ModelPart.Cube(3,7,-3,-4,-1,6,8,2,.15F,.18F,.09F,true,64,32,EnumSet.allOf(Direction.class));

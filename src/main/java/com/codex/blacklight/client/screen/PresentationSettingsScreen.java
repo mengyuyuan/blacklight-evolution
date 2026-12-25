@@ -1,5 +1,10 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
+
 import com.codex.blacklight.client.BlacklightUi;
 
 import com.codex.blacklight.client.HealthHudLayout;
@@ -51,7 +56,14 @@ public final class PresentationSettingsScreen extends Screen {
         return titleKey(mode)+".desc";
     }
     public boolean previewsHealth(){return mode==Mode.HEALTH_HUD;}
-    private int controlsTop(){return Math.max(40,(height-(mode==Mode.OUTBREAK_TUNING?176:mode==Mode.HEALTH_HUD?140:116))/2);}
+    private final MenuMotion motion = new MenuMotion();
+
+    private int controlsTop(){
+        int centered=(height-(mode==Mode.OUTBREAK_TUNING?176:mode==Mode.HEALTH_HUD?140:116))/2;
+        // Leave the default portrait and its value clear of the title on compact displays.
+        if(mode==Mode.HEALTH_HUD)centered=Math.max(centered,Math.min(78,height-122));
+        return Math.max(40,centered);
+    }
     @Override protected void init(){
         int w=Math.min(240,width-24),x=(width-w)/2,y=controlsTop();
         if(mode==Mode.HEALTH_HUD){
@@ -84,19 +96,28 @@ public final class PresentationSettingsScreen extends Screen {
         int textY=top+(mode==Mode.OUTBREAK_TUNING?106:mode==Mode.HEALTH_HUD?82:58);
         boolean lockedOutbreak=mode==Mode.OUTBREAK_TUNING&&!canEditOutbreak();
         int extraLock=lockedOutbreak?12:0;
-        BlacklightUi.panel(g,left-6,top-26,left+w+6,textY+lines.size()*10+7+extraLock);
-        BlacklightUi.title(g,font,title,left,top-17);
+        motion.frame(mode);
+        int bottom=textY+lines.size()*10+7+extraLock;
+        BlacklightUi.panel(g,left-6,top-26,left+w+6,bottom);
+        MenuSkin.ribbon(g,left-6,top-25,w+12,23,.9F);
+        MenuSkin.corners(g,left-6,top-26,left+w+6,bottom,0xFF995D61);
+        g.fill(left-6,top-26,left-6+Math.round(w*.4F*motion.enter()),top-25,MenuSkin.SCARLET);
+        MenuSkin.glint(g,left-6,top-26,w+12,motion,MenuSkin.AMBER);
+        SkillArt.draw(g, switch (mode) {
+            case HEALTH_HUD -> "health_hud";
+            case WING_SPEED -> "wing_speed";
+            case OUTBREAK_TUNING -> "outbreak_tuning";
+        }, left+w-21, top-22, 18, true);
+        if (lockedOutbreak) SkillArt.badge(g, MenuSkin.LOCK, left+w-10, top-22);
+        BlacklightUi.title(g,font,Component.literal(BlacklightUi.fit(font,title.getString(),w-48)),left,top-17);
         for(var line:lines){g.drawString(font,line,left+2,textY,BlacklightUi.MUTED,false);textY+=10;}
         if(lockedOutbreak){
             g.drawString(font,Component.translatable("message.blacklight.apex.op_required"),left+2,textY+2,BlacklightUi.GOLD,false);
         }
         if(mode==Mode.HEALTH_HUD){
             int meter=HealthHudLayout.meterWidth(width);
-            var point=HealthHudLayout.position(width,height,Math.min(width-20,meter*2),horizontal,vertical);
-            if(!PrototypeHealthHud.preview(g,point.x(),point.y(),meter)){
-                g.fill(point.x(),point.y(),point.x()+meter,point.y()+18,0xFF401A21);
-                g.fill(point.x()+2,point.y()+2,point.x()+meter*3/4,point.y()+16,0xFFE24C43);
-            }
+            var point=HealthHudLayout.position(width,height,HealthHudLayout.footprint(meter),horizontal,vertical);
+            PrototypeHealthHud.preview(g,point.x(),point.y(),meter);
         }
         super.render(g,x,y,partial);
     }
@@ -111,8 +132,12 @@ public final class PresentationSettingsScreen extends Screen {
     }
     @Override public boolean isPauseScreen(){return false;}
     private final class Slider extends AbstractSliderButton {
+        private final MenuMotion hover = new MenuMotion();
         @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial){
-            BlacklightUi.slider(g,net.minecraft.client.Minecraft.getInstance().font,getMessage(),getX(),getY(),getWidth(),getHeight(),value,active,isHoveredOrFocused());
+            boolean focus=active&&isHoveredOrFocused();
+            hover.frame(focus);
+            BlacklightUi.slider(g,net.minecraft.client.Minecraft.getInstance().font,getMessage(),getX(),getY(),getWidth(),getHeight(),value,active,focus);
+            if(focus) MenuSkin.glint(g,getX(),getY(),getWidth(),hover,MenuSkin.AMBER);
         }
 
         private final String key;private final java.util.function.DoubleConsumer apply;

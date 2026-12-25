@@ -10,30 +10,23 @@ public final class BlacklightUi {
     public static final int TEXT=0xFFF0ECE5, MUTED=0xFFB6B0AF, RED=0xFFF16D61, GOLD=0xFFE8BF84;
     private BlacklightUi() {}
 
-    private static final net.minecraft.resources.ResourceLocation EMBLEMS=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/weapon_emblems.png");
-    private static final net.minecraft.resources.ResourceLocation TENDRILS_EMBLEM=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/emblem_tendrils.png");
-    public static void emblem(GuiGraphics g,com.codex.blacklight.power.PowerForm form,int x,int y,int size) {
-        if(form==com.codex.blacklight.power.PowerForm.TENDRILS){
-            g.blit(TENDRILS_EMBLEM,x,y,size,size,0,0,32,32,32,32);
-            return;
-        }
-        int slot=switch(form){
-            case CLAWS->0;case BLADE->1;case HAMMERFISTS->2;case WHIPFIST->3;case MUSCLE_MASS->4;case BACKSPINES->5;
-            case SHIELD->7;case ARMOR->8;case THERMAL_VISION,INFECTED_VISION,GAZE_VACUOLE->9;case BIOMASS->10;case SOVEREIGN_WINGS->11;
-            default->6;
-        };
-        g.blit(EMBLEMS,x,y,size,size,(slot%4)*32F,(slot/4)*32F,32,32,128,96);
+    public static void emblem(GuiGraphics g, com.codex.blacklight.power.PowerForm form, int x, int y, int size) {
+        SkillArt.draw(g, form.id(), x, y, size, true);
     }
 
     public static void backdrop(GuiGraphics g,int w,int h) {
-        g.fillGradient(0,0,w,h,0xFF232127,INK);
-        g.fillGradient(0,0,w,37,0xFF322529,0xFF201C22);
-        g.fill(0,36,w,37,0xFF594044);
-        g.fill(0,36,Math.min(w/5,96),37,RED);
+        g.fillGradient(0,0,w,h,0xFF1E1A20,0xFF0D0D12);
+        g.fillGradient(0,0,w,37,0xFF311C25,0xFF18161E);
+        MenuSkin.ribbon(g,0,0,Math.min(490,w),35,.84F);
+        g.fill(0,35,w,36,0xFF72414B);
+        g.fill(0,35,Math.min(w/5,96),36,RED);
+        g.fill(0,36,w,38,0xFF090A0E);
     }
     public static void panel(GuiGraphics g,int x,int y,int right,int bottom) {
-        g.fillGradient(x,y,right,bottom,0xF323252C,0xF318191F);
+        if (x>=right || y>=bottom) return;
+        g.fillGradient(x,y,right,bottom,0xFA24242B,0xFC15151C);
         g.fill(x,y,right,y+1,LINE);
+        g.fill(x,bottom-1,right,bottom,0xFF101016);
     }
     public static void hud(GuiGraphics g,int x,int y,int right,int bottom,int accent) {
         PrototypeHealthHud.reserve(x,y,right,bottom);
@@ -41,8 +34,8 @@ public final class BlacklightUi {
         g.fill(x,y,x+2,bottom,accent);
     }
     public static void title(GuiGraphics g,Font f,Component title,int x,int y) {
-        g.fill(x,y-2,x+2,y+10,RED);
-        g.drawString(f,title,x+8,y,TEXT,false);
+        MenuSkin.seal(g,x-2,y-7,23,0);
+        g.drawString(f,title,x+25,y,TEXT,false);
     }
     public static String fit(Font f,String text,int width) {
         if(f.width(text)<=width)return text;
@@ -54,13 +47,21 @@ public final class BlacklightUi {
         int width=0;
         for(var line:lines)width=Math.max(width,f.width(line));
         g.fill(cx-width/2-6,y-3,cx+(width+1)/2+6,y+lines.size()*10+1,0xE61C1A20);
+        int edge = Math.max(8, width / 5);
+        g.fill(cx-edge,y-3,cx+edge,y-2,RED);
         for(var line:lines){g.drawCenteredString(f,line,cx,y,TEXT);y+=10;}
     }
     public static void slider(GuiGraphics g,Font font,Component label,int x,int y,int w,int h,double value,boolean active,boolean focus) {
-        g.fill(x,y,x+w,y+h,focus?0xFF383139:PANEL);
+        MenuSkin.plate(g,x,y,w,h,focus?MenuSkin.SELECTED:MenuSkin.INACTIVE);
+        g.fill(x,y,x+w,y+1,focus?0xFFBC776D:LINE);
+        if(focus)g.fill(x,y,x+2,y+h,RED);
         g.fill(x+3,y+h-4,x+w-3,y+h-2,LINE);
         int end=x+3+(int)Math.round((w-6)*value);
         g.fill(x+3,y+h-4,end,y+h-2,RED);
+        if (w >= 90) for(int i=1;i<10;i++){
+            int tick=x+3+(w-6)*i/10;
+            g.fill(tick,y+h-4,tick+1,y+h-2,0xAA12131C);
+        }
         g.fill(Math.min(x+w-5,end),y+h-5,Math.min(x+w-5,end)+2,y+h-1,TEXT);
         g.drawCenteredString(font,fit(font,label.getString(),w-10),x+w/2,y+(h-font.lineHeight)/2-1,active?TEXT:MUTED);
     }

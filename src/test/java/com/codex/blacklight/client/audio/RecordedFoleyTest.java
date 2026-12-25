@@ -113,10 +113,10 @@ class RecordedFoleyTest {
                 }
             }
         }
-        assertEquals(345, groups);
-        assertEquals(38, singles);
-        assertEquals(372, localized);
+        assertEquals(346, groups);
+        assertEquals(45, singles);
+        assertEquals(380, localized);
         assertEquals(10, stereo);
-        assertEquals(1292, paths.size());
+        assertEquals(1301, paths.size());
     }
 }

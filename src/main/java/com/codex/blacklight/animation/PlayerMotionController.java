@@ -474,7 +474,7 @@ public final class PlayerMotionController {
                     case VAULT -> "basic_wall_vault";case TOP -> "basic_wall_top";case PARKOUR -> "basic_parkour_small";
                     default -> "basic_fall";
                 };
-            } else if(!entity.onGround()&&player.getData(ModAttachments.GLIDE_UNTIL)>=entity.level().getGameTime()) {
+            } else if(!entity.onGround()&&com.codex.blacklight.movement.GlideWindow.active(player.getData(ModAttachments.GLIDE_UNTIL), entity.level().getGameTime())) {
                 double yaw=Math.toRadians(entity.yBodyRot);
                 key=TraversalMotionSelector.glide(-velocity.x*Math.sin(yaw)+velocity.z*Math.cos(yaw),right);
             } else {

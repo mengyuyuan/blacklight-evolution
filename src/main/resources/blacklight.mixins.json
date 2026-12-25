@@ -13,6 +13,7 @@
     "HydraProjectileContactMixin",
     "OptionalCultivationShieldMixin",
     "OptionalCultivationPersonalShieldMixin",
+    "OptionalRevelationDeathMixin",
     "OptionalTheBoysFakeDeathMixin",
     "OptionalTheBoysRegenDeathMixin",
     "OptionalTheBoysSeverMixin",
@@ -27,6 +28,7 @@
     "ShulkerPeekAccess",
     "LivingDeathAccess",
     "GreeneHealthFloorMixin",
+    "PlayerDeathGuardMixin",
     "HydraDeathGuardMixin",
     "SaddleSteeringAccess",
     "BulletdiveBlockFeedbackMixin",
@@ -83,6 +85,7 @@
     "MorphBodyServerLevelMixin"
   ],
   "client": [
+    "client.CombatSamplesMixin",
     "client.RagdollSaddleMixin",
     "client.SeveredArmorMixin",
     "client.SeveredHeldItemMixin",
@@ -93,6 +96,7 @@
     "client.OptionalTheBoysBodyRenderMixin",
     "client.OptionalMcaNativeBodyMixin",
     "client.OptionalPhysicsDeathMixin",
+    "client.OptionalPhysicsDebrisAudioMixin",
     "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.KeyboardInputMixin",

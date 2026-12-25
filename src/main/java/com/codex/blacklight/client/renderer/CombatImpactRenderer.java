@@ -21,7 +21,10 @@ public final class CombatImpactRenderer {
     private record Crack(Vec3 a,Vec3 b,Vec3 side,double from,double to,GroundPulse.Footing footing){}
     private record Burst(ClientLevel level,CombatImpactPayload event,double started,double speed,List<Crack> cracks){}
     private static final List<Burst> BURSTS=new ArrayList<>();
-    public static void clearClientState(){BURSTS.clear();}
+    public static void clearClientState(){
+        BURSTS.clear();
+        com.codex.blacklight.client.audio.DiveDebrisAudio.clear();
+    }
     public static void accept(CombatImpactPayload p){
         var level=Minecraft.getInstance().level;if(level!=null)acceptAt(p,level.getGameTime());
     }
@@ -32,13 +35,16 @@ public final class CombatImpactRenderer {
         if(p.ground()&&range>64+p.radius()*1.2)return;
         float detail=com.codex.blacklight.client.PresentationSettings.effects();
         if(p.ground()&&!p.slash()){
-            if(p.movementImpulse())com.codex.blacklight.client.audio.MovementAudio.ground(p.x(),p.y(),p.z(),p.radius());
+            // A dive has server-side material foley from the original surface.
+            // Sampling here would play whatever is at the bottom of the new crater.
+            if(p.diveWave())com.codex.blacklight.client.audio.DiveDebrisAudio.landed(mc.level,p);
+            else if(p.movementImpulse())com.codex.blacklight.client.audio.MovementAudio.ground(p.x(),p.y(),p.z(),p.radius());
             if(CityImpactVisuals.accept(p,started)||detail<=0)return;
         }
         int rays=Math.max(2,Math.round((range>28?6:13)*detail));
         float strength=p.dx()>0?p.dx():(float)Math.max(.12,Math.min(.5,p.radius()/7.0));
         double rotation=(Double.hashCode(p.x())^Double.hashCode(p.z())^(long)started)*.137;
-        boolean dive=p.ground()&&!p.slash()&&p.dx()>0&&p.dy()==1&&p.dz()==0;
+        boolean dive=p.diveWave();
         if(p.ground()&&!p.slash())for(int ray=0;ray<rays;ray++){
             Vec3 prior=center;double priorLength=0,angle=rotation+ray*Math.PI*2/rays;
             for(int step=1;step<=4;step++){

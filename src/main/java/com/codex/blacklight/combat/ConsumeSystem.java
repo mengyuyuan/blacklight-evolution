@@ -1749,16 +1749,13 @@ public final class ConsumeSystem {
         if(!Double.isFinite(shot.velocity().lengthSqr())||shot.velocity().lengthSqr()>64*64||!BlockThrowCollision.loaded(mob.level(),from,requested,half)){
             THROWN.remove(mob);release(mob);mob.setDeltaMovement(Vec3.ZERO);return;
         }
-        Vec3 wall=BlockThrowCollision.block(mob.level(),mob,from,requested,half),to=wall==null?requested:wall;
-        var hit=BlockThrowCollision.entity(mob.level(),mob,from,to,half,
+        Vec3 wall=BlockThrowCollision.block(mob.level(),mob,from,requested,half);
+        var cast=ThrownContact.trace((net.minecraft.server.level.ServerLevel)mob.level(),mob,shot.owner(),from,requested,half,wall,
                 entity->entity instanceof LivingEntity living&&entity!=mob&&CombatTargeting.damageable(shot.owner(),living));
-        var mechanical=com.codex.blacklight.military.vehicle.VehiclePhysicalDamageBridge.nearest((net.minecraft.server.level.ServerLevel)mob.level(),mob,from,to,half);
-        double wallDistance=wall==null?Double.POSITIVE_INFINITY:from.distanceTo(wall);
-        if(hit!=null&&from.distanceTo(hit.getLocation())>=wallDistance-1e-5)hit=null;
-        if(mechanical!=null&&mechanical.distance()>=wallDistance-1e-5)mechanical=null;
-        if(mechanical!=null&&hit!=null){if(mechanical.distance()<=from.distanceTo(hit.getLocation())+1e-5)hit=null;else mechanical=null;}
-        Vec3 contact=mechanical!=null?mechanical.point():hit!=null?hit.getLocation():to;
-        mob.move(MoverType.SELF,contact.subtract(from));
+        var hit=cast.victim();
+        var mechanical=cast.hull();
+        Vec3 contact=cast.center();
+        cast.move(mob,from);
         if(mob.isRemoved()||!mob.isAlive()||THROWN.get(mob)!=shot||mob.level()!=shot.owner().level()){
             THROWN.remove(mob);release(mob);return;
         }
@@ -1782,11 +1779,12 @@ public final class ConsumeSystem {
                     Vec3 push=shot.velocity().scale(.35*resist);
                     struck.setDeltaMovement(push.x,Math.max(.15*resist,push.y),push.z);struck.setOnGround(false);struck.hurtMarked=true;
                 }
-                WeaponImpact.contact(shot.owner() instanceof ServerPlayer owner?owner:null,struck,tier,true,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY);
-                if(physical||!struck.isAlive())RagdollImpact.send(struck,ImpactProfile.FALL,45,false,HitStop.launchVelocity(struck));
+                WeaponImpact.thrown(shot.owner(),struck,tier,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BODY_COLLISION,
+                        contact,shot.velocity(),physical);
                 if(!RagdollImpact.supportedBody(struck)&&(full||shot.damage()>=struck.getMaxHealth()*1.5F))HeavyBlow.shatter(struck,shot.velocity());
             }
-            if(mechanical!=null)com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtPhysical(shot.owner(),mechanical.vehicle(),shot.damage(),mob,mechanical.point());
+            boolean plateHit=mechanical!=null && cast.strike(shot.owner(),mob,shot.velocity(),shot.damage(),shot.charge());
+            if(mob.isRemoved()||mob.level()!=shot.owner().level())return;
             boolean slam=hit!=null||mechanical!=null||mob.horizontalCollision&&shot.velocity().horizontalDistance()>.65;
             if(BioBombSystem.isArmed(mob)){
                 BioBombSystem.triggerImpactConvulsion(mob);
@@ -1800,11 +1798,20 @@ public final class ConsumeSystem {
             }
             if(!BioBombSystem.isArmed(mob)){
                 if(mob.isAlive())ImpactControl.begin(mob,new ImpactProfile(HitReaction.DOWN,ImpactProfile.DOWN,32,0,0,true),mob.getYRot());
-                RagdollImpact.send(mob,ImpactProfile.FALL,48,false,shot.velocity().scale(.18));
+                Vec3 exit=plateHit?ThrownContact.rebound(shot.velocity(),cast.normal()):shot.velocity().scale(.18);
+                if(plateHit&&mob.isAlive()){
+                    mob.setDeltaMovement(exit);mob.hurtMarked=true;
+                    PassiveImpactFall.start(mob,exit);
+                }
+                RagdollImpact.send(mob,ImpactProfile.FALL,48,false,exit);
                 if(!RagdollImpact.supportedBody(mob)&&shot.charge()>=.5F&&(slam||full))HeavyBlow.shatter(mob,shot.velocity());
             }
-            if(full&&shot.owner() instanceof ServerPlayer owner)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(owner,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.6F));
-            mob.level().playSound(null,mob.blockPosition(),SoundEvents.GENERIC_BIG_FALL,SoundSource.PLAYERS,.8F+.5F*shot.charge(),.8F-.2F*shot.charge());
+            // A receiver (including a shield) owns its own cue. Only an actual
+            // collision with terrain gets this standalone full-charge beat.
+            if(full&&mechanical==null&&hit==null)
+                SkillImpact.pulse(shot.owner(),mob.position(),com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BODY_COLLISION,1.6F);
+            if(plateHit)com.codex.blacklight.registry.ModWeaponSounds.spatial(shot.owner(),"consume.dent",cast.point(),.70F+.19F*shot.charge(),1.04F);
+            else mob.level().playSound(null,mob.blockPosition(),SoundEvents.GENERIC_BIG_FALL,SoundSource.PLAYERS,.8F+.5F*shot.charge(),.8F-.2F*shot.charge());
         } else THROWN.put(mob,new Thrown(shot.owner(),shot.remaining()-1,BodyThrowMotion.next(shot.velocity()),shot.damage(),shot.charge()));
     }
     private static void weakenMessage(ServerPlayer player, LivingEntity target, String mobKey) {

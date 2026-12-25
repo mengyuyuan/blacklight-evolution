@@ -93,6 +93,9 @@ public final class HoodedJacket {
     /** Same strips in the articulated body and the first-person hand model. Both
      * bands stay in the rigid part of the upper arm, between shoulder and elbow. */
     public record Sleeve(float y,float height,float thickness,int color){
+        // First-person cuffs consume ARGB directly. Match the opaque third-person panels
+        // even for the dark fabric swatches authored as six-digit RGB.
+        public Sleeve { color |= 0xff000000; }
         public boolean visible(float growth,boolean guard){return showSleeve(y,growth,guard);}
     }
     public static final List<Sleeve> SLEEVES=List.of(

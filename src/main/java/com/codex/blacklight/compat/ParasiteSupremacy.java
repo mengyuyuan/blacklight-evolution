@@ -231,6 +231,12 @@ public final class ParasiteSupremacy {
             return -1; // false
         }
         if (allowActuallyHurt) {
+            // This exact player write belongs to an attack with its own totem/death
+            // checks. Treating it as a conversion fires retaliation before those checks.
+            if (cls.equals("com.mega.revelationfix.util.entity.EntityActuallyHurt")
+                    && method.equals("actuallyHurt0") && (target == null || Player.class.isAssignableFrom(target))) {
+                return -1;
+            }
             if (cls.equals("net.minecraft.world.entity.LivingEntity")
                     && (method.equals("actuallyHurt") || method.equals("m_6475_") || method.equals("die") || method.equals("m_6667_") || method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
                 return -1;
@@ -312,6 +318,8 @@ public final class ParasiteSupremacy {
         if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
         if (isExternalConversionCallerLive(entity, true)) {
+            // Some conversion helpers call die() even if this write was denied.
+            com.codex.blacklight.power.DeathProtection.confirmSurvival(entity);
             com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(entity);
             return true;
         }

@@ -33,5 +33,6 @@ public abstract class MorphKeyMappingMixin {
     private static void blacklight$dropSuppressedClick(com.mojang.blaze3d.platform.InputConstants.Key key,
                                                        org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         MorphKeyRouter.clearSuppressedClick(key);
+        com.codex.blacklight.client.ApexDomainInput.routeSharedK(key);
     }
 }

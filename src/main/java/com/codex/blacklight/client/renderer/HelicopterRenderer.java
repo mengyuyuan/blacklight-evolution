@@ -32,6 +32,7 @@ public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopte
     }
     private static void ropes(BlackwatchHelicopter craft,float partial,PoseStack pose,MultiBufferSource buffers){
         int[] ids=craft.deploymentData().getIntArray("Troops"),sides=craft.deploymentData().getIntArray("Sides");
+        if(ids.length==0 || sides.length==0)return;
         var origin=craft.getPosition(partial);var lines=buffers.getBuffer(RenderType.lines());
         for(int i=0;i<Math.min(ids.length,sides.length);i++){
             var troop=craft.level().getEntity(ids[i]);if(!(troop instanceof com.codex.blacklight.entity.MilitarySoldier)||!troop.isAlive())continue;

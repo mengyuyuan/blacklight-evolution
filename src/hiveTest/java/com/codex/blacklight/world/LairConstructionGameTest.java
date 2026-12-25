@@ -109,4 +109,49 @@ public final class LairConstructionGameTest {
             original.discard();
         });
     }
+
+    @GameTest(template="wall_test",batch="lair_slice")
+    public static void incrementalJournalKeepsSealingOrderAndPositions(GameTestHelper h) {
+        var a=h.absolutePos(new BlockPos(1,2,1));
+        var stone=Blocks.STONE.defaultBlockState();
+        var air=Blocks.AIR.defaultBlockState();
+        var edits=new LinkedHashMap<Long,LairConstruction.Edit>();
+        edits.put(a.asLong(),new LairConstruction.Edit(stone,air));
+        edits.put(a.east().asLong(),new LairConstruction.Edit(stone,stone));
+        edits.put(a.west().asLong(),new LairConstruction.Edit(air,stone));
+        var encoder=new LairConstruction.Encoder(a,edits,List.of());
+        h.assertTrue(!encoder.advance(1),"the first slice must yield");
+        int calls=1;
+        while(!encoder.advance(1))h.assertTrue(++calls<18,"encoder did not advance");
+        var ready=encoder.finish();
+        h.assertTrue(ready.positions.length==2 && ready.positions[0]==a.west().asLong()
+                && ready.positions[1]==a.asLong(),"seal before digging and omit unchanged blocks");
+        var decoded=LairConstruction.load(ready.save());
+        h.assertTrue(java.util.Arrays.equals(decoded.requiredChunks,ready.requiredChunks),"same chunk order after restart");
+        h.succeed();
+    }
+
+    @GameTest(template="wall_test",batch="lair_slice")
+    public static void interruptedSurveyStoresOnlyResumableInputs(GameTestHelper h) {
+        var at=h.absolutePos(new BlockPos(1,2,1));
+        var root=new CompoundTag();
+        var valid=new CompoundTag();
+        valid.putLong("Entrance",at.asLong());
+        valid.putInt("Floor",at.getY()-33);
+        valid.putInt("Facing",2);
+        var malformed=valid.copy();
+        malformed.remove("Floor");
+        var surveys=new net.minecraft.nbt.ListTag();
+        surveys.add(valid);
+        surveys.add(valid.copy());
+        surveys.add(malformed);
+        root.put("Surveys",surveys);
+        var recovered=LairSystem.Data.load(root,h.getLevel().registryAccess());
+        var saved=recovered.save(new CompoundTag(),h.getLevel().registryAccess());
+        var after=saved.getList("Surveys",net.minecraft.nbt.Tag.TAG_COMPOUND);
+        h.assertTrue(after.size()==2 && after.contains(valid) && after.contains(malformed),
+                "resume once and preserve invalid records for recovery");
+        h.assertTrue(recovered.jobs.isEmpty() && recovered.lairs.isEmpty(),"no half-built lair committed");
+        h.succeed();
+    }
 }

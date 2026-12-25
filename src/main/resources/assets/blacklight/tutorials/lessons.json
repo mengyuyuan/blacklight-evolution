@@ -1816,6 +1816,11 @@
   },
   "keys": [
     [
+      "key.blacklight.status",
+      "start",
+      ""
+    ],
+    [
       "key.blacklight.upgrades",
       "start",
       "mode"

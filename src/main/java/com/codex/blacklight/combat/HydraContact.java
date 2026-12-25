@@ -164,10 +164,15 @@ public final class HydraContact {
          * inside the hull after a swept overlap, particularly on a sloped plate. */
         Vec3 surfaceNormal(Vec3 point, Vec3 viewer) {
             var p = local(point);
-            int axis = 0;
-            double min = half.x - Math.abs(p.x);
-            if (half.y - Math.abs(p.y) < min) { axis = 1; min = half.y - Math.abs(p.y); }
-            if (half.z - Math.abs(p.z) < min) axis = 2;
+            double x = half.x - Math.abs(p.x), y = half.y - Math.abs(p.y), z = half.z - Math.abs(p.z);
+            double near = Math.min(x,Math.min(y,z)) + 1.e-6;
+            // At an exact rim or corner, resolve the shared edge from the
+            // incoming direction, not the rounding of a rotated coordinate.
+            int axis = x<=near ? 0 : y<=near ? 1 : 2;
+            for (int i=axis+1; i<=2; i++) {
+                if ((i==1?y:z)>near) continue;
+                if (Math.abs(viewer.dot(normals[i].normalize()))>Math.abs(viewer.dot(normals[axis].normalize()))) axis=i;
+            }
             var normal = normals[axis].normalize();
             return viewer.dot(normal) < 0 ? normal.scale(-1) : normal;
         }

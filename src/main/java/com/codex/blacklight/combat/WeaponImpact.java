@@ -25,28 +25,37 @@ public final class WeaponImpact {
         contact(p,v,tier,first,effect,PowerForm.NONE);
     }
     public static void contact(ServerPlayer p,LivingEntity v,ImpactTier tier,boolean first,PhysicalFeedbackPayload.Effect effect,PowerForm soundForm){
-        contact(p,v,tier,first,effect,soundForm,null,null);
+        contact(p,v,tier,first,effect,soundForm,null,null,null,false);
     }
 
     static void contact(ServerPlayer p,LivingEntity v,ImpactTier tier,boolean first,PhysicalFeedbackPayload.Effect effect,WeaponMove action,Vec3 origin){
         PowerForm soundForm=p==null?PowerForm.NONE:com.codex.blacklight.registry.ModWeaponSounds.forMove(p,action);
-        contact(p,v,tier,first,effect,soundForm,action,origin);
+        contact(p,v,tier,first,effect,soundForm,action,origin,null,false);
     }
 
-    private static void contact(ServerPlayer p,LivingEntity v,ImpactTier tier,boolean first,PhysicalFeedbackPayload.Effect effect,PowerForm soundForm,WeaponMove action,Vec3 origin){
+    public static void thrown(ServerPlayer p,LivingEntity victim,ImpactTier tier,PhysicalFeedbackPayload.Effect effect,
+                              Vec3 center,Vec3 velocity,boolean launched){
+        contact(p,victim,tier,true,effect,PowerForm.NONE,null,center,velocity,launched);
+    }
+
+    private static void contact(ServerPlayer p,LivingEntity v,ImpactTier tier,boolean first,PhysicalFeedbackPayload.Effect effect,
+                                PowerForm soundForm,WeaponMove action,Vec3 origin,Vec3 travel,boolean launched){
         if (v.level().isClientSide) return;
-        var report = p == null ? WeaponCutContact.Report.NONE : WeaponCutContact.impact(p, v, HitStop.launchVelocity(v));
+        var report = travel != null ? WeaponCutContact.projectile(v,origin,travel)
+                : p == null ? WeaponCutContact.Report.NONE : WeaponCutContact.impact(p, v, HitStop.launchVelocity(v));
         if(!GroundSpikePin.held(v)&&tier.atLeast(ImpactTier.HEAVY)){
             var state=v.getData(ModAttachments.HIT_REACTION);
-            if(!v.isAlive()||state.weight(v.level().getGameTime(),0)>0)
-                RagdollImpact.send(v,ImpactProfile.FALL,Math.max(18,state.duration()),false,HitStop.launchVelocity(v),
+            // Send a single body solver update with its joint witnesses. A
+            // second bare FALL packet would overwrite the same-tick impulse.
+            if(launched||!v.isAlive()||state.weight(v.level().getGameTime(),0)>0)
+                RagdollImpact.send(v,ImpactProfile.FALL,effect==PhysicalFeedbackPayload.Effect.BODY_COLLISION?45:Math.max(18,state.duration()),false,HitStop.launchVelocity(v),
                         report);
         }
         if(v.isAlive()&&!GroundSpikePin.held(v))HitStop.victim(v,tier.hitstop);
         float pitch=switch(tier){case LIGHT->1.1F;case MEDIUM->1F;case HEAVY->.965F;case FINISHER->.915F;};
         var at = report.contacts().isEmpty() ? v.getBoundingBox().getCenter() : report.contacts().get(0).point();
         contactSound(p,v,at,soundForm==null?PowerForm.NONE:soundForm,
-                tier.atLeast(ImpactTier.HEAVY),first,.84F,pitch,tier,false);
+                tier.atLeast(ImpactTier.HEAVY),first,.84F,pitch,tier,null,PlayerHitEffects.hardContactSound(v,at));
         if (action!=null && p!=null && AnimatedHurtBody.of(v)==null) {
             if (action.id.startsWith("dev_") || action==WeaponMove.BULLETDIVE_DROP)
                 CombatImpactEffects.devastator(p,v,action,origin);
@@ -54,33 +63,31 @@ public final class WeaponImpact {
         } else if(p!=null&&AnimatedHurtBody.of(v)==null)PlayerHitEffects.emit(p,v,
                 tier.atLeast(ImpactTier.HEAVY)?com.codex.blacklight.infection.InfectedAttackStyle.CRUSH:com.codex.blacklight.infection.InfectedAttackStyle.TEAR,
                 .5F*tier.effectScale,report);
-        if(first&&p!=null&&effect!=null)PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(effect,tier.feedback));
-    }
-    /** Resolve the struck material once and soften multi-target cleave echoes. */
-    private static void contactSound(ServerPlayer owner,LivingEntity victim,Vec3 at,PowerForm form,
-                                     boolean heavy,boolean first,float gain,float pitch,
-                                     ImpactTier tier,boolean chargedCrush) {
-        var material=PlayerHitEffects.hardContactSound(victim,at);
-        if(material!=null) {
-            if(owner!=null)ContactAudio.shell(owner,form,at,material,heavy,first?gain:gain*.27F,pitch);
-            else victim.level().playSound(null,at.x,at.y,at.z,material,SoundSource.PLAYERS,first?.72F:.30F,pitch);
-        } else if(owner!=null) {
-            if(first) {
-                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,heavy?"heavy":"hit",at,gain,pitch);
-            } else {
-                com.codex.blacklight.registry.ModWeaponSounds.play(owner,form,"hit",at,gain*.23F,pitch*1.035F);
-            }
+        if(first&&p!=null&&effect!=null) {
+            if(travel!=null) SkillImpact.pulse(p,at,effect,tier.feedback);
+            else PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(effect,tier.feedback));
         }
-        // Those two banks already include the contact edge, load and recoil of the fist.
-        // An additional crush here masked their different attacks on a fully charged hit.
-        if(material==null && first && owner!=null && form!=PowerForm.HAMMERFISTS && form!=PowerForm.MUSCLE_MASS
-                && (tier==ImpactTier.FINISHER || chargedCrush)) {
-            String layer=switch(form){
-                case BLADE -> "consume.slash";
-                case CLAWS,WHIPFIST,TENDRILS -> "consume.tear";
-                default -> "consume.crush";
-            };
-            com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,layer,at,.23F,.985F);
+    }
+    /** The sound uses the same point and edge result as the physical response. */
+    private static void contactSound(ServerPlayer owner, LivingEntity victim, Vec3 at, PowerForm form,
+                                     boolean heavy, boolean first, float gain, float pitch,
+                                     ImpactTier tier, WeaponCutContact.Report contact,
+                                     net.minecraft.sounds.SoundEvent material) {
+        if (!StrikeAudio.admit(owner, at, first)) return;
+        if (material != null) {
+            if (owner != null) ContactAudio.shell(owner,form,at,material,heavy,first?gain:gain*.24F,pitch);
+            else victim.level().playSound(null,at.x,at.y,at.z,material,SoundSource.PLAYERS,first?.72F:.26F,pitch);
+            return;
+        }
+        if (owner == null) return;
+        var bank=StrikeAudio.bank(form,contact);
+        boolean edgeBack=bank!=form;
+        com.codex.blacklight.registry.ModWeaponSounds.play(owner,bank,
+                first && heavy && !edgeBack ? "heavy" : "hit",at, first ? gain : gain*.22F,
+                edgeBack ? 1.045F : pitch);
+        if (first && tier==ImpactTier.FINISHER) {
+            var accent=StrikeAudio.finishingAccent(form,contact);
+            if (accent!=null) com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,accent,at,.26F,1.02F);
         }
     }
     public static void apply(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction,boolean first){apply(p,v,move,direction,first,0F);}
@@ -164,7 +171,6 @@ public final class WeaponImpact {
                 motion=ImpactProfile.HAMMER_BUCKLE;
             RagdollImpact.send(v,motion,physicalTicks,sharp,waist?launch.scale(.48):launch,waist?cut:impact,tier.hitstop);
         }
-        boolean blade=move.form==PowerForm.BLADE;
         if(AnimatedHurtBody.of(v)==null)CombatImpactEffects.target(p,v,move,impact,fullyCharged);
         var soundPoint = impact.contacts().isEmpty() ? v.getBoundingBox().getCenter() : impact.contacts().get(0).point();
         if (v instanceof AnimatedHurtBody animated && animated.animatedHurtBody()) soundPoint = animated.incomingPoint();
@@ -179,22 +185,15 @@ public final class WeaponImpact {
             var primary=impact.contacts().get(0);
             energy=ContactResponse.bodyGain(primary.travel(),primary.normal(),charge);
         }
-        if (first && move==WeaponMove.AIR_AUTO4 && PlayerHitEffects.hardContactSound(v,soundPoint)==null)
+        var material=PlayerHitEffects.hardContactSound(v,soundPoint);
+        if (first && move==WeaponMove.AIR_AUTO4 && material==null) {
+            StrikeAudio.admit(p,soundPoint,true);
             com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_slam",soundPoint,.93F*energy,pitch);
-        else contactSound(p,v,soundPoint,form,solidHit,first,(solidHit?.88F:.74F)*energy,pitch,tier,chargedCrush);
-        if(first && (move==WeaponMove.AIR_KICK || move==WeaponMove.CLAW_POUNCE || move.divingStrike() || move.uncharged()==WeaponMove.WHIP_AIR || move==WeaponMove.TENDRIL_AIR_WEB)
-                && PlayerHitEffects.hardContactSound(v,soundPoint)==null){
-            var cue=switch(form){
-                case BLADE -> com.codex.blacklight.infection.InfectedSoundCue.PIERCE;
-                case CLAWS,WHIPFIST,TENDRILS -> com.codex.blacklight.infection.InfectedSoundCue.TEAR;
-                default -> com.codex.blacklight.infection.InfectedSoundCue.CRUSH;
-            };
-            com.codex.blacklight.registry.ModInfectedSounds.play(v,cue,soundPoint);
-        }
-        if(first){
+        } else contactSound(p,v,soundPoint,form,solidHit,first,(solidHit?.88F:.74F)*energy,pitch,tier,cut,material);
+        if(first && !move.groundSpike()){
             var cue=feedbackPayload(activeForm,move,tier,slam,fullyCharged);
             var payload=new PhysicalFeedbackPayload(cue.effect(),CombatCadence.strength(form,cue.intensity(),beat));
-            PacketDistributor.sendToPlayer(p,payload);
+            WeaponCombatSystem.feedback(p,move,payload);
         }
     }
 

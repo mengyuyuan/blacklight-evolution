@@ -55,24 +55,60 @@ public final class ContactAudio {
         // The move's height-scaled gain and pitch still carry its incoming energy.
         terrain(owner,form,hit,new Vec3(0,-1.22,0),1.42,gain,pitch,true);
     }
-    static void hull(ServerPlayer player,HullImpact impact,Vec3 at,Vec3 normal,Vec3 travel,
-                     float force,boolean first,float pitch){
+    // Native armor resonates independently of the weapon, payload and break material.
+    static String plateCue(HullImpact impact) {
+        return switch (impact) {
+            case HAMMER,BLAST -> "impact.ram";
+            case CLAWS,SPIKE -> "impact.gouge";
+            case BLADE,WHIP -> "impact.shear";
+            case THROWN_BLOCK -> "impact.stone";
+            case THROWN_BODY -> "impact.body";
+            case FIST,MUSCLE,TENDRILS -> "impact.knuckle";
+        };
+    }
+
+    private static void armor(ServerPlayer p,HullImpact tool,Vec3 at,float force,boolean first,boolean aircraft,boolean finisher) {
+        float energy=Math.min(1.7F,Math.max(.42F,force));
+        float rate=switch(tool) {
+            case HAMMER,THROWN_BLOCK -> .95F;
+            case MUSCLE -> .81F;
+            case TENDRILS,THROWN_BODY -> .92F;
+            case CLAWS,WHIP -> 1.12F;
+            case SPIKE,BLAST -> .84F;
+            default -> 1.03F;
+        };
+        rate+=(aircraft?.075F:0F)+.054F*(1-energy)+(p.getRandom().nextFloat()-.5F)*.094F;
+        float gain=first?Math.min(1.14F,.75F+energy*.24F):.44F;
+        ModWeaponSounds.spatial(p,finisher?"impact.ram":plateCue(tool),at,gain,finisher?.91F*rate:rate);
+        if(tool==HullImpact.THROWN_BODY)
+            ModWeaponSounds.spatial(p,"consume.body_land_metal",at,.55F*gain,.97F);
+        // A thrown block already emits its actual material's break sound at this contact.
+    }
+
+    static void hull(ServerPlayer player,Entity hull,HullImpact impact,Vec3 at,Vec3 normal,Vec3 travel,
+                     float force,boolean first,float pitch,boolean timber,boolean finisher){
+        boolean aircraft=hull instanceof com.codex.blacklight.entity.BlackwatchHelicopter;
+        boolean nativeArmor=aircraft||hull instanceof com.codex.blacklight.entity.MilitaryVehicle;
+        if(nativeArmor){
+            armor(player,impact,at,force,first,aircraft,finisher);
+            if(impact.thrown())return;
+        }
         String tool=switch(impact){
-            case CLAWS -> "claws";
+            case CLAWS,SPIKE -> "claws";
             case WHIP -> "whipfist";
-            case HAMMER,BLAST -> "hammerfists";
+            case HAMMER,BLAST,THROWN_BLOCK -> "hammerfists";
             case BLADE -> "blade";
             case TENDRILS -> "tendrils";
-            case MUSCLE -> "muscle_mass";
+            case MUSCLE,THROWN_BODY -> "muscle_mass";
             case FIST -> "none";
         };
         // A cut may reach the back face of a plate. Keep slide speed, orient the
         // surface toward the incoming edge, and use the same force as the dent.
         Vec3 direction=travel.lengthSqr()>1.e-6?travel.normalize():normal.scale(-1);
         if(direction.dot(normal)>0)normal=normal.scale(-1);
-        var response=block(tool,Surface.METAL,direction,normal,force,
-                Math.min(1.32,force)*(first?1.12:.35),.83+.17*pitch,false);
-        play(player,at,response,SoundEvents.METAL_HIT);
+        var response=block(tool,timber?Surface.WOOD:Surface.METAL,direction,normal,force,
+                Math.min(1.32,force)*(first?1.12:.35)*(nativeArmor?.47:1),.83+.17*pitch,false);
+        play(player,at,response,timber?SoundEvents.WOOD_HIT:SoundEvents.METAL_HIT);
     }
 
     static Surface bodySurface(SoundEvent hard) {

@@ -52,8 +52,8 @@ public final class BioBombReaction {
             spread=.09F*flinch;
             twist=.05F*onset+.045F*tension*beat;
         } else if (stage==HellerWeaponRules.BIO_BOMB_STAGE_CONVULSE) {
-            float fold=pulse(t,.19F,.19F)+.55F*pulse(t,.59F,.14F);
-            float arch=pulse(t,.40F,.20F)+smooth((t-.60F)/.31F);
+            float fold=pulse(t,.19F,.19F)+.90F*pulse(t,.66F,.20F);
+            float arch=.84F*pulse(t,.40F,.20F)+1.13F*smooth((t-.74F)/.20F);
             float snap=pulse(t,.28F,.13F)-pulse(t,.56F,.14F);
             bend=.10F+.24F*fold-.34F*arch;
             head=.11F+.27F*fold-.48F*arch;

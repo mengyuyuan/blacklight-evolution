@@ -77,6 +77,13 @@ public final class CombatPreparation {
     // pass through the same transforming loader, so resolve them here as well.
     private static void bind(){
         Class<?>[] common={
+            // The first glowing vehicle links the dual writer and the outline generator.
+            // Resolve metadata during reload, without opening buffers, requesting a target or drawing.
+            net.minecraft.client.renderer.OutlineBufferSource.class,
+            com.mojang.blaze3d.vertex.VertexMultiConsumer.class,
+            com.codex.blacklight.client.ClientTargetOutline.class,
+            com.codex.blacklight.client.TargetLockHud.class,
+            com.codex.blacklight.network.TargetLockPayload.class,
             // Shared first-contact and line-of-fire types in integrated worlds.
             // Resolve class metadata only. Their static initializers still run on demand.
             com.codex.blacklight.client.WorldHudProjection.class,QuillSkinContact.class,

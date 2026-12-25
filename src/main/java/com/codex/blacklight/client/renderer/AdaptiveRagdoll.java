@@ -96,6 +96,10 @@ public final class AdaptiveRagdoll {
         // Frame; vanilla humanoids must not silently use a different corpse path.
         return RagdollImpact.supportedBody(e);
     }
+    private static boolean thrown(LivingEntity e){
+        var visual=com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
+        return visual.stage()==com.codex.blacklight.combat.ConsumeVisual.FLIGHT && visual.active();
+    }
     private static boolean pairedHold(LivingEntity e){
         var scene=com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
         return scene.active() && scene.grip()!=0;
@@ -410,7 +414,9 @@ public final class AdaptiveRagdoll {
                     &&e.getDeltaMovement().lengthSqr()<1e-4&&e.walkAnimation.speed()<.05F)return null;
         }
         var player=Minecraft.getInstance().player;
-        double limitSqr=capturing?64*64:24*24;
+        var activeBody=capturing?BODIES.get(e):null;
+        int range=!capturing?24:(activeBody!=null?activeBody.trackingRange():thrown(e)?ThrownBodyPose.RANGE:64);
+        double limitSqr=range*range;
         if(player==null||player.distanceToSqr(e)>limitSqr)return null;
         if(!capturing){
             var prev=HISTORY.get(e);
@@ -1011,6 +1017,15 @@ public final class AdaptiveRagdoll {
             // A joint or an animation target alone is not ground support.
             return clip(new Vec3(0,-.025,0)).y>-.025+1e-5;
         }
+        void stepInFlight(){
+            // The server already applied the sweep, gravity and drag to the entity. Integrate only
+            // motion relative to it; the normal ground solver's speed cap must not slow the throw.
+            landingSpeed=0;
+            rotation.rotateXYZ(spin.x*.5F,spin.y*.5F,spin.z*.5F).normalize();
+            pos=pos.add(velocity.scale(.5));
+            velocity=velocity.scale(.94);
+            spin.mul(.985F);
+        }
         void step(){
             landingSpeed=0;
             if(still>=RagdollConstraintMotion.SLEEP_STEPS)return;
@@ -1032,7 +1047,7 @@ public final class AdaptiveRagdoll {
             // Both integration and joint torque can rotate an already grounded
             // part into a block. Recheck after the joint pass, before recording/rendering.
             var extent=extent();var floor=floorBelow(pos,extent);
-            if(floor.getType()==HitResult.Type.BLOCK&&floor.getDirection()==net.minecraft.core.Direction.UP&&pos.y-extent.y<floor.getLocation().y)
+            if(RagdollTerrainSupport.topSurface(floor)&&pos.y-extent.y<floor.getLocation().y)
                 pos=new Vec3(pos.x,floor.getLocation().y+extent.y+.001,pos.z);
         }
         BlockHitResult floorBelow(Vec3 at,Vec3 extent){
@@ -1058,7 +1073,7 @@ public final class AdaptiveRagdoll {
             var at=old.lerp(pos,partial);var extent=extent(turn);var floor=floorBelow(at,extent);
             // Clear physical endpoints do not imply a clear interpolated rotation.
             // Only lift actual skin below the support, not empty corners of its box.
-            if(floor.getType()==HitResult.Type.BLOCK&&floor.getDirection()==net.minecraft.core.Direction.UP&&at.y-extent.y<floor.getLocation().y)
+            if(RagdollTerrainSupport.topSurface(floor)&&at.y-extent.y<floor.getLocation().y)
                 at=at.add(0,meshFloorLift(mesh,this::skinPoint,center,turn,scale,at.y,floor.getLocation().y),0);
             return at;
         }
@@ -1404,6 +1419,7 @@ public final class AdaptiveRagdoll {
             rebuildJoints();
             if(hit!=null){if(!hit.refinement())impulse(hit);else {expires=started+hit.ticks();if(e.isDeadOrDying()||hit.severMask()!=0)deadAt=started;}}
             separateCuts();
+            reportRake(hit);
         }
         Part ancestor(Part child,List<Part> candidates,Map<Object,Node> nodes,Map<Object,Object> parents){
             Object key=child.bind.parent;var seen=Collections.newSetFromMap(new IdentityHashMap<Object,Boolean>());
@@ -1429,13 +1445,15 @@ public final class AdaptiveRagdoll {
         }
         void applyCut(RagdollImpactPayload hit){
             var frame=woundFrame;var rotation=frame.getUnnormalizedRotation(new Quaternionf()).normalize();
+            boolean missedClaw=false;
             for(var plane:hit.planes()){
                 if(parts.size()>=MAX_PARTS)break;
                 String key="strike:"+plane.stroke()+":"+plane.edge();
                 boolean hook=plane.edge().startsWith(com.codex.blacklight.combat.WeaponCutContact.WHIP_HOOK+"/");
-                boolean claw=plane.edge().contains("long blade /") || plane.edge().startsWith("Thumb short blade /");
+                if(plane.edge().endsWith(" [blunt]"))continue;
+                boolean claw=ClawSection.blade(plane.edge());
                 if(hook || claw){
-                    cutRake(plane,key,frame,rotation,hook,hit.fatal());
+                    if(!cutRake(plane,key,frame,rotation,hook,hit.fatal()) && claw && hit.fatal())missedClaw=true;
                     continue;
                 }
                 if(sectionEvents.contains(key))continue;
@@ -1461,23 +1479,34 @@ public final class AdaptiveRagdoll {
                     InfectedImpactVisuals.sharpSever(entity,point,across,com.codex.blacklight.combat.FleshStrike.EDGE);
                 }
             }
+            // A real surface cut or an existing incision on any digit wins before pose correction.
+            if(missedClaw && parts.size()<MAX_PARTS)projectClaw(hit,frame,rotation);
         }
-
-        void cutRake(RagdollImpactPayload.CutPlane plane,String key,Matrix4f frame,Quaternionf rotation,boolean hook,boolean fatal){
+        boolean cutRake(RagdollImpactPayload.CutPlane plane,String key,Matrix4f frame,Quaternionf rotation,boolean hook,boolean fatal){
             String tear=(hook?"hook-tear:":"claw-tear:")+plane.stroke();
             var path=plane.path();
-            if(sectionEvents.contains(tear) || path.size()<2)return;
+            if(sectionEvents.contains(tear) || path.size()<2)return true;
             Vec3 point=RagdollDrive.transform(frame,plane.point());
             Vec3 normal=rotate(plane.normal(),rotation).normalize();
             if(!cutAt(new Boundary(point,normal,1,null,key),plane.region(),0,path)
-                    && (hook || !fatal || !finishClawIncision(key,point,normal)))return;
+                    && (hook || !fatal || !finishClawIncision(key,point,normal)))return false;
+            carryRake(key,tear,path,point,hook);
+            return true;
+        }
+        void carryRake(String key,String tear,List<RagdollImpactPayload.BladeSpan> path,Vec3 point,boolean hook){
 
             // Carry only a newly detached component with the hook at its point of contact.
             Vec3 tangent=edgeVelocity(path,point);
             cutMomentum.put(key,RagdollDrive.limit(tangent.scale(hook?.36:.40),.52));
             sectionEvents.add(tear);
             WoundBlood.hookTear(entity,point,tangent.normalize());
-            if(!hook)InfectedImpactVisuals.sharpSever(entity,point,tangent,com.codex.blacklight.combat.FleshStrike.CLAW);
+            if(!hook){
+                if(clawFall==null && rakeSweep==null){
+                    rakeSweep=tangent;
+                    rakeHeight=(point.y-root.center.y)/Math.max(.1,entity.getBbHeight());
+                }
+                InfectedImpactVisuals.sharpSever(entity,point,tangent,com.codex.blacklight.combat.FleshStrike.CLAW);
+            }
         }
 
         /** Finish a lethal rake through the one piece of skin that actually carries the claw mark. */
@@ -1492,12 +1521,52 @@ public final class AdaptiveRagdoll {
                 }
             }
             if(struck==null)return false;
-            var plane=ContactSection.fit(wound,normal,struck.mesh.stream().map(v->v.p).toList());
+            var plane=ClawSection.fit(wound,normal,struck.bind.pivot,struck.mesh.stream().map(v->v.p).toList());
             if(plane==null)return false;
             var cut=new Boundary(plane.point(),plane.normal(),1,null,key);
             return cutAt(cut,struck.bind.region,struck.half.length(),List.of(),struck);
         }
 
+        private record ClawSite(Part part,RagdollImpactPayload.CutPlane edge,ContactSection.Plane section,
+                                Vec3 wound,double score) {}
+        /** The server tested a moving claw against the receiver at hit time. If the client captured a
+         * slightly different pose, bind the same contact to one near surface, never a body-wide plane. */
+        void projectClaw(RagdollImpactPayload hit,Matrix4f frame,Quaternionf rotation){
+            double reach=ClawSection.reach(entity.getBbWidth(),entity.getBbHeight());
+            var sites=new ArrayList<ClawSite>();
+            for(var plane:hit.planes()){
+                if(sectionEvents.contains("claw-tear:"+plane.stroke()) || !ClawSection.confirmed(hit,plane))continue;
+                Vec3 point=RagdollDrive.transform(frame,plane.point()),normal=rotate(plane.normal(),rotation).normalize();
+                for(var part:parts){
+                    if(part.detachedTissue || part.flow>.95F || part.mesh.size()<12
+                            || plane.region()!=0 && plane.region()!=part.bind.region)continue;
+                    var box=bounds(part.mesh);
+                    if(point.distanceToSqr(closest(point,box))>reach*reach)continue;
+                    var skin=part.mesh.stream().map(v->v.p).toList();
+                    var wound=ClawSection.nearest(point,skin,reach);
+                    if(wound==null)continue;
+                    var section=ClawSection.fit(wound,normal,part.bind.pivot,skin);
+                    if(section==null)continue;
+                    // Prefer real anatomy over thin clothing on the same surface.
+                    double score=point.distanceToSqr(wound)+.000025/Math.max(.0005,part.volume());
+                    if((hit.severMask()&part.bind.region)==0)score+=.003;
+                    sites.add(new ClawSite(part,plane,section,wound,score));
+                }
+            }
+            sites.sort(Comparator.comparingDouble(ClawSite::score));
+            int attempts=0;
+            for(var site:sites){
+                var edge=site.edge;var part=site.part;
+                String key="strike:"+edge.stroke()+":"+edge.edge(),tear="claw-tear:"+edge.stroke();
+                if(sectionEvents.contains(tear) || !parts.contains(part))continue;
+                if(++attempts>4)break;
+                var cut=new Boundary(site.section.point(),site.section.normal(),1,null,key);
+                if(!cutAt(cut,part.bind.region,part.half.length(),List.of(),part))continue;
+                carryRake(key,tear,edge.path(),site.wound,false);
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Claw pose correction id={} stroke={} region={} edge={}",
+                        entity.getId(),edge.stroke(),part.bind.region,edge.edge());
+            }
+        }
         private static Vec3 edgeVelocity(List<RagdollImpactPayload.BladeSpan> path,Vec3 point){
             double nearest=Double.POSITIVE_INFINITY;
             Vec3 tangent=Vec3.ZERO;
@@ -1603,6 +1672,12 @@ public final class AdaptiveRagdoll {
             if(appliedCuts!=before){rebuildJoints();if(!carried)separateCuts();}
             if(!hit.refinement())impulse(hit);
             if(carried)separateCuts();
+            if(appliedCuts!=before || !hit.refinement())reportRake(hit);
+        }
+        void reportRake(RagdollImpactPayload hit){
+            if(hit==null || !hit.fatal() || hit.planes().isEmpty() || !ClawSection.blade(hit.planes().get(0).edge()))return;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Fatal claw id={} stroke={} refinement={} blades={} meshCuts={} components={}",
+                    entity.getId(),hit.planes().get(0).stroke(),hit.refinement(),hit.planes().size(),appliedCuts,components);
         }
         boolean cutAt(Vec3 point,Vec3 normal,int region,double radius){
             return cutAt(new Boundary(point,normal,1),region,radius);
@@ -1989,6 +2064,12 @@ public final class AdaptiveRagdoll {
             }
         }
         void separateCuts(){
+            // Resolve after impulse() so a vertical blade can still use the actual launch direction.
+            if(rakeSweep!=null){
+                if(deadAt>=0 || entity.isDeadOrDying())
+                    clawFall=ClawFall.from(rakeSweep,root.velocity,rakeHeight,entity.getBbWidth(),entity.getBbHeight());
+                rakeSweep=null;
+            }
             components=0;
             var remaining=new LinkedHashSet<>(parts);
             while(!remaining.isEmpty()){
@@ -1997,6 +2078,8 @@ public final class AdaptiveRagdoll {
                     var p=queue.removeFirst();if(!remaining.remove(p))continue;component.add(p);
                     for(var joint:joints){if(joint.parent==p)queue.add(joint.child);else if(joint.child==p)queue.add(joint.parent);}
                 }
+                // Only this connected island can transmit a loss of balance to the torso.
+                if(clawFall!=null && component.contains(root))fallingParts=component;
                 components++;Vec3 separation=Vec3.ZERO,pull=Vec3.ZERO;
                 for(var surface:cutSurfaces){
                     int signs=0;Vec3 normal=surface.normal;
@@ -2084,6 +2167,28 @@ public final class AdaptiveRagdoll {
             }
         }
         FatalWeaponImpact fatalImpact;
+        Vec3 rakeSweep;
+        double rakeHeight;
+        ClawFall clawFall;
+        int fallTicks;
+        List<Part> fallingParts=List.of();
+        void tipAfterClaw(){
+            if(clawFall==null || fallingParts.isEmpty())return;
+            double speed=clawFall.speed(fallTicks++,rotate(new Vec3(0,1,0),root.rotation).y);
+            if(speed==0){fallingParts=List.of();return;}
+            var axis=clawFall.axis();
+            for(var p:fallingParts){
+                p.still=0;
+                var local=localAngularImpulse(axis,p.rotation);
+                double missing=speed-vec(p.spin).dot(local);
+                if(missing>0)p.spin.add(local.scale(Math.min(missing,.24)).toVector3f());
+                var tangent=axis.cross(p.pos.subtract(root.pos));
+                if(tangent.lengthSqr()>.001){
+                    double spin=p.velocity.subtract(root.velocity).dot(tangent)/tangent.lengthSqr();
+                    if(spin<speed)p.velocity=p.velocity.add(RagdollDrive.limit(tangent.scale(speed-spin),.16));
+                }
+            }
+        }
         Vec3 quillRollAxis=Vec3.ZERO,quillLocalUp=Vec3.ZERO;
         long quillRollUntil;
         // Four planted feet can dissipate the initial impulse in the first solver step.
@@ -2107,10 +2212,10 @@ public final class AdaptiveRagdoll {
         boolean landingPlayed,fragmentLanded;
         void landing(Part part) {
             boolean fragment=part==ruptureFragment;
-            if ((fragment?fragmentLanded:landingPlayed) || fatalImpact==null || part.landingSpeed<(fragment?.13:.32)
+            if ((fragment?fragmentLanded:landingPlayed) || (fatalImpact==null && clawFall==null) || part.landingSpeed<(fragment?.13:.32)
                     || !fragment && part.half.length()<.14) return;
             var floor = part.floorBelow(part.pos,part.extent());
-            if (floor.getType()!=HitResult.Type.BLOCK || floor.getDirection()!=net.minecraft.core.Direction.UP) return;
+            if (!RagdollTerrainSupport.topSurface(floor)) return;
             var point = floor.getLocation();
             var block = scene.getBlockState(floor.getBlockPos());
             if (block.isAir() || !scene.getFluidState(floor.getBlockPos().above()).isEmpty()) return;
@@ -2206,7 +2311,7 @@ public final class AdaptiveRagdoll {
             for(var p:parts){
                 if(!p.supported())continue;
                 var floor=p.floorBelow(p.pos,p.extent());
-                if(floor.getType()==HitResult.Type.BLOCK && floor.getDirection()==net.minecraft.core.Direction.UP)
+                if(RagdollTerrainSupport.topSurface(floor))
                     floorY=Math.max(floorY,floor.getLocation().y);
             }
             if(!Double.isFinite(floorY))return;
@@ -2310,6 +2415,36 @@ public final class AdaptiveRagdoll {
                 }
             }
         }
+        private ThrownBodyPose flight;
+        int trackingRange(){return flight==null?64:ThrownBodyPose.RANGE;}
+        /** The native upright hitbox can clear a wall while the rotated shoulders extend into it.
+         * Sweep the entire pose once and apply the same translation to all its bones. */
+        void translateFlight(Vec3 requested){
+            if(requested.lengthSqr()<1e-12)return;
+            AABB hull=null;
+            for(var part:parts){
+                var extent=part.extent();
+                var box=new AABB(part.pos.subtract(extent),part.pos.add(extent));
+                hull=hull==null?box:hull.minmax(box);
+            }
+            if(hull==null)return;
+            Vec3 allowed;
+            if((hull.getXsize()+2)*(hull.getYsize()+2)*(hull.getZsize()+2)>512){
+                allowed=root.clip(requested);
+            }else{
+                allowed=Entity.collideBoundingBox(null,requested,hull,scene,List.of());
+            }
+            for(var part:parts)part.pos=part.pos.add(allowed);
+        }
+        void startFlight(Vec3 launch){
+            flight=new ThrownBodyPose(entity.position(),root.center.subtract(origin));
+            var roll=ThrownBodyPose.roll(launch);
+            for(var p:parts){
+                p.velocity=RagdollDrive.limit(roll.cross(p.pos.subtract(root.pos)),.55);
+                p.spin.set(localAngularImpulse(roll,p.rotation).toVector3f());
+                p.still=0;
+            }
+        }
         void impulse(RagdollImpactPayload hit){
             boolean soft=!RagdollDrive.fullImpact(hit);
             long now=scene.getGameTime(),contactTime=hit.at()<0?now:hit.at();
@@ -2319,7 +2454,9 @@ public final class AdaptiveRagdoll {
             Vec3 velocity=new Vec3(hit.vx(),hit.vy(),hit.vz());var frame=RagdollDrive.frame(entity,1);
             var style=hit.fatal()&&!hit.refinement()&&fatalImpact==null?FatalWeaponImpact.fromMotion(hit.motion()):null;
             boolean throughBody=hit.fatal()&&hit.motion()==com.codex.blacklight.combat.QuillImpact.HEAVY;
-            double transfer=style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
+            boolean release=flight==null && !hit.fatal() && !soft && thrown(entity);
+            if(release)startFlight(velocity);
+            double transfer=release?0:style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
             double turn=style!=null?style.turn:throughBody?.52:
                     hit.fatal()||deadAt>=0?0:com.codex.blacklight.combat.GroundReaction.spin(hit.motion());
             var roll=new Vec3(velocity.z,0,-velocity.x).normalize().scale(turn*Math.min(1,velocity.length()));
@@ -2483,6 +2620,13 @@ public final class AdaptiveRagdoll {
             if(captured){expires=now+16;deadAt=-1;dead=false;}
             if(captured)consumeFracture();
             for(var p:parts){p.old=p.pos;p.oldRotation.set(p.rotation);}
+            boolean airborne=!dead&&!captured&&!entity.isRemoved()&&thrown(entity);
+            if(airborne){
+                if(flight==null)startFlight(entity.getDeltaMovement());
+                expires=Math.max(expires,now+16);
+            }else if(flight!=null&&!captured&&!entity.isRemoved()){
+                translateFlight(flight.landingStep(entity.position()));
+            }
             if(captured&&pairedReceiver()&&!plantedBeatdown()){
                 for(var p:parts){
                     p.flow=RagdollDrive.partFlow(entity,p.bind.region,1);
@@ -2503,6 +2647,7 @@ public final class AdaptiveRagdoll {
             if(dead&&!captured){
                 pressOnSupport();
                 rollAfterQuill(now);
+                tipAfterClaw();
             }
             if(dead&&!captured&&parts.stream().allMatch(p->p.still>=RagdollConstraintMotion.SLEEP_STEPS)){
                 var supported=supportedParts();boolean asleep=true;
@@ -2512,10 +2657,12 @@ public final class AdaptiveRagdoll {
             float flow=RagdollDrive.flow(entity,1),power=captured?RagdollDrive.power(entity):!dead&&light?.32F:0;
             boolean freeFragments=captured&&consumeSplit==entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).started();
             Vec3 wrist=freeFragments?actorWrist(1):null;
-            boolean recovering=!captured&&!dead;
+            boolean recovering=!captured&&!dead&&!airborne;
+            var anchor=airborne?flight.anchor(entity.position()):null;
             int passes=com.codex.blacklight.client.SceneDetail.passes(entity,BODIES.size(),captured,6);
             boolean fresh=now-targetAge<3 && !plantedBeatdown();Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
             for(int sub=0;sub<2;sub++){
+                if(airborne && sub==0)translateFlight(anchor.subtract(root.pos));
                 for(var p:parts){
                     p.flow=captured?RagdollDrive.partFlow(entity,p.bind.region,1):0;p.scale=Math.max(.015F,1-.985F*p.flow);
                     if(captured||!dead)p.still=0;
@@ -2527,7 +2674,8 @@ public final class AdaptiveRagdoll {
                     // Its material starts disappearing before its centre chases the chest.
                     float pull=freeFragments?RagdollDrive.smooth((p.flow-.40F)/.60F):p.flow;
                     if(pull>0)p.velocity=RagdollDrive.pull(p.pos,p.velocity,sink,pull,.5);
-                    p.stepOrigin=p.pos;p.stepRotation.set(p.rotation);p.step();
+                    p.stepOrigin=p.pos;p.stepRotation.set(p.rotation);
+                    if(airborne)p.stepInFlight();else p.step();
                     if (dead && !captured) landing(p);
                     p.predictedPosition=p.pos;p.predictedRotation.set(p.rotation);
                 }
@@ -2551,6 +2699,7 @@ public final class AdaptiveRagdoll {
                     }
                 }
                 for(var joint:joints)joint.constrainHinge();
+                if(airborne)translateFlight(anchor.subtract(root.pos));
                 for(var p:parts)p.floorContact();
                 // Collision may refuse an individual joint correction. Close the
                 // surviving skeleton as a component, then lift that whole component
@@ -2731,7 +2880,7 @@ public final class AdaptiveRagdoll {
                 double[] lift=new double[parts.size()];
                 for(int i=0;i<parts.size();i++)if(fallback.contains(result.components()[i])){
                     var p=parts.get(i);var turn=poses.get(i).rotation();var at=result.positions()[i];var floor=p.floorBelow(at,p.extent(turn));
-                    if(floor.getType()==HitResult.Type.BLOCK&&floor.getDirection()==net.minecraft.core.Direction.UP)
+                    if(RagdollTerrainSupport.topSurface(floor))
                         lift[i]=collision?Math.max(0,floor.getLocation().y+.001+p.extent(turn).y-at.y):meshFloorLift(p.mesh,p::skinPoint,p.center,turn,p.scale,at.y,floor.getLocation().y);
                     lift[i]=Math.max(lift[i],p.terrainSupport(at,turn));
                     if(lift[i]!=0)shifts[i]=new Vec3(0,lift[i],0);
@@ -2888,7 +3037,7 @@ public final class AdaptiveRagdoll {
             }
             if(b.entity.level()!=scene||b.entity.isInvisible()
                     ||com.codex.blacklight.registry.ModAttachments.peekData(b.entity,com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
-                    ||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>64*64
+                    ||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>b.trackingRange()*b.trackingRange()
                     ||!scene.hasChunkAt(BlockPos.containing(b.root.pos))||b.deadAt>=0&&now-b.deadAt>LIFETIME
                     ||b.deadAt<0&&!b.entity.isDeadOrDying()&&!captured&&(b.entity.isRemoved()||now>b.expires+2)
                     ||!captured&&now-b.started>180){iterator.remove();continue;}

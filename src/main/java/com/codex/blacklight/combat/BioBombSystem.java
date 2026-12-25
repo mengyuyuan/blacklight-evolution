@@ -379,8 +379,7 @@ public final class BioBombSystem {
                 victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, HellerWeaponRules.BIO_BOMB_CONVULSE_TICKS, HellerWeaponRules.BIO_BOMB_STAGE_CONVULSE));
                 Vec3 center = victim.position().add(0.0, victim.getBbHeight() * 0.55, 0.0);
                 if (source instanceof ServerPlayer sp) {
-                    ModWeaponSounds.spatial(sp, "skill.tendril", center, 0.95F, 1.35F);
-                    ModWeaponSounds.spatial(sp, "consume.tear", center, 0.85F, 0.90F);
+                    ModWeaponSounds.spatial(sp,"consume.grip",center,.71F,.86F);
                 }
             }
 
@@ -400,7 +399,7 @@ public final class BioBombSystem {
                     float pitch = 0.78F + 0.72F * Math.min(1.0F, (float) elapsed / (float) Math.max(1, bomb.fuseTicks));
                     bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 3, 0.16, 0.24, 0.16, 0.025);
                     if (source instanceof ServerPlayer sp) {
-                        ModWeaponSounds.spatial(sp, "consume.tear", center, 0.55F, pitch);
+                        ModWeaponSounds.spatial(sp,"consume.grip",center,.32F,pitch);
                     }
                 }
             }
@@ -468,6 +467,7 @@ public final class BioBombSystem {
         boolean bossHost = bossRules || CombatTargeting.anchoredBody(victim)
                 || (victim instanceof BlacklightInfectedHost h && h.giantBoss())
                 || victim instanceof Player;
+        boolean connected = false;
         if (victim.isAlive()) {
             float rawHostDmg = HellerWeaponRules.BIO_BOMB_INITIAL_DAMAGE
                     * (owner != null ? HellerWeaponRules.bioBombDamageMultiplier(owner.getData(ModAttachments.PLAYER_STATE)) : 1.0F);
@@ -478,25 +478,24 @@ public final class BioBombSystem {
             }
             if (!bossRules) victim.invulnerableTime = 0;
             var dmgSrc = owner != null ? bomb.level.damageSources().playerAttack(owner) : bomb.level.damageSources().magic();
-            victim.hurt(dmgSrc, hostDmg);
+            connected = victim.hurt(dmgSrc, hostDmg);
         }
         if (victim.isDeadOrDying()) {
-            if (!bossHost && HeavyBlow.shatter(victim, Vec3.ZERO)) {
+            // The rupture has its own tearing sound. Reserve crush for the first web contraction.
+            if (!bossHost && HeavyBlow.shatter(victim, Vec3.ZERO, false)) {
                 // Disintegrate non-boss host into biomass flesh chunks at the web center
             } else if (RagdollImpact.supportedBody(victim)) {
                 victim.setData(ModAttachments.DISMEMBER, victim.getData(ModAttachments.DISMEMBER) | WeaponDismemberment.MESH_CUT);
             }
         }
-        if (owner != null && PlayerHitEffects.fleshBody(victim)) {
+        if (connected && owner != null && PlayerHitEffects.fleshBody(victim)) {
             PlayerHitEffects.emit(owner, victim, InfectedAttackStyle.BURST, 1.80F, WeaponCutContact.Report.NONE);
         }
 
         // The client draws the rupture from the actual web origin. Keep the center legible.
         bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 18, .42, .38, .42, .12);
         if (owner != null) {
-            ModWeaponSounds.spatial(owner, "skill.tendril", center, 1.0F, 0.72F);
-            ModWeaponSounds.spatial(owner, "consume.crush", center, 0.95F, 0.78F);
-            PacketDistributor.sendToPlayer(owner, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 1.35F));
+            SkillImpact.rupture(owner,center,connected);
         }
     }
 }

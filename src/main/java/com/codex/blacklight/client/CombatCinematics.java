@@ -42,7 +42,7 @@ public final class CombatCinematics {
             deflectPeak=Math.clamp(payload.intensity(),.35,1.25);
         }
         if(!PassiveHudConfig.CINEMATIC_COMBAT.get()||payload.intensity()<=0)return;
-        double base=switch(payload.effect()){
+        double base=switch(payload.effect().pattern()){
             case CLAW_HIT -> .34;
             case CLAW_RETURN -> .36;
             case SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> .34;
@@ -69,11 +69,11 @@ public final class CombatCinematics {
         };
         if(base<=0)return;
         double next=Math.min(1.25,base*Math.min(1.2,payload.intensity()+.25));
-        boolean big=next>=.6;
+        boolean big=next>=.6 && payload.intensity()>=.72F;
         if(big&&seconds()-pressureAt>.09)pressureAt=seconds();
         boolean finisher=big&&payload.intensity()>=1.3F;
         accent.hit(seconds(),next,payload.lateralSign(),big?1:.40,
-                big?.028:.019,finisher?.052:big?.026:.008,finisher?.46:big?.32:.17);
+                big?.026:.016,finisher?.032:big?.016:.005,finisher?.26:big?.18:.10);
     }
     public static double pulse(){return accent.value(seconds());}
     public static double deflectPulse(){
@@ -101,8 +101,9 @@ public final class CombatCinematics {
         double now=seconds();
         double p=accent.value(now)*accent.weight(now)*PresentationSettings.fov()*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.fovEffectScale().get();
         if(p<.002)return;
-        // Chase mode already moves the camera and narrows the lens on contact.
-        double punch=com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()?.018:.035;
+        // All rigs share this short lens change. Neither travel nor chase adds a second punch.
+        double punch=mc.options.getCameraType().isFirstPerson()?.008:.012;
+        if(ClientTargetLock.hasValidLock())punch*=.5;
         event.setFOV(event.getFOV()*(1-punch*Math.min(1.25,p)));
     }
 
@@ -111,6 +112,10 @@ public final class CombatCinematics {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||failed)return;
         var mc=Minecraft.getInstance();
         if(mc.screen!=null||blocked(mc)||!PassiveHudConfig.CINEMATIC_COMBAT.get()||Math.min(1.4,pulse()*scale(mc))<.01)return;
+        // Full-screen grading is reserved for heavy impacts on the standard renderer.
+        // Shader packs and busy fights retain local geometry, audio and the same camera beat.
+        if (accent.weight(seconds())<.65 || ShaderPackCompat.active()
+                || com.codex.blacklight.client.renderer.BattleFrames.massed()) return;
         ShaderPackCompat.afterLevel(()->apply(event));
     }
     private static void apply(RenderLevelStageEvent event){

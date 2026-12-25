@@ -94,14 +94,28 @@ public final class GunplayVisuals {
         var hull = contact ? mc.level.getEntity(p.actor()) : null;
         if (contact) {
             com.codex.blacklight.client.vehicle.HullKinetics.receive(hull,p,now);
+            com.codex.blacklight.client.animation.StrikeResponse.plate(mc.level,p);
+            com.codex.blacklight.client.camera.ContactCamera.plate(p);
             if (com.codex.blacklight.combat.HullImpact.byId(p.weapon()) == com.codex.blacklight.combat.HullImpact.HAMMER)
                 com.codex.blacklight.client.animation.HammerPlatePose.hit(mc.level,p,now);
-            if (strikes++ >= 12) return;
+            if (strikes++ >= 12 && (int)(p.seed()>>>32)!=mc.player.getId()) return;
+            if(strikes<=4 && point.distanceToSqr(mc.player.position())<42*42)
+                HullStrikeVisuals.looseDust(mc.level,hull,p);
         }
         int limit=com.codex.blacklight.config.GunplayClientConfig.EFFECT_LIMIT.get();
         if(limit<=0)return;
         if(ACTIVE.size()>=limit){
-            var first=ACTIVE.peekFirst();
+            // Let the local strike survive concurrent tracers, without raising the global cap.
+            var head=ACTIVE.peekFirst();
+            if(head!=null && head.data().event()==GunplayFeedbackPayload.HULL_STRIKE
+                    && (int)(head.data().seed()>>>32)==mc.player.getId()){
+                var it=ACTIVE.iterator();
+                while(it.hasNext()){
+                    var e=it.next().data();
+                    if(e.event()==0){it.remove();break;}
+                }
+            }
+            var first=ACTIVE.size()>=limit?ACTIVE.peekFirst():null;
             if(first!=null&&first.heat()!=null){
                 var it=ACTIVE.iterator();
                 while(it.hasNext())if(it.next().heat()==null){it.remove();break;}
@@ -147,7 +161,7 @@ public final class GunplayVisuals {
                 if(p.event()!=1&&!HelicopterCannonTrace.visibleFrom(camera,start,end,120))continue;
                 if(p.event()==1&&start.distanceToSqr(camera)>300*300)continue;
                 if (p.event() == GunplayFeedbackPayload.HULL_STRIKE) {
-                    HullStrikeVisuals.draw(pose, out, mc.level, p, start, end, age, fx.yaw, (float)(now - mc.player.tickCount));
+                    HullStrikeVisuals.draw(pose, out, mc.level, p, start, end, camera, age, fx.yaw, (float)(now - mc.player.tickCount));
                     continue;
                 }
                 if(p.event()==1){

@@ -15,7 +15,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.SoundType;
+import com.codex.blacklight.combat.ContactResponse;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -105,9 +106,10 @@ public final class MovementAudio {
         // The camera feedback also accompanies a downpunch that stopped against
         // a wall or a receiver. Its decal isn't a second collision at the feet.
         if(hit.effect()==PhysicalFeedbackPayload.Effect.HAMMER_SLAM ||
-                hit.effect()==PhysicalFeedbackPayload.Effect.GROUND_SPIKE) {
+                hit.effect()==PhysicalFeedbackPayload.Effect.GROUND_SPIKE ||
+                hit.effect()==PhysicalFeedbackPayload.Effect.DEVASTATING_LANDING) {
             var move=mc.player.getData(ModAttachments.WEAPON_VISUAL).spec();
-            if(move!=null&&(move.form==PowerForm.HAMMERFISTS||move.quake()))return;
+            if(move!=null&&(move==com.codex.blacklight.combat.WeaponMove.BULLETDIVE_DROP||move.form==PowerForm.HAMMERFISTS||move.quake()))return;
         }
         thump(mc.player.position(),Math.min(.39F,.32F*hit.intensity()),pitch);
     }
@@ -124,12 +126,17 @@ public final class MovementAudio {
         if(ray.getType()!=HitResult.Type.BLOCK)return;
         BlockPos pos=ray.getBlockPos();
         var block=scene.getBlockState(pos);
-        var type=block.getSoundType();
+        var type=block.getSoundType(scene,pos,mc.player);
         boolean water=block.getFluidState().is(FluidTags.WATER);
-        String grain=water?"spray":type==SoundType.GLASS?"crystal":
-                block.is(BlockTags.DIRT)||type==SoundType.GRASS||type==SoundType.MUD||type==SoundType.SAND?"loam":"shale";
+        var id=BuiltInRegistries.SOUND_EVENT.getKey(type.getHitSound());
+        var surface=id!=null&&"minecraft".equals(id.getNamespace())
+                ?ContactResponse.material(id.getPath()):ContactResponse.Surface.CUSTOM;
+        String grain=AudioDynamics.groundVoice(water,block.is(BlockTags.DIRT),surface);
         float gain=Math.min(.69F,.26F+.082F*radius);
-        play(at,grain,gain,1.02F+scene.random.nextFloat()*.09F-.058F*Math.min(5,radius));
+        float rate=1.02F+scene.random.nextFloat()*.09F-.058F*Math.min(5,radius);
+        var sound=grain.isEmpty()?type.getHitSound():SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",grain));
+        scene.playLocalSound(x,y,z,sound,SoundSource.PLAYERS,gain*PresentationSettings.audio(),
+                grain.isEmpty()?rate*type.getPitch():rate,false);
         if(now>=nextHit)thump(at,gain*(water?.38F:.82F),1.10F-.062F*Math.min(6,radius));
     }
 

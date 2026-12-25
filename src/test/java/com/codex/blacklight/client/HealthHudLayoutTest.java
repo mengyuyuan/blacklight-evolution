@@ -39,4 +39,16 @@ class HealthHudLayoutTest {
             assertTrue(result.y()>=4 && result.y()+34<=height-4);
         }
     }
+    @Test void customHudPlacementAndPreviewLeaveTheSameRoomForThePortraitAndFourCharges(){
+        for(int width:new int[]{320,427,480,640,960})for(int height:new int[]{180,240,270,360,540}){
+            int base=HealthHudLayout.meterWidth(width), full=HealthHudLayout.footprint(base);
+            for(double rel:new double[]{0,.33,.5,1}){
+                var preview=HealthHudLayout.position(width,height,full,rel,rel);
+                var actual=HealthHudLayout.position(width,height,full,HealthHudLayout.HEIGHT,rel,rel);
+                assertEquals(preview,actual);
+                assertTrue(actual.y()+33<=height-10);
+                assertTrue(actual.x()+full<=width-10);
+            }
+        }
+    }
 }

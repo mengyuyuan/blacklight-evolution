@@ -12,6 +12,7 @@ import com.codex.blacklight.infection.NativeInfection;
 import com.codex.blacklight.infection.NativeTissue;
 import com.codex.blacklight.infection.TissueChimera;
 import com.codex.blacklight.power.CombatScale;
+import com.codex.blacklight.power.DeathProtection;
 import com.codex.blacklight.power.PrototypeMetabolism;
 import com.codex.blacklight.registry.ModAttachments;
 import java.util.Collections;
@@ -336,8 +337,8 @@ public final class ApexVirusEngine {
         String ns = ParasiteSupremacy.entityNamespace(attacker);
         if (!CrossModDamageRules.externalNamespace(ns) && !ParasiteSupremacy.isParasiteEntity(attacker)) return;
 
-        event.setCanceled(true);
         triggerLethalRetaliation(victim, attacker, victim.getMaxHealth() * 0.5F);
+        if (DeathProtection.recovered(victim)) event.setCanceled(true);
     }
 
     private static float timedNativeAdaptationDr(ServerPlayer player, String key, long now) {
@@ -691,8 +692,8 @@ public final class ApexVirusEngine {
         }
         RETALIATING.set(Boolean.TRUE);
         try {
-            markRetaliationUsed(defender);
             float maxHp = Math.max(1.0F, defender.getMaxHealth());
+            if (!Float.isFinite(maxHp) || defender.isRemoved()) return;
             float minSafe = maxHp * 0.25F;
             float units = Math.max(1.0F, CombatScale.units(defender));
             float healAmt = (!(defender instanceof Player) && (ParasiteSupremacy.isBlacklightBoss(defender) || titanTier(defender) >= 1))
@@ -703,6 +704,8 @@ public final class ApexVirusEngine {
             } else {
                 defender.heal(healAmt / units);
             }
+            if (!DeathProtection.confirmSurvival(defender)) return;
+            markRetaliationUsed(defender);
 
             sl.sendParticles(ParticleTypes.CRIMSON_SPORE,
                     defender.getX(), defender.getY() + defender.getBbHeight() * 0.5D, defender.getZ(),

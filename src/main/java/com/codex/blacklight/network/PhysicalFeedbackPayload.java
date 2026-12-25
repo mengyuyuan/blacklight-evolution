@@ -70,10 +70,27 @@ public record PhysicalFeedbackPayload(Effect effect, float intensity) implements
         SHIELD_BRACE,
         SPINE_SHOT_LEFT,
         SPINE_SHOT_RIGHT,
-        SPINE_VOLLEY;
+        SPINE_VOLLEY,
+
+        // Delayed and environmental impacts can arrive during an unrelated stroke.
+        // Keep IDs append-only and the original VarInt + float layout on the wire.
+        WEB_PULL(WHIP_RETURN_SNAP),
+        WEB_TEAR(WHIP_SNAP),
+        HOST_RUPTURE(HAMMER_IMPACT),
+        REMOTE_SLAM(HAMMER_SLAM),
+        WAVE_LIFT(UPPERCUT_LAUNCH),
+        BODY_COLLISION(CLAW_HEAVY),
+        HULL_BODY(MUSCLE_IMPACT),
+        HULL_BLOCK(HAMMER_IMPACT);
+
+        private final Effect pattern;
+
+        Effect() { this.pattern = this; }
+        Effect(Effect pattern) { this.pattern = pattern; }
+        public Effect pattern() { return pattern; }
 
         public boolean combatImpact() {
-            return switch (this) {
+            return switch (pattern) {
                 case CLAW_HIT, CLAW_HEAVY, CLAW_RETURN,
                      GROUND_SPIKE,
                      BLADE_CUT, BLADE_RETURN, BLADE_HEAVY,
@@ -87,6 +104,7 @@ public record PhysicalFeedbackPayload(Effect effect, float intensity) implements
         }
 
         public int lateralSign() {
+            // Delayed impacts have no anatomical left/right side on the current swing.
             return switch (this) {
                 case BLADE_RETURN, CLAW_RETURN, WHIP_RETURN_SNAP, SPINE_SHOT_LEFT -> -1;
                 case BLADE_CUT, BLADE_HEAVY, CLAW_HIT, CLAW_HEAVY,

@@ -55,6 +55,32 @@ class SkillTutorialResourceTest {
             }
         }
     }
+    @Test void openingDemosExplainTheRemainingGroundedHits()throws Exception{
+        var lessons=json("tutorials/lessons.json").getAsJsonObject("lessons");
+        for(String key:List.of("hammer","blade")){
+            boolean hammer=key.equals("hammer");
+            var move=hammer?com.codex.blacklight.combat.WeaponMove.HAMMER_JAB
+                    :com.codex.blacklight.combat.WeaponMove.BLADE_CUT;
+            int taps=0,chain=0;
+            for(var entry:lessons.getAsJsonObject(key).getAsJsonArray("cues")){
+                var cue=entry.getAsJsonArray();
+                if(cue.size()>2&&cue.get(2).getAsString().equals("key.attack"))taps++;
+            }
+            while(move!=null&&chain<16){chain++;move=move.nextAttack();}
+            assertEquals(3,taps,key);
+            assertEquals(hammer?4:5,chain,key);
+            for(String language:List.of("zh_cn","en_us")){
+                String last=language.equals("zh_cn")?(hammer?"第四":"第五"):(hammer?"fourth":"fifth");
+                String tip=json("lang/"+language+".json").get("guide.blacklight.tip."+key).getAsString();
+                assertTrue(tip.contains(last),key+" "+language);
+                var drills=json("patchouli_books/survival_manual/"+language+"/entries/drills.json");
+                assertTrue(drills.toString().contains(last));
+                try(var in=new InputStreamReader(resource("field_manual/"+language+".json"),StandardCharsets.UTF_8)){
+                    assertTrue(JsonParser.parseReader(in).toString().contains(last));
+                }
+            }
+        }
+    }
     private static InputStream resource(String path){var in=SkillTutorialResourceTest.class.getResourceAsStream("/assets/blacklight/"+path);assertNotNull(in,path);return in;}
     private static JsonObject json(String path)throws Exception{try(var in=new InputStreamReader(resource(path),StandardCharsets.UTF_8)){return JsonParser.parseReader(in).getAsJsonObject();}}
 }

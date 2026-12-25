@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** Server-owned co-op and PvP mutual-consume multiplayer settings. */
 public final class MultiplayerConfig {
     public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.IntValue SLOW_TICK_MS;
     public static final ModConfigSpec.DoubleValue PVP_SHIELD_PRESSURE;
     public static final ModConfigSpec.DoubleValue PVP_COUNTER_FRACTION;
     public static final ModConfigSpec.BooleanValue PVP_CONSUME_ENABLED;
@@ -64,6 +65,9 @@ public final class MultiplayerConfig {
         BOSS_EXECUTION_PROTECT_ACTOR = b.comment("女神格林处于三阶段拔出处决时保护过程不被队友提前击杀或击退卡死。")
                 .define("bossExecutionProtectActor", true);
         b.pop();
+        SLOW_TICK_MS = b.comment("Local slow event summaries in latest.log, milliseconds. Set 0 to disable.",
+                "服务端慢刻诊断阈值（毫秒），仅记录到本机日志。设为 0 关闭。")
+                .defineInRange("slowTickThresholdMs",50,0,5000);
         SPEC = b.build();
     }
 

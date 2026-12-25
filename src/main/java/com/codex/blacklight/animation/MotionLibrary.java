@@ -111,6 +111,10 @@ public final class MotionLibrary {
             return stroke;
         }
         var body=BlacklightSkeleton.get().localPose(clip(id),seconds,loop);
+        // The player already follows the server's ballistic path. Keep the
+        // same calibrated hand/edge in both the sweep and the rendered pose.
+        if(id.equals("blade_dive") || id.equals("blade_dive_charge") || id.equals("hammer_drop"))
+            PlungeSupport.align(body,id,seconds);
         return id.startsWith("spines_")?ScapulaCycle.pose(id,seconds,body):body;
     }
     static float hammerReleaseSeconds(float seconds) {
@@ -211,6 +215,12 @@ public final class MotionLibrary {
     /** Validate required independent runtime assets at setup rather than silently substituting missing actions. */
     public static void requireInstalled() {
         long start = System.nanoTime();
+        // Do this before WeaponMove initializes. Its enum constructors require a fully parsed
+        // timing definition and previously serialized every compressed profile on the setup thread.
+        var preload=profileIndex();
+        loadParallel(preload, LocalWeaponMotion::find);
+        if(!preload.isEmpty())com.codex.blacklight.BlacklightNeoMod.LOGGER.info(
+                "Prepared {} indexed weapon profiles in {} ms",preload.size(),(System.nanoTime()-start)/1_000_000L);
         var required = new LinkedHashSet<String>();
         for(String hand:new String[]{"one","two"})for(String phase:new String[]{"pickup","hold","charge","release"})required.add("block_throw_"+hand+"_"+phase);
         required.add(com.codex.blacklight.combat.GrabThrowMotion.CHARGE_KEY);
@@ -241,7 +251,7 @@ public final class MotionLibrary {
         for (String key : new String[]{"utility_armor_transform", "utility_armor_idle", "utility_shield_deploy", "utility_shield_hit", "basic_wall_top", "basic_parkour_small", "basic_idle_tendril"}) required.add(key);
         if (extension) for (String key : new String[]{"dev_critical_pain_aim_up","dev_critical_pain_aim_down","dev_air_critical_pain_aim_up","dev_air_critical_pain_aim_down"}) required.add(key);
         else com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Base motion profile installed; formal Devastators and Bulletdive require the complete skill extension");
-        loadRequired(required);
+        loadParallel(required, MotionLibrary::clip);
         com.codex.blacklight.combat.AerialCarryMotion.releaseTick();
         for (boolean two : new boolean[]{false, true}) com.codex.blacklight.combat.BlockSlamMotion.releaseTick(two);
         com.codex.blacklight.BlacklightNeoMod.LOGGER.info(
@@ -251,10 +261,29 @@ public final class MotionLibrary {
 
     /** Only read immutable motion data here. All tasks finish before setup returns,
      * including on failure. Keep a serial path for small dedicated servers. */
-    private static void loadRequired(Set<String> keys) {
+    private static Set<String> profileIndex() {
+        // A developer-selected directory continues to completely replace the bundled profile.
+        if(System.getProperty(LocalWeaponMotion.DIRECTORY_PROPERTY)!=null)return Set.of();
+        try(var in=MotionLibrary.class.getResourceAsStream("/blacklight/weapon-profiles-v1.txt")){
+            if(in==null)return Set.of();
+            var ids=new LinkedHashSet<String>();
+            try(var lines=new java.io.BufferedReader(new java.io.InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8))){
+                for(String id;(id=lines.readLine())!=null;){
+                    if(!validKey(id) || ids.size()>=1024)return Set.of();
+                    ids.add(id);
+                }
+            }
+            return ids;
+        } catch(java.io.IOException ex){
+            return Set.of();
+        }
+    }
+
+    private static void loadParallel(Set<String> keys,java.util.function.Consumer<String> workItem) {
+        if(keys.isEmpty())return;
         int workers = Math.min(3, Runtime.getRuntime().availableProcessors() / 2);
         if (workers < 2) {
-            keys.forEach(MotionLibrary::clip);
+            keys.forEach(workItem);
             return;
         }
         BlacklightSkeleton.get();
@@ -264,7 +293,7 @@ public final class MotionLibrary {
             return thread;
         });
         try {
-            var jobs = keys.stream().map(key -> CompletableFuture.runAsync(() -> clip(key), pool))
+            var jobs = keys.stream().map(key -> CompletableFuture.runAsync(() -> workItem.accept(key), pool))
                     .toArray(CompletableFuture<?>[]::new);
             CompletableFuture.allOf(jobs).join();
         } catch (CompletionException failure) {

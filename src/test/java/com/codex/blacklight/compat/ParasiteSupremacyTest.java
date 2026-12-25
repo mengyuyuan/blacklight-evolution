@@ -71,6 +71,18 @@ class ParasiteSupremacyTest {
     }
 
     @Test
+    void revelationTrueDamageKeepsItsOwnLethalCheckWithoutExemptingConversions() {
+        String direct = "com.mega.revelationfix.util.entity.EntityActuallyHurt#";
+        assertFalse(ParasiteSupremacy.isExternalConversionCaller(List.of(
+                "net.minecraft.world.entity.LivingEntity#m_21153_", direct + "actuallyHurt0",
+                direct + "actuallyHurt"), true));
+        assertTrue(ParasiteSupremacy.isExternalConversionCaller(List.of(direct + "actuallyHurt0"), false));
+        assertTrue(ParasiteSupremacy.isExternalConversionCaller(List.of(direct + "convert"), true));
+        assertTrue(ParasiteSupremacy.isExternalConversionCaller(List.of(
+                "com.other.example.EntityActuallyHurt#actuallyHurt0"), true));
+    }
+
+    @Test
     void blocksExternalDiscardAndDirectSetHealthButAllowsVanillaAndBlacklight() {
         assertTrue(ParasiteSupremacy.isExternalConversionCaller(List.of(
                 "net.minecraft.world.entity.Entity#remove",

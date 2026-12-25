@@ -58,9 +58,13 @@ public final class WingFlightSystem {
         double scale=p.getData(ModAttachments.SKILL_SETTINGS).wingSpeedPercent()/100D;
         var strike=p.getData(ModAttachments.WEAPON_VISUAL);
         if(guidedStrike(strike)){
-            if(strike.attackPose()>=0)return Vec3.ZERO;
             var target=p.level().getEntity(strike.targetId());
             if(target==null || !target.isAlive())return Vec3.ZERO;
+            if(strike.attackPose()>=0 || p.level().getGameTime()-strike.started()>=strike.spec().end){
+                if(!(target instanceof Player))return com.codex.blacklight.combat.AirComboControl.coast(
+                        v,target.position().subtract(p.position()),strike.spec()==com.codex.blacklight.combat.WeaponMove.AIR_AUTO4);
+                if(strike.attackPose()>=0)return Vec3.ZERO;
+            }
             if(target instanceof net.minecraft.world.entity.LivingEntity living
                     && !com.codex.blacklight.combat.CombatTargeting.multipart(living))
                 return com.codex.blacklight.combat.AirComboControl.predict(v,target.position().subtract(p.position()));

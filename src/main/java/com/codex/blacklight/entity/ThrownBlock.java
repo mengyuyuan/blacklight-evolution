@@ -190,23 +190,17 @@ public final class ThrownBlock extends Projectile {
         if(!armed){discard();return;}
         var start=position();var velocity=getDeltaMovement();var end=start.add(velocity);
         if(!Double.isFinite(velocity.lengthSqr())||velocity.lengthSqr()>64*64||!BlockThrowCollision.loaded(level(),start,end,cargo().half())||age>BlockThrowBallistics.LIFE||getY()<level().getMinBuildHeight()){drop();return;}
-        var wall=BlockThrowCollision.block(level(),this,start,end,cargo().half());if(wall!=null)end=wall;
-        var victim=BlockThrowCollision.entity(level(),this,start,end,cargo().half(),this::canHitEntity);
-        var mechanical=com.codex.blacklight.military.vehicle.VehiclePhysicalDamageBridge.nearest((net.minecraft.server.level.ServerLevel)level(),this,start,end,cargo().half());
-        double wallDistance=wall==null?Double.POSITIVE_INFINITY:start.distanceTo(wall);
-        if(victim!=null&&start.distanceTo(victim.getLocation())>=wallDistance-1e-5)victim=null;
-        if(mechanical!=null&&mechanical.distance()>=wallDistance-1e-5)mechanical=null;
-        if(mechanical!=null&&victim!=null){if(mechanical.distance()<=start.distanceTo(victim.getLocation())+1e-5)victim=null;else mechanical=null;}
+        var wall=BlockThrowCollision.block(level(),this,start,end,cargo().half());
+        var cast=ThrownContact.trace((net.minecraft.server.level.ServerLevel)level(),this,getOwner(),start,end,cargo().half(),wall,this::canHitEntity);
+        var victim=cast.victim();
+        var mechanical=cast.hull();
         if(victim!=null||mechanical!=null||wall!=null){
-            Vec3 impact=mechanical!=null?mechanical.point():victim!=null?victim.getLocation():wall;
-            setPos(impact);
-            if(mechanical!=null&&getOwner() instanceof LivingEntity actor)
-                com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtPhysical(actor,mechanical.vehicle(),impactDamage,this,mechanical.point());
-            if(victim!=null&&victim.getEntity() instanceof BlackwatchHelicopter craft&&getOwner() instanceof ServerPlayer owner){
-                com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtPhysicalAircraft(owner,craft,impactDamage,this,impact,
-                        ()->!isRemoved()&&getOwner()==owner&&level()==craft.level());
-            }
-            boolean directHit=false;
+            Vec3 impact=cast.point();
+            setPos(cast.center());
+            double charge=Math.min(1,chargeSnapshot/(double)BlockThrowTuning.MAX_CHARGE_TICKS);
+            boolean plateHit=mechanical!=null&&cast.strike(getOwner(),this,velocity,impactDamage,(float)charge);
+            if(isRemoved()||settled)return;
+            boolean directHit=plateHit;
             if(victim!=null&&victim.getEntity() instanceof LivingEntity target&&allowed(target)){
                 if(BlockThrowCollision.hurt(victim,damageSources().thrown(this,getOwner()),impactDamage)){
                     directHit=true;
@@ -216,42 +210,48 @@ public final class ThrownBlock extends Projectile {
                         target.push(push.x,Math.min(.65,.2+impactKnockback*.15),push.z);
                         target.hurtMarked=true;
                     }
-                    com.codex.blacklight.combat.WeaponImpact.contact(
+                    com.codex.blacklight.combat.WeaponImpact.thrown(
                             getOwner() instanceof net.minecraft.server.level.ServerPlayer owner && owner.level()==level() ? owner : null,
                             target,
-                            impactDamage>=20?com.codex.blacklight.combat.ImpactTier.FINISHER:com.codex.blacklight.combat.ImpactTier.HEAVY,true,
-                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM);
+                            impactDamage>=20?com.codex.blacklight.combat.ImpactTier.FINISHER:com.codex.blacklight.combat.ImpactTier.HEAVY,
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.REMOTE_SLAM,impact,velocity,false);
                     // A charged block that kills outright bursts the body like a full-charge blow.
                     if(chargeSnapshot>=com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS*.9||impactDamage>=target.getMaxHealth()*1.5F)
                         com.codex.blacklight.combat.HeavyBlow.shatter(target,velocity);
                 }
             }
             var debrisLevel=(net.minecraft.server.level.ServerLevel)level();
-            debrisLevel.sendParticles(new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,block()),getX(),getY(),getZ(),24,.35,.35,.35,.12);
-            // The thrown block breaks apart: real block chunks scatter off the contact, more for a bigger charge.
-            double charge=Math.min(1,chargeSnapshot/(double)com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS);
-            for(int i=0;i<8;i++){
-                double a=i*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
-                debrisLevel.sendParticles(ModParticles.HAMMER_WAVE_DUST.get(),impact.x+dx*.45,impact.y+.1,impact.z+dz*.45,0,dx*(.12+.08*charge),0,dz*(.12+.08*charge),1);
+            Vec3 origin=mechanical==null?impact:impact.add(cast.normal().scale(.09));
+            debrisLevel.sendParticles(new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,block()),
+                    origin.x,origin.y,origin.z,mechanical==null?24:14,.21,.21,.21,.12);
+            // A plate throws chips out from its face. The flat radial dust wave belongs on terrain.
+            if(mechanical==null){
+                for(int i=0;i<8;i++){
+                    double a=i*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+                    debrisLevel.sendParticles(ModParticles.HAMMER_WAVE_DUST.get(),impact.x+dx*.45,impact.y+.1,impact.z+dz*.45,0,dx*(.12+.08*charge),0,dz*(.12+.08*charge),1);
+                }
+                debrisLevel.sendParticles(ModParticles.HAMMER_BURST_DUST.get(),impact.x,impact.y+.1,impact.z,4+(int)Math.round(4*charge),.35,.12,.35,.08);
             }
-            debrisLevel.sendParticles(ModParticles.HAMMER_BURST_DUST.get(),impact.x,impact.y+.1,impact.z,4+(int)Math.round(4*charge),.35,.12,.35,.08);
             int chunks=4+(int)Math.round(4*charge)+Math.min(4,cargo().cells().size()/3);
-            var back=velocity.lengthSqr()<1e-6?Vec3.ZERO:velocity.normalize().scale(-.18);
+            var back=mechanical!=null?cast.normal().scale(.24+.16*charge):
+                    velocity.lengthSqr()<1e-6?Vec3.ZERO:velocity.normalize().scale(-.18);
             for(int i=0;i<chunks;i++){
                 var rnd=new Vec3(random.nextDouble()-.5,random.nextDouble()*.5+.15,random.nextDouble()-.5);
-                com.codex.blacklight.movement.LandingDebrisSystem.fragment(debrisLevel,position().add(rnd.scale(cargo().half().length())),cargo().cells().isEmpty()?block():cargo().cells().get(random.nextInt(cargo().cells().size())).state(),
+                com.codex.blacklight.movement.LandingDebrisSystem.fragment(debrisLevel,
+                        mechanical==null?position().add(rnd.scale(cargo().half().length())):origin.add(rnd.subtract(cast.normal().scale(rnd.dot(cast.normal()))).scale(.36)),cargo().cells().isEmpty()?block():cargo().cells().get(random.nextInt(cargo().cells().size())).state(),
                         back.add(rnd.scale(.35+.25*charge)),(float)(.14+random.nextDouble()*.18),22+random.nextInt(12));
             }
-            level().playSound(null,blockPosition(),block().getSoundType().getBreakSound(),net.minecraft.sounds.SoundSource.PLAYERS,1.1F,.7F);
-            level().playSound(null,blockPosition(),net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),net.minecraft.sounds.SoundSource.PLAYERS,(float)(.42+.25*charge),(float)(.62-.10*charge));
+            level().playSound(null,impact.x,impact.y,impact.z,block().getSoundType().getBreakSound(),
+                    net.minecraft.sounds.SoundSource.PLAYERS,mechanical==null?1.1F:.87F,mechanical==null?.7F:1.04F);
+            if(mechanical==null)level().playSound(null,blockPosition(),net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),net.minecraft.sounds.SoundSource.PLAYERS,(float)(.42+.25*charge),(float)(.62-.10*charge));
             float shakeBase=(float)(.75+.45*charge);
-            for(var nearby:debrisLevel.players()){
-                if(directHit&&nearby==getOwner())continue;
+            if(mechanical==null)for(var nearby:debrisLevel.players()){
+                if(victim!=null&&(nearby==getOwner()||!directHit&&nearby==victim.getEntity()))continue;
                 double dist=nearby.position().distanceTo(impact);
                 if(dist<=18D){
                     float falloff=(float)Math.max(.18,1D-dist/18D);
                     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(nearby,new com.codex.blacklight.network.PhysicalFeedbackPayload(
-                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,shakeBase*falloff));
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.REMOTE_SLAM,shakeBase*falloff));
                 }
             }
             drop();return;
@@ -263,7 +263,6 @@ public final class ThrownBlock extends Projectile {
                 &&(!(getOwner() instanceof Player p)||!(target instanceof Player q)||p.canHarmPlayer(q));
     }
     @Override protected boolean canHitEntity(Entity e){
-        if(e instanceof BlackwatchHelicopter craft)return craft.health()>0&&super.canHitEntity(e)&&getOwner()!=null&&craft!=getOwner().getRootVehicle();
         var living=CombatTargeting.resolveTarget(e);return living!=null&&super.canHitEntity(e)&&living!=getOwner()&&allowed(living);}
     @Override protected void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.put("Block",NbtUtils.writeBlockState(block()));tag.putBoolean("Armed",armed);tag.putBoolean("Recover",settled||holderId()>=0);tag.putInt("Age",age);tag.putInt("ImpactCharge",chargeSnapshot);tag.putFloat("Damage",impactDamage);tag.putBoolean("TwoHanded",twoHanded());tag.put("Cargo",cargo().save());tag.putInt("Recovered",recoveryIndex);tag.putDouble("Knockback",impactKnockback);}
     @Override protected void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);entityData.set(BLOCK,NbtUtils.readBlockState(level().holderLookup(Registries.BLOCK),tag.getCompound("Block")));setCargo(BlockThrowCargo.load(level(),tag.getCompound("Cargo"),block()));recoveryIndex=Math.max(0,Math.min(cargo().cells().size(),tag.getInt("Recovered")));armed=tag.getBoolean("Armed");settled=tag.getBoolean("Recover");entityData.set(SETTLED,settled);age=tag.getInt("Age");chargeSnapshot=Math.max(0, Math.min(BlockThrowTuning.MAX_CHARGE_TICKS,tag.getInt("ImpactCharge")));float savedDamage=tag.getFloat("Damage");impactDamage=Float.isFinite(savedDamage)?Math.max(0,Math.min(100,savedDamage)):0;double savedKnockback=tag.getDouble("Knockback");impactKnockback=Double.isFinite(savedKnockback)?Math.max(0,Math.min(4,savedKnockback)):0;}

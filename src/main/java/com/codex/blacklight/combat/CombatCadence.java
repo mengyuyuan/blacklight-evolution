@@ -49,7 +49,7 @@ public final class CombatCadence {
         return Math.min(1.75F, base * (weight + .055F * Math.max(0, Math.min(3, beat - 1))));
     }
 
-    /** Preserve victim poise, damage and PvP timing. Shape only the attacker's local hold. */
+    /** Total action time added by a confirmed hit, including mobile follow-through. */
     static int actorHold(PowerForm form, ImpactTier tier, int beat, boolean charged, boolean lethal, boolean pvp) {
         int ticks = tier.hitstop;
         if (!pvp && !charged) {
@@ -59,5 +59,35 @@ public final class CombatCadence {
         }
         if (lethal && (tier.atLeast(ImpactTier.HEAVY) || charged)) ticks++;
         return Math.min(7, ticks);
+    }
+
+    /**
+     * Contact locks only the loaded joint for a brief beat. The rest of the original
+     * timing budget is spent moving through recovery. PvP retains its old lock.
+     */
+    static int brake(WeaponMove move, int budget, boolean full, boolean pvp) {
+        if (pvp || budget <= 0) return budget;
+        WeaponMove base = move.uncharged();
+        int frames = switch (base) {
+            case AIR_AUTO1, AIR_AUTO2, AIR_AUTO3 -> 0;
+            case AIR_AUTO4, AIR_KICK, AIR_LAUNCH_FOLLOW, WHIP_AIR, MUSCLE_AIR, CLAW_POUNCE -> 1;
+            case CLAW_AUTO1 -> full ? 2 : 0;
+            case CLAW_AUTO2 -> full ? 2 : 1;
+            case CLAW_AUTO3, BLADE_COMBO_D, BLADE_CLEAVE, BLADE_DIVE, BLADE_RUSH,
+                 MUSCLE_UPPERCUT, MUSCLE_COMBO_C, MUSCLE_RUSH, MUSCLE_SUPERMAN,
+                 TENDRIL_CROSS_TEAR, TENDRIL_BLACK_HOLE, TENDRIL_AIR_WEB -> 2;
+            case WHIP_LASH, WHIP_RETURN, WHIP_SWEEP -> full ? 1 : 0;
+            case WHIP_COMBO_C, WHIP_LONGSHOT, WHIP_LUNGE, TENDRIL_SLASH_1, TENDRIL_SLASH_2 -> full ? 2 : 1;
+            case HAMMER_JAB, HAMMER_COMBO_C -> full ? 3 : 1;
+            case HAMMER_HOOK, HAMMER_COMBO_D, HAMMER_QUAKE, HAMMER_COMBO_SPECIAL,
+                 HAMMER_DROP, HAMMER_RAM -> full ? 3 : 2;
+            default -> full || ImpactTier.of(move).atLeast(ImpactTier.HEAVY) ? 2 : 1;
+        };
+        return Math.min(frames, budget);
+    }
+
+    /** Clip time keeps moving after brake. The input clock never reverses or earns a faster combo. */
+    static int inputAge(int clipAge, int contact, int carry) {
+        return carry <= 0 || clipAge <= contact ? clipAge : Math.max(contact, clipAge - carry);
     }
 }

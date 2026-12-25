@@ -80,10 +80,14 @@ final class ShaderEntitySink {
     }
 
     private void encode(int[] vertices,int count) throws Throwable {
+        encode(vertices,count,null);
+    }
+
+    private void encode(int[] vertices,int count,QuadUv[] uvData) throws Throwable {
         // IDs can change even when all geometry is identical, including between
         // a shadow pass, the main view, a disguise and an item drawn in the hand.
         int entityBlock=((int)entity.invokeExact()&65535)|((int)block.invokeExact()<<16);
-        ShaderVertexPage.encode(vertices,count,output,STRIDE,entityBlock,(int)item.invokeExact());
+        ShaderVertexPage.encode(vertices,count,output,STRIDE,entityBlock,(int)item.invokeExact(),uvData);
     }
 
     /** Ordinary, mirrored, skewed and collapsed samples. Ignore trailing alignment padding. */
@@ -119,11 +123,14 @@ final class ShaderEntitySink {
     }
 
     static boolean submit(Object writer,int[] vertices,int count){
+        return submit(writer,vertices,count,null);
+    }
+    static boolean submit(Object writer,int[] vertices,int count,QuadUv[] uvData){
         var sink=INSTANCE;
         if(sink==null||sink.failed)return false;
         try{
             if((Object)sink.currentFormat.invokeExact(writer)!=sink.descriptor)return false;
-            sink.encode(vertices,count);
+            sink.encode(vertices,count,uvData);
         }catch(Throwable failure){
             if(failure instanceof Error error&&!(error instanceof LinkageError))throw error;
             sink.failed=true;

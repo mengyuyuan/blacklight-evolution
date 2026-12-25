@@ -19,6 +19,38 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /** Client-side live symbiont body tracking and skill cooldown mirror. Reset via ClientSessionCleanup. */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientMorphState {
+    private static com.codex.blacklight.disguise.DisguiseLibrary pendingRepair;
+    private static long retryNs;
+
+    public static void acceptLibraryEdit(MorphPayloads.LibraryEdit edit) {
+        var p=Minecraft.getInstance().player;
+        if(p==null || !p.getUUID().equals(edit.owner()))return;
+        var current=p.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY);
+        var next=edit.apply(current);
+        if(next==null){
+            if(pendingRepair!=current)requestRepair(current);
+            return;
+        }
+        pendingRepair=null;
+        p.setData(com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY,next);
+    }
+
+    private static void requestRepair(com.codex.blacklight.disguise.DisguiseLibrary current){
+        pendingRepair=current;
+        retryNs=System.nanoTime()+2_000_000_000L;
+        net.neoforged.neoforge.network.PacketDistributor.sendToServer(new MorphPayloads.LibraryRefresh(current.revision()));
+    }
+
+    private static void checkRepair(Minecraft mc) {
+        if(pendingRepair==null)return;
+        var p=mc.player;
+        if(p==null || mc.level==null || p.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY)!=pendingRepair){
+            pendingRepair=null;
+            return;
+        }
+        if(System.nanoTime()-retryNs>=0)requestRepair(pendingRepair);
+    }
+
     private record CooldownEntry(long readyAtTick, int durationTicks) {}
 
     private static final Map<UUID, Integer> PLAYER_TO_BODY = new ConcurrentHashMap<>();
@@ -206,6 +238,7 @@ public final class ClientMorphState {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        checkRepair(mc);
         if (mc.level == null) {
             DIMENSION_KEYS.clear();
             return;

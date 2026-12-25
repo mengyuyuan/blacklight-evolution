@@ -16,6 +16,20 @@ final class AudioDynamics {
         if(walls<=0 || distance<0 || !Double.isFinite(distance))return 0;
         return (float)(Math.min(4,walls)*.097*Math.max(0,1-distance/14));
     }
+    /** An empty key means to keep the surface provider's contextual hit event. */
+    static String groundVoice(boolean water, boolean dirt, com.codex.blacklight.combat.ContactResponse.Surface surface) {
+        if (water) return "feel.spray";
+        if (dirt) return "feel.loam";
+        return switch(surface) {
+            case GLASS -> "feel.crystal";
+            case STONE -> "feel.shale";
+            case EARTH -> "feel.loam";
+            case WOOD -> "consume.body_land_wood";
+            case METAL -> "consume.body_land_metal";
+            default -> "";
+        };
+    }
+
     static float pitch(PowerForm form){
         return switch(form) {
             case NONE -> .95F;

@@ -34,6 +34,13 @@ public final class BioBombBeat {
                 + smooth((age - life + 17) / 12);
     }
 
+    /** A confirmed squeeze travels with a regular web snapshot. Late viewers never replay it. */
+    public static double squeeze(double age, int at) {
+        if (at < 0 || !Double.isFinite(age)) return 0;
+        double t=age-at;
+        return t<=0 || t>=7 ? 0 : smooth(t/2.0)*(1-smooth((t-2)/5));
+    }
+
     public static double flash(double age) {
         return age < 0 ? 0 : 1 - smooth(age / 6);
     }

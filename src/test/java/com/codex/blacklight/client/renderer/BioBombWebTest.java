@@ -30,6 +30,19 @@ class BioBombWebTest {
         links.read("0,0,0;@invalid:1", List.of(Vec3.ZERO));
         assertEquals(0,links.ids.length);
     }
+    @Test void pressureMarkerCannotReplaceEndpointsOrReplayOnAnOlderFrame() {
+        var links=new BioBombWeb.Links();
+        links.read("0,0,0;~14;!A;@16384:8",List.of(Vec3.ZERO));
+        assertEquals(14,links.squeeze);
+        assertEquals(8,links.ids[0]);
+        assertEquals(15.5,links.age(16399,3,56,.5F));
+        links.read("0,0,0;~bad;!A;@16384:8",List.of(Vec3.ZERO));
+        assertEquals(-1,links.squeeze);
+        assertEquals(8,links.ids[0]);
+        links.read("0,0,0;!A;@16384:8",List.of(Vec3.ZERO));
+        assertEquals(-1,links.squeeze);
+    }
+
     @Test void reachAndRelease() {
         assertEquals(0, BioBombContact.extend(0));
         assertEquals(1, BioBombContact.extend(4));

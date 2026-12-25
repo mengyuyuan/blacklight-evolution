@@ -1,4 +1,9 @@
 package com.codex.blacklight.client.screen;
+
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
 import com.codex.blacklight.client.PresentationSettings;
 
 import com.codex.blacklight.client.SkillBindings;
@@ -45,6 +50,112 @@ public final class UpgradeScreen extends Screen {
     private LessonCatalog guide;
     private int videoTop = Integer.MIN_VALUE;
 
+    private final MenuMotion navMotion = new MenuMotion();
+    private final MenuMotion detailMotion = new MenuMotion();
+    private Entry requested;
+    private long requestedRank, requestedTime;
+    private String confirmed;
+
+    private int tabStep() {
+        return Math.max(12, Math.min(27, (height - TOP - 5) / Category.values().length));
+    }
+
+    private long progressOf(Entry entry) {
+        var evolution = EvolutionAttribute.byId(entry.id);
+        if (evolution != null) return evolutionRank(evolution);
+        var organ = com.codex.blacklight.infection.TissueCore.byId(entry.id);
+        if (organ != null) return research().rank(organ);
+        if (entry.id.equals(RicochetRules.ID)) return ProjectileDefenseSystem.level(minecraft.player);
+        return owns(entry) ? 1 : 0;
+    }
+
+    private void requestUpgrade(Entry entry, String wireId) {
+        requested = entry;
+        requestedRank = progressOf(entry);
+        requestedTime = System.nanoTime();
+        PacketDistributor.sendToServer(new UpgradePurchasePayload(wireId));
+    }
+
+    // Only a synchronized change in the purchased skill can trigger the gold feedback.
+    private void updateSelection() {
+        boolean learned = false;
+        if (requested != null) {
+            if (minecraft.player == null || !requested.id.equals(selected)
+                    || System.nanoTime() - requestedTime > 5_000_000_000L) requested = null;
+            else if (progressOf(requested) > requestedRank) {
+                learned = true;
+                requested = null;
+            }
+        }
+        if (category != Category.ATTRIBUTES) advanceTiers();
+        navMotion.frame(category);
+        detailMotion.frame(selected);
+        if (learned) {
+            confirmed = selected;
+            detailMotion.acknowledge();
+        }
+        if (!selected.equals(confirmed) || detailMotion.flash() == 0) confirmed = null;
+    }
+
+    private static String navigationArt(Category category) {
+        return switch (category) {
+            case BASIC -> "mode";
+            case MOVEMENT -> "sprint_1";
+            case FORMS -> "blade";
+            case COMBAT -> "groundspike_graveyard";
+            case UTILITY -> "shield";
+            case BIOLOGY -> "vitality";
+            case ORGANS -> "organ_jaw";
+            case EVOLUTION -> "infinite_quill_swarm";
+            case ATTRIBUTES -> "infinite_strength";
+            case SETTINGS -> "outbreak_tuning";
+        };
+    }
+
+    private void drawNavigation(GuiGraphics g, int mx, int my) {
+        int step = tabStep(), y = TOP;
+        int marker = TOP + Math.round(navMotion.track(category.ordinal()) * step);
+        int size = Math.min(20, step - 1);
+        for (var c : Category.values()) {
+            boolean active = c == category;
+            boolean hover = mx >= 4 && mx < rail && my >= y && my < y + step;
+            if (active || hover) {
+                MenuSkin.plate(g,4,y,rail-7,step-1,active?MenuSkin.SELECTED:MenuSkin.INACTIVE);
+                if (active) MenuSkin.glint(g,5,y+step-2,rail-9,navMotion,MenuSkin.SCARLET);
+            }
+            int mid = y + (step-1)/2;
+            SkillArt.draw(g, navigationArt(c), 16-size/2, mid-size/2, size, active||hover);
+            String caption=c.label().getString();
+            if (font.width(caption)>rail-34) caption=caption.replace(" / ","/");
+            MenuSkin.label(g,font,caption,27,mid-4,rail-31,
+                    active?TEXT:hover?BlacklightUi.GOLD:DIM);
+            y += step;
+        }
+        g.fill(3,marker,5,marker+step-1,MenuSkin.SCARLET);
+        g.fill(5,marker+step/2-2,7,marker+step/2+1,0xFFFFBD96);
+    }
+
+    private void drawHeading(GuiGraphics g) {
+        String balanceText = Component.translatable("screen.blacklight.ep_balance",balance()).getString();
+        int epWidth = font.width(balanceText) + 32;
+        boolean inline = font.width(title) + epWidth + 230 <= width;
+        BlacklightUi.title(g,font,Component.literal(BlacklightUi.fit(font,title.getString(),width-222)),10,14);
+        if (!inline) {
+            balanceText = Component.translatable("screen.blacklight.state_cost", balance()).getString();
+            epWidth = Math.min(listWidth, font.width(balanceText)+32);
+        }
+        int x = inline ? width - 184 - epWidth : listX;
+        int y = inline ? 8 : height - 25;
+        MenuSkin.plate(g,x,y,epWidth,20,MenuSkin.GOLD);
+        MenuSkin.icon(g,14,x+4,y+2,16,true);
+        MenuSkin.label(g,font,balanceText,x+23,y+6,epWidth-26,BlacklightUi.GOLD);
+        if (confirmed != null) {
+            int c = MenuSkin.tint(MenuSkin.AMBER,detailMotion.flash());
+            MenuSkin.corners(g,x,y,x+epWidth,y+20,c);
+        }
+        MenuSkin.glint(g,0,35,width,navMotion,0xFFFFB28C);
+    }
+
     private String demoFamily() {
         if (selected.isEmpty() || category == Category.SETTINGS || category == Category.ATTRIBUTES
                 || category == Category.ORGANS || category == Category.EVOLUTION) return "";
@@ -53,7 +164,7 @@ public final class UpgradeScreen extends Screen {
 
     public UpgradeScreen(){super(Component.translatable("screen.blacklight.upgrades"));}
     @Override protected void init(){
-        rail=Math.clamp(width/6,62,108);listX=rail+7;
+        rail=Math.clamp(width/6,72,116);listX=rail+7;
         listWidth=Math.clamp((width-rail)/3,85,170);detailX=listX+listWidth+10;
         detailWidth=width-detailX-12;bottom=height-31;
         clearWidgets();
@@ -67,6 +178,8 @@ public final class UpgradeScreen extends Screen {
         if (!demoFamily().isEmpty()) demo.select(demoFamily());
     }
     private void rebuild(){
+        requested=null;
+        confirmed=null;
         entries.clear();
         switch(category){
             case BASIC -> {for(String id:List.of("mode","grab","target_lock","disguise","biomass"))entries.add(new Entry(id,0,null,true));}
@@ -223,9 +336,9 @@ public final class UpgradeScreen extends Screen {
             PacketDistributor.sendToServer(new SkillSettingsPayload(setting,!settingEnabled(e.id)));return;
         }
         if(category==Category.EVOLUTION&&EvolutionAttribute.byId(e.id)!=null&&(hasShiftDown()||hasControlDown())){
-            if(prerequisite(e)&&balance()>=cost(e))PacketDistributor.sendToServer(new UpgradePurchasePayload(e.id+(hasControlDown()?"*max":"*10")));return;
+            if(prerequisite(e)&&balance()>=cost(e))requestUpgrade(e,e.id+(hasControlDown()?"*max":"*10"));return;
         }
-        if(!owns(e)&&prerequisite(e)&&balance()>=cost(e))PacketDistributor.sendToServer(new UpgradePurchasePayload(e.id));
+        if(!owns(e)&&prerequisite(e)&&balance()>=cost(e))requestUpgrade(e,e.id);
     }
     private boolean settingEnabled(String id){
         if(id.equals("outfit"))return com.codex.blacklight.client.tuning.MercerAppearance.choice()!=0;
@@ -284,30 +397,42 @@ public final class UpgradeScreen extends Screen {
     }
     @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){}
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
-        BlacklightUi.backdrop(g,width,height);g.fill(0,38,rail,height,0xFF151519);
+        updateSelection();
+        String hoverLabel = null;
+        BlacklightUi.backdrop(g,width,height);
+        g.fillGradient(0,38,rail,height,0xFF1B171F,0xFF111116);
+        g.fill(rail,38,rail+1,height,0xFF39303A);
         videoTop = Integer.MIN_VALUE;
-        BlacklightUi.title(g,font,Component.literal(BlacklightUi.fit(font,title.getString(),width-204)),10,14);
-        var ep=Component.translatable("screen.blacklight.ep_balance",balance());
-        if(width>220+font.width(ep)+font.width(title))g.drawString(font,ep,width-185-font.width(ep),14,0xFFE6C68A,false);
-        int step=Math.max(14,Math.min(27,(height-54)/Category.values().length)),y=TOP;
-        for(var c:Category.values()){
-            if(c==category){g.fill(4,y,rail-3,y+step-2,0xFF50292D);g.fill(4,y,6,y+step-2,RED);}
-            g.drawString(font,font.plainSubstrByWidth(c.label().getString(),rail-15),11,y+(step-10)/2,c==category?TEXT:DIM,false);y+=step;
-        }
+        drawHeading(g);
+        drawNavigation(g,mx,my);
         if(category==Category.ATTRIBUTES)renderAttributes(g);
         else {
-            advanceTiers();
-            g.enableScissor(listX,TOP,listX+listWidth,bottom);y=TOP-listScroll;
+            g.enableScissor(listX,TOP,listX+listWidth,bottom);int y=TOP-listScroll;
             for (var row : rows) {
+                if (y>=bottom) break;
+                if (y+ROW<=TOP) {y+=ROW;continue;}
                 var e = row.entry;
                 boolean chosen = e.id.equals(selected) && (category != Category.FORMS || row.header() == headerSelected);
                 boolean hover = mx >= listX && mx < listX+listWidth && my >= Math.max(TOP,y) && my < Math.min(bottom,y+ROW-2);
                 int left = listX + (category == Category.FORMS && !row.header() ? 8 : 0);
-                g.fillGradient(left,y,listX+listWidth,y+ROW-2,chosen?0xFF593035:hover?0xFF363037:0xFF26272E,
-                        chosen?0xFF39262B:0xFF1D1E24);
-                if (chosen) g.fill(left,y,left+2,y+ROW-2,BlacklightUi.RED);
+                int rowWidth = listX+listWidth-left;
+                MenuSkin.plate(g,left,y,rowWidth,ROW-2,chosen ? MenuSkin.SELECTED : MenuSkin.INACTIVE);
+                if (hover && !chosen) g.fill(left,y,left+rowWidth,y+ROW-2,0x267D5D6B);
+                if (chosen) {
+                    g.fill(left,y,left+2,y+ROW-2,BlacklightUi.RED);
+                    int span = Math.round((rowWidth-2)*detailMotion.focus());
+                    g.fill(left+2,y,left+2+span,y+1,0xFF95545C);
+                    MenuSkin.glint(g,left+2,y,rowWidth-2,detailMotion,0xFFFFB496);
+                    if (confirmed != null) {
+                        float flash = detailMotion.flash();
+                        int fill = Math.round((rowWidth-2)*detailMotion.focus());
+                        g.fill(left+2,y+1,left+2+fill,y+ROW-3,MenuSkin.tint(MenuSkin.AMBER,.22F*flash));
+                        MenuSkin.corners(g,left,y,left+rowWidth,y+ROW-2,MenuSkin.tint(MenuSkin.AMBER,flash));
+                    }
+                }
                 if (row.header()) {
-                    BlacklightUi.emblem(g,row.group,left+3,y+2,24);
+                    BlacklightUi.emblem(g,row.group,left+3,y+2,25);
+                    if (hover && font.width(label(e.id)) > listWidth-44) hoverLabel=label(e.id).getString();
                     g.drawString(font,BlacklightUi.fit(font,label(e.id).getString(),listWidth-44),left+30,y+5,TEXT,false);
                     var count=Component.translatable("screen.blacklight.weapon_entries",weaponCounts.get(row.group));
                     g.drawString(font,BlacklightUi.fit(font,count.getString(),listWidth-44),left+30,y+17,BlacklightUi.MUTED,false);
@@ -319,7 +444,23 @@ public final class UpgradeScreen extends Screen {
                 }
                 var name = category == Category.FORMS && WEAPONS.contains(PowerForm.byId(e.id))
                         ? Component.translatable("screen.blacklight.weapon_ability") : tierLabel(e);
-                g.drawString(font,BlacklightUi.fit(font,name.getString(),listX+listWidth-left-12),left+7,y+5,TEXT,false);
+                boolean setting = category == Category.SETTINGS;
+                boolean known = !setting && owns(e);
+                boolean locked = !setting && !known && !prerequisite(e);
+                boolean poor = !setting && !known && !locked && balance() < cost(e);
+                // The skill illustration survives changes in cost, rank, prerequisite and GUI scale.
+                int base = rowWidth >= 110 ? 24 : rowWidth >= 90 ? 22 : 20;
+                int size = base + (chosen ? Math.round(2 * detailMotion.focus()) : 0);
+                int indent = base + 8;
+                int iconX = left + 4 + (base - size) / 2;
+                int iconY = y + (ROW - 2 - size) / 2;
+                SkillArt.draw(g, e.id, iconX, iconY, size, chosen || hover || !locked);
+                if (known || locked || poor) {
+                    int mark = known ? MenuSkin.KNOWN : locked ? MenuSkin.LOCK : 14;
+                    SkillArt.badge(g, mark, left + indent - 10, y + ROW - 12);
+            }
+                if (hover && font.width(name) * .8F > rowWidth-indent-5) hoverLabel=name.getString();
+                MenuSkin.label(g,font,name.getString(),left+indent,y+5,rowWidth-indent-5,locked?0xFFBBB4B7:TEXT);
                 var organ=com.codex.blacklight.infection.TissueCore.byId(e.id);
                 var evolution=EvolutionAttribute.byId(e.id);
                 var status=category==Category.SETTINGS&&PresentationSettings.local(e.id)?Component.literal(PresentationSettings.percent(e.id)+"%"):
@@ -328,19 +469,39 @@ public final class UpgradeScreen extends Screen {
                         category==Category.SETTINGS&&e.id.equals("outfit")?com.codex.blacklight.client.tuning.MercerAppearance.label():
                         category==Category.SETTINGS&&e.id.equals("wing_appearance")?Component.translatable(settingEnabled(e.id)?"setting.blacklight.wing_appearance.row_precision":"setting.blacklight.wing_appearance.row_classic"):
                         evolution!=null?Component.translatable("screen.blacklight.infinite_rank",evolutionRank(evolution)):organ!=null?Component.translatable("screen.blacklight.organ_row",research().rank(organ),research().sample(organ)):
-                        Component.translatable(category==Category.SETTINGS?(settingEnabled(e.id)?"screen.blacklight.setting_on":"screen.blacklight.setting_off"):owns(e)?"tutorial.blacklight.learned":prerequisite(e)?"tutorial.blacklight.available":"tutorial.blacklight.locked");
-                g.drawString(font,BlacklightUi.fit(font,status.getString(),listX+listWidth-left-12),left+7,y+17,owns(e)?0xFFB1BEAE:0xFFD6A089,false);y+=ROW;
+                        Component.translatable(category==Category.SETTINGS?(settingEnabled(e.id)?"screen.blacklight.setting_on":"screen.blacklight.setting_off"):known?"tutorial.blacklight.learned":locked?"tutorial.blacklight.locked":"tutorial.blacklight.available");
+                if (poor && organ==null && evolution==null)
+                    status=Component.translatable("screen.blacklight.state_cost",cost(e));
+                MenuSkin.label(g,font,status.getString(),left+indent,y+17,rowWidth-indent-5,
+                        poor?MenuSkin.SCARLET:known?0xFFB7D6C5:locked?DIM:BlacklightUi.GOLD);
+                y+=ROW;
             }
             g.disableScissor();bar(g,listX+listWidth-2,TOP,bottom,listScroll,rows.size()*ROW);
             renderDetail(g,mx,my);refreshButton();
-            if(width<=460)g.drawString(font,ep,listX,height-19,0xFFE6C68A,false);
         }
         super.render(g,mx,my,partial);
+        if (hoverLabel != null)
+            g.renderTooltip(font, font.split(Component.literal(hoverLabel), Math.min(210,width-38)), mx, my);
+        if (purchase.visible && confirmed != null) {
+            MenuSkin.corners(g,detailX-1,height-26,detailX+purchase.getWidth()+1,height-4,
+                    MenuSkin.tint(MenuSkin.AMBER,detailMotion.flash()));
+        }
     }
     private void renderDetail(GuiGraphics g,int mx,int my){
         var e=entry();if(e==null)return;
-        BlacklightUi.panel(g,detailX-6,TOP-4,width-7,bottom);g.enableScissor(detailX,TOP,width-10,bottom);
-        int y=paragraph(g,tierLabel(e),TOP-detailScroll,TEXT)+6;
+        BlacklightUi.panel(g,detailX-6,TOP-4,width-7,bottom);
+        MenuSkin.ribbon(g,detailX-5,TOP-3,detailWidth+8,21,.6F);
+        MenuSkin.glint(g,detailX-5,TOP-4,detailWidth+8,detailMotion,MenuSkin.AMBER);
+        g.enableScissor(detailX,TOP,width-10,bottom);
+        int titleY = TOP-detailScroll;
+        SkillArt.draw(g, e.id, detailX, titleY, 18, true);
+        var titleLines = font.split(tierLabel(e), Math.max(45, detailWidth-28));
+        int y = titleY + (titleLines.size() == 1 ? 4 : 0);
+        for (var line : titleLines) {
+            g.drawString(font, line, detailX+22, y, TEXT, false);
+            y+=11;
+        }
+        y = Math.max(titleY+22, y+5);
         if(category==Category.EVOLUTION&&minecraft.player!=null){
             if(EvolutionProgression.infiniteUnlocked(minecraft.player)){y=paragraph(g,Component.translatable("screen.blacklight.evolution_unlocked"),y,0xFFB1BEAE)+8;y=paragraph(g,Component.translatable("screen.blacklight.evolution_bulk"),y,0xFFE6C68A)+8;}
             else{
@@ -368,6 +529,12 @@ public final class UpgradeScreen extends Screen {
             videoTop = y;
             if (!demo.draw(g, detailX + (detailWidth-previewHeight*16/9)/2, y, previewHeight*16/9, previewHeight))
                 g.drawCenteredString(font,Component.translatable(demo.failed()?"tutorial.blacklight.preview_missing":"tutorial.blacklight.loading"),detailX+detailWidth/2,y+previewHeight/2,DIM);
+            if (demo.duration() > 0) {
+                int progress=MenuMotion.notches(demo.position(),demo.duration(),detailWidth);
+                g.fill(detailX,y+previewHeight-2,detailX+detailWidth,y+previewHeight,0xAA0E0F14);
+                g.fill(detailX,y+previewHeight-2,detailX+progress,y+previewHeight,MenuSkin.SCARLET);
+            }
+            MenuSkin.corners(g,detailX,y,detailX+detailWidth,y+previewHeight,0xFFA46D6E);
             y += previewHeight;
             var lesson = guide.lessons.get(tutorial.family());
             if (lesson != null) {
@@ -418,6 +585,8 @@ public final class UpgradeScreen extends Screen {
             var values=font.split(a.value(),w-labelWidth-14);
             int rowHeight=10+11*Math.max(labels.size(),values.size());
             g.fill(listX,y,listX+w,y+rowHeight-1,index++%2==0?0xFF292930:0xFF202127);
+            g.fill(listX+labelWidth-6,y+3,listX+labelWidth-5,y+rowHeight-4,0xFF70474F);
+            if(index==1)MenuSkin.glint(g,listX,y,w,navMotion,MenuSkin.SCARLET);
             int lineY=y+5;
             for(var line:labels){g.drawString(font,line,listX+7,lineY,DIM,false);lineY+=11;}
             lineY=y+5;
@@ -436,7 +605,7 @@ public final class UpgradeScreen extends Screen {
         var binding=SkillBindings.find("key.blacklight.upgrades");
         if(binding!=null&&SkillBindings.mouse(binding,button)){onClose();return true;}
         if(button==0){
-            int step=Math.max(14,Math.min(27,(height-54)/Category.values().length));
+            int step=tabStep();
             if(x>=4&&x<rail&&y>=TOP&&y<TOP+step*Category.values().length){category=Category.values()[(int)(y-TOP)/step];listScroll=detailScroll=0;rebuild();return true;}
             if(x>=listX&&x<listX+listWidth&&y>=TOP&&y<bottom){int index=((int)y-TOP+listScroll)/ROW;if(index<rows.size()){var row=rows.get(index);if(row.header())toggleWeapon(row.group);else selectRow(row);return true;}}
             if(category!=Category.ATTRIBUTES&&category!=Category.SETTINGS&&category!=Category.ORGANS&&category!=Category.EVOLUTION&&x>=detailX&&x<detailX+detailWidth&&y>=TOP&&y<bottom){

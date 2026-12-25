@@ -33,6 +33,7 @@ final class BioBombWeb {
         List<Vec3> offsets = List.of();
         long start = Long.MIN_VALUE;
         int[] ids = new int[0];
+        int squeeze = -1;
         boolean scheduled;
         long releaseSample = Long.MIN_VALUE;
         final BioBombWallMesh walls = new BioBombWallMesh();
@@ -42,6 +43,13 @@ final class BioBombWeb {
             offsets=points;
             ids=new int[0];
             start=Long.MIN_VALUE;
+            squeeze=-1;
+            int pin=encoded.indexOf(";~");
+            if(pin>=0) {
+                int end=encoded.indexOf(';',pin+2);
+                if(end>pin+2)try {squeeze=Integer.parseInt(encoded,pin+2,end,10);}
+                catch(NumberFormatException ignored) { /* optional marker */ }
+            }
             int marker=encoded.lastIndexOf(";@");
             if(marker<0) return;
             String[] values=encoded.substring(marker+2).split(":");
@@ -89,6 +97,7 @@ final class BioBombWeb {
         Vec3 hub=bomb?Y.scale(BioBombBeat.lift(age,life)):Vec3.ZERO;
         double snap=BioBombBeat.recoil(age,life);
         double tension=bomb?BioBombBeat.pressure(age,life):TendrilKnot.pressure(age,life);
+        double pinch=bomb ? BioBombBeat.squeeze(age,links.squeeze) : 0;
         double flash=BioBombBeat.flash(age);
         Vec3 shift=center.subtract(camera);
         stack.translate(shift.x,shift.y,shift.z);
@@ -116,14 +125,15 @@ final class BioBombWeb {
             if(length<.16) continue;
             double thick=(bound?.122:.081+.029*(id%4)) * (.64+.36*smooth(length/2.2));
             if(!bound) thick*=1-.65*smooth((age-17-(id%4)*3)/18);
-            double load=.26+tension*.38+flash*.58;
+            double load=.26+tension*.38+flash*.58+.43*pinch;
+            if(bound) thick*=1+.24*pinch;
             cable(mesh,hub,end,style,age,thick*(bomb?1:TendrilKnot.scale(tier)),load,close,bound);
         }
         if(!bomb) {
             TendrilKnot.draw(mesh,web,age,close,seed);
             return;
         }
-        knot(mesh,hub,age,tension,snap,flash,seed,close);
+        knot(mesh,hub,age,tension,snap,flash,seed,close,pinch);
         if(age<10) burst(mesh,hub,age,seed,close);
     }
 
@@ -180,9 +190,9 @@ final class BioBombWeb {
     }
 
     private static void knot(BioBombSkin mesh,Vec3 hub,double age,double tension,double snap,
-                             double flash,int seed,boolean close) {
-        double scale=(.65+.12*Math.sin(age*.58)+.24*tension+.19*flash)*(1-.39*snap);
-        double heat=.36+.41*tension+.55*flash+.60*snap;
+                             double flash,int seed,boolean close,double pinch) {
+        double scale=(.65+.12*Math.sin(age*.58)+.24*tension+.19*flash)*(1-.39*snap)*(1-.26*pinch);
+        double heat=.36+.41*tension+.55*flash+.60*snap+.36*pinch;
         mesh.node(hub,scale*.63,scale*.79,age*.8,heat);
         int count=close?13:7;
         for(int i=0;i<count;i++){

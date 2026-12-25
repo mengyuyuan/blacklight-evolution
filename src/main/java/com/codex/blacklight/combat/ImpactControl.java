@@ -133,6 +133,8 @@ public final class ImpactControl {
     }
     @SubscribeEvent public static void tick(EntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide)return;
+        PassiveImpactFall.tick(mob);
+        GroundSpikePin.landing(mob);
         if(ACTIVE.isEmpty()){clearOrphanedBossHit(mob);return;}
         if(mob.isRemoved()){GroundSpikePin.forget(mob);ACTIVE.remove(mob);return;}
         var control=ACTIVE.get(mob);if(control==null){clearOrphanedBossHit(mob);return;}
@@ -181,7 +183,7 @@ public final class ImpactControl {
         ACTIVE.put(mob,new Control(false,now,!mob.onGround(),control.consumeUntil()));
         publish(mob,new HitReaction(now,(int)(control.consumeUntil()-now),HitReaction.STAGGER,hit.yaw(),ImpactProfile.BODY));
     }
-    @SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent e){if(e.getEntity() instanceof Mob m&&!m.level().isClientSide){GroundSpikePin.forget(m);cancel(m);}}
-    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel() instanceof net.minecraft.server.level.ServerLevel level){for(var m:List.copyOf(ACTIVE.keySet()))if(m.level()==level)cancel(m);GroundSpikePin.unload(level);}}
-    @SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent e){for(var m:List.copyOf(ACTIVE.keySet()))cancel(m);GroundSpikePin.clearAll();}
+    @SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent e){if(e.getEntity() instanceof Mob m&&!m.level().isClientSide){GroundSpikePin.forget(m);cancel(m);PassiveImpactFall.forget(m);}}
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel() instanceof net.minecraft.server.level.ServerLevel level){for(var m:List.copyOf(ACTIVE.keySet()))if(m.level()==level)cancel(m);GroundSpikePin.unload(level);PassiveImpactFall.unload(level);}}
+    @SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent e){for(var m:List.copyOf(ACTIVE.keySet()))cancel(m);GroundSpikePin.clearAll();PassiveImpactFall.clearAll();}
 }

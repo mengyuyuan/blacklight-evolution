@@ -15,7 +15,7 @@ public final class CueShuffle {
     public static boolean supports(ResourceLocation event) {
         if (event == null || !"blacklight".equals(event.getNamespace())) return false;
         String path = event.getPath();
-        return path.startsWith("weapon.") || path.startsWith("consume.") || path.startsWith("defense.")
+        return path.equals("impact.ram") || path.startsWith("weapon.") || path.startsWith("consume.") || path.startsWith("defense.")
                 || path.startsWith("move.") || path.startsWith("focus.") || path.startsWith("sense.")
                 || path.startsWith("greene.molt.") || path.startsWith("greene.spider.")
                 || path.startsWith("hydra.") && !path.equals("hydra.death_debris")

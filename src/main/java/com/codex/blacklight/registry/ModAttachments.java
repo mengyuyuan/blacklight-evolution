@@ -194,10 +194,26 @@ public final class ModAttachments {
             "disguise_identity",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseIdentity.EMPTY)
                     .serialize(com.codex.blacklight.disguise.DisguiseIdentity.CODEC).copyOnDeath()
                     .sync(com.codex.blacklight.disguise.DisguiseIdentity.STREAM_CODEC).build());
+    /** setData is synchronous. Suppress only this owner's automatic full library publication
+     * while the confirmed edit is installed. Tracking, initial sync and all other fields stay unchanged. */
+    private static final ThreadLocal<net.minecraft.server.level.ServerPlayer> EDIT_OWNER = new ThreadLocal<>();
+    public static void commitLibraryEdit(net.minecraft.server.level.ServerPlayer player,
+            com.codex.blacklight.disguise.DisguiseLibrary next,
+            com.codex.blacklight.network.MorphPayloads.LibraryEdit edit) {
+        var previous=EDIT_OWNER.get();
+        EDIT_OWNER.set(player);
+        try {
+            player.setData(DISGUISE_LIBRARY, next);
+        } finally {
+            if(previous==null)EDIT_OWNER.remove();else EDIT_OWNER.set(previous);
+        }
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,edit);
+    }
+
     public static final Supplier<AttachmentType<com.codex.blacklight.disguise.DisguiseLibrary>> DISGUISE_LIBRARY=ATTACHMENTS.register(
             "disguise_library",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseLibrary.EMPTY)
                     .serialize(com.codex.blacklight.disguise.DisguiseLibrary.CODEC).copyOnDeath()
-                    .sync((holder,to)->holder==to,com.codex.blacklight.disguise.DisguiseLibrary.STREAM_CODEC).build());
+                    .sync((holder,to)->holder==to && to!=EDIT_OWNER.get(),com.codex.blacklight.disguise.DisguiseLibrary.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<Long>> SPECIES_READY_AT=ATTACHMENTS.register(
             "species_ready_at",()->AttachmentType.builder(()->0L).serialize(com.mojang.serialization.Codec.LONG)
                     .copyOnDeath().sync((holder,to)->holder==to,net.minecraft.network.codec.ByteBufCodecs.VAR_LONG).build());

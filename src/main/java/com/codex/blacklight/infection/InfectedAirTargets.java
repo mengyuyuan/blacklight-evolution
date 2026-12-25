@@ -21,7 +21,7 @@ public final class InfectedAirTargets {
         if (target instanceof Player p) {
             return p.isFallFlying() || p.getAbilities().flying
                     || ModAttachments.peekData(p, ModAttachments.WING_FLIGHT, com.codex.blacklight.movement.WingFlightState.EMPTY).flying()
-                    || ModAttachments.peekData(p, ModAttachments.GLIDE_UNTIL, 0L) > p.level().getGameTime();
+                    || com.codex.blacklight.movement.GlideWindow.active(ModAttachments.peekData(p, ModAttachments.GLIDE_UNTIL, 0L), p.level().getGameTime());
         }
         return target instanceof FlyingMob || target instanceof FlyingAnimal flying && flying.isFlying()
                 || target instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon;
