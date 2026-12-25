@@ -25,6 +25,12 @@ public final class BulletdivePhysics {
         // Saturate only at the network/health numeric representation, never at a gameplay height.
         return (float)Math.min(Float.MAX_VALUE,(double)base*damageMultiplier(actualDrop));
     }
+    /** Visible ripple, impact voice and local kick share this bounded presentation curve.
+     * Craters, movement and damage must continue using the actual distance. */
+    public static float touchdown(double actualDrop) {
+        return (float)(.4 + .6 * Math.sqrt(Math.min(1, nonNegativeFinite(actualDrop) / 320)));
+    }
+
     /** Optical response may saturate for legibility; physical energy never uses it. */
     public static double visualIntensity(double speed,double drop) {
         return Math.log1p(nonNegativeFinite(speed)+Math.sqrt(nonNegativeFinite(drop))*.15);

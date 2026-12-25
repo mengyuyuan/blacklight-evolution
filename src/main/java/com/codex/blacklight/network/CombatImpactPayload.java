@@ -17,8 +17,9 @@ public record CombatImpactPayload(double x,double y,double z,float radius,boolea
         return new CombatImpactPayload(x,y,z,radius,true,false,0,0,0);
     }
     public boolean movementImpulse(){return ground && !slash && (dx!=0 || dy!=0 || dz!=0);}
+    public boolean diveWave(){return ground && !slash && dx>0 && dy==1 && dz==0;}
     public static CombatImpactPayload dive(double x,double y,double z,int radius,double fall) {
-        float intensity=(float)(.4+.6*Math.sqrt(Math.min(1,Math.max(0,fall)/320)));
+        float intensity=com.codex.blacklight.combat.BulletdivePhysics.touchdown(fall);
         return new CombatImpactPayload(x,y,z,Math.max(4.5F,1.12F*radius+1),true,false,intensity,1,0);
     }
     public CombatImpactPayload(double x,double y,double z,float radius,boolean ground){this(x,y,z,radius,ground,false,0,1,0);}

@@ -63,6 +63,24 @@ public final class AirComboControl {
         return new Vec3(v.x*scale,up,v.z*scale);
     }
 
+    /** Mobile follow-through may keep existing tangent velocity. Only the component
+     * closing the receiver is stopped at the contact plane. No new pursuit or lift. */
+    public static Vec3 coast(Vec3 previous, Vec3 delta, boolean finisher) {
+        if (!Double.isFinite(delta.lengthSqr())) return Vec3.ZERO;
+        var v=limit(previous,.45);
+        double length=delta.horizontalDistance();
+        double x=v.x, z=v.z;
+        if(length>1e-5){
+            double nx=delta.x/length, nz=delta.z/length;
+            double closing=nx*x+nz*z;
+            double remove=Math.max(0,closing-Math.max(0,length-(STAND_OFF-.14)));
+            x-=nx*remove;
+            z-=nz*remove;
+        }
+        double carry=finisher?.53:.73;
+        return new Vec3(x*carry, Math.max(-.11,Math.min(finisher?0:.10,v.y*.46)), z*carry);
+    }
+
     static Vec3 release(Vec3 previous, boolean flight, boolean finisher) {
         Vec3 slowed=limit(previous, .45);
         double vertical=flight ? slowed.y*.32 : Math.max(-.095, Math.min(.10,slowed.y*.56));

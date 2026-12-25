@@ -194,10 +194,14 @@ public final class DevastatorSystem {
                 s.landed=true;s.phase=LAND;s.phaseTick=p.tickCount;s.released=p.level().getGameTime();s.origin=p.position();
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Devastator land {} session={} y={} onGround={} fallHeight={} peakDown={}",
                         s.move.id,s.id,p.getY(),p.onGround(),Math.max(0,s.highest-s.origin.y),s.peakDown);
-                com.codex.blacklight.registry.ModWeaponSounds.spatial(p,
-                        s.move==WeaponMove.BULLETDIVE_DROP?"skill.dive":"skill.groundspike",s.origin,1F,.98F);
+                if(s.move!=WeaponMove.BULLETDIVE_DROP)
+                    com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.groundspike",s.origin,1F,.98F);
                 if(s.move==WeaponMove.BULLETDIVE_DROP){
                     double fall=Math.max(0,s.highest-s.origin.y);
+                    // Sample the real footing before the crater can replace it. Never replay
+                    // the generic forward fist contact when the landing clip advances.
+                    s.feedback=true;
+                    TerrainImpactEffects.dive(p,s.origin,fall);
                     var terrain=BulletdiveTerrain.begin(p,s.id,s.origin,fall);
                     net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
                             com.codex.blacklight.network.CombatImpactPayload.dive(s.origin.x,s.origin.y,s.origin.z,terrain.radius(),fall));
@@ -441,7 +445,7 @@ public final class DevastatorSystem {
         try {
             if (bulletdive) {
                 var source = BossSkillDamage.applies(target) ? p.damageSources().playerAttack(p) : BulletdiveDamage.source(p);
-                return skin == null ? target.hurt(source, damage) : ((AnimatedHurtBody)target).hurtAt(source, damage, skin);
+                return skin == null ? GuardContact.direct(target,source,damage) == GuardContact.BODY : ((AnimatedHurtBody)target).hurtAt(source, damage, skin);
             }
             return DevastatorDamage.hurt(p, target, damage, skin);
         }

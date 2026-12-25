@@ -58,31 +58,34 @@ public final class InfectedImpactVisuals {
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!Double.isFinite(started)||!Double.isFinite(data.x())||!Double.isFinite(data.y())||!Double.isFinite(data.z()))return;
         var point=new Vec3(data.x(),data.y(),data.z());if(mc.player.position().distanceToSqr(point)>96*96)return;
         if(current!=mc.level){ACTIVE.clear();current=mc.level;}
-        while(ACTIVE.size()>=128)ACTIVE.removeFirst();var victim=mc.level.getEntity(data.victim());
-        // Hold the same seeded subset for a contact's lifetime to avoid particle flicker.
-        float detail=com.codex.blacklight.client.SceneDetail.spray(ACTIVE.size(),
-                mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point),data.charged(),
+        com.codex.blacklight.client.animation.StrikeResponse.body(mc.level,data,started);
+        var victim=mc.level.getEntity(data.victim());
+        double d2=com.codex.blacklight.client.SceneDetail.contactDistance(data.victim(),
+                mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point));
+        float detail=com.codex.blacklight.client.SceneDetail.spray(ACTIVE.size(),d2,data.charged(),
                 com.codex.blacklight.client.PresentationSettings.effects());
-        if(!data.charged())detail*=BattleFrames.secondary(mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point));
-        var anchor=victim instanceof com.codex.blacklight.combat.AnimatedHurtBody hydra&&hydra.animatedHurtBody()?HydraWoundAnchor.capture(hydra,point,new Vec3(data.dx(),data.dy(),data.dz()),(float)Math.max(0,Math.min(1,started-mc.level.getGameTime()))):null;
+        if(!data.charged())detail*=BattleFrames.secondary(d2);
         if (victim instanceof net.minecraft.world.entity.LivingEntity living) {
             if (living.isInvisible()) return;
+            com.codex.blacklight.client.animation.FleshRecoil.accept(living, data, started);
             if (!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(living)) {
                 var item = living instanceof net.minecraft.world.entity.animal.SnowGolem ? net.minecraft.world.item.Items.SNOWBALL
                         : living instanceof net.minecraft.world.entity.monster.AbstractSkeleton ? net.minecraft.world.item.Items.BONE : null;
-                if (item != null) {
+                if (item != null && detail>0 && d2<=40*40) {
                     var chip = new net.minecraft.core.particles.ItemParticleOption(net.minecraft.core.particles.ParticleTypes.ITEM, new net.minecraft.world.item.ItemStack(item));
-                    for (int i=0,n=Math.max(1,Math.round(4*BattleFrames.secondary(mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point))));i<n;i++) mc.level.addParticle(chip, point.x,point.y,point.z,
+                    for (int i=0,n=Math.max(1,Math.round(4*detail));i<n;i++) mc.level.addParticle(chip, point.x,point.y,point.z,
                             data.dx()*.07+(mc.level.random.nextDouble()-.5)*.12,.06+mc.level.random.nextDouble()*.08,data.dz()*.07+(mc.level.random.nextDouble()-.5)*.12);
                 }
                 return;
             }
-            com.codex.blacklight.client.animation.FleshRecoil.accept(living, data, started);
             if(mc.level.getEntity(data.attacker()) instanceof net.minecraft.world.entity.player.Player)
                 CombatSurfaceWounds.accept(living,data,started);
-            WoundBlood.contact(data, point, new Vec3(data.dx(),data.dy(),data.dz()), living);
+            if(detail>0 && d2<=40*40) WoundBlood.contact(data, point, new Vec3(data.dx(),data.dy(),data.dz()), living);
         }
         if(detail<=0){accepted++;return;}
+        while(ACTIVE.size()>=128)ACTIVE.removeFirst();
+        var anchor=victim instanceof com.codex.blacklight.combat.AnimatedHurtBody hydra&&hydra.animatedHurtBody()
+                ? HydraWoundAnchor.capture(hydra,point,new Vec3(data.dx(),data.dy(),data.dz()),(float)Math.max(0,Math.min(1,started-mc.level.getGameTime()))) : null;
         var axis=new Vec3(data.dx(),data.dy(),data.dz());
         var path=new SprayEmitterPath(anchor==null?point:anchor.point(),anchor==null?axis:anchor.normal(),victim!=null);
         ACTIVE.addLast(new Impact(data,started,victim==null?point:victim.getPosition((float)Math.clamp(started-mc.level.getGameTime(),0,1)),anchor,path,victim instanceof com.codex.blacklight.entity.BlacklightHunter,detail));accepted++;
@@ -99,10 +102,11 @@ public final class InfectedImpactVisuals {
             var out=buffers.getBuffer(type);
             pose.translate(-camera.x,-camera.y,-camera.z);
             try(var spray=ShaderQuads.beginSpray(out)){
-                for(var impact:ACTIVE){var p=impact.data;var origin=new Vec3(p.x(),p.y(),p.z());
+                for(var impact:ACTIVE){var p=impact.data;
                     float age=(float)(now-impact.at);
                     if(age<0||age>14)continue;
                     if(!impact.path.complete()){
+                    var origin=new Vec3(p.x(),p.y(),p.z());
                         var victim=mc.level.getEntity(p.victim());
                         var axis=new Vec3(p.dx(),p.dy(),p.dz());
                         if(impact.anchor!=null&&victim instanceof com.codex.blacklight.combat.AnimatedHurtBody body&&body.animatedHurtBody()){

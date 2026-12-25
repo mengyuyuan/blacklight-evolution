@@ -61,13 +61,14 @@ public final class CombatImpactEffects {
         boolean hammer = form == PowerForm.HAMMERFISTS;
         float pitch = Math.max(.70F,(hammer?.92F:1F)-(scale-1F)*.16F);
         float volume = Math.min(1.25F,(move.quake()?.90F:1F)*Math.max(1F,scale*.85F));
-        if(WeaponCombatSystem.audibleFloor(p,move))
+        boolean audible=WeaponCombatSystem.audibleFloor(p,move);
+        if(audible)
             TerrainImpactEffects.weaponGroundSound(p,form,hit,volume,pitch);
         var feedback=move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE
                 :hammer?PhysicalFeedbackPayload.Effect.HAMMER_SLAM:PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
         float intensity=Math.min(1.65F,(move.quake()?1F:hammer?.52F:.42F)*scale);
         // Devastator contact feedback is sent once by the first confirmed target, not the cast.
-        if(!move.id.startsWith("dev_"))PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(feedback,intensity));
+        if(audible&&!move.id.startsWith("dev_"))WeaponCombatSystem.feedback(p,move,new PhysicalFeedbackPayload(feedback,intensity));
         return true;
     }
     private static void hammerEmitters(ServerPlayer p,WeaponMove move,Vec3 center,float radius,float heightScale) {
@@ -117,6 +118,8 @@ public final class CombatImpactEffects {
     }
     public static void target(ServerPlayer p,LivingEntity v,WeaponMove move,WeaponCutContact.Report contact,boolean fullyCharged){
         var strike=FleshStrike.of(p.getData(ModAttachments.PLAYER_STATE).getActivePower(),move);
+        if ((move.form==PowerForm.CLAWS || move.form==PowerForm.BLADE)
+                && !contact.contacts().isEmpty() && !StrikeAudio.cutting(contact)) strike=FleshStrike.FIST;
         float size=switch(strike){
             case FIST -> .66F;
             case LASH -> .6F;

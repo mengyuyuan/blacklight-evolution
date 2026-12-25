@@ -83,6 +83,7 @@
     "MorphBodyServerLevelMixin"
   ],
   "client": [
+    "client.CombatSamplesMixin",
     "client.RagdollSaddleMixin",
     "client.SeveredArmorMixin",
     "client.SeveredHeldItemMixin",
@@ -93,6 +94,7 @@
     "client.OptionalTheBoysBodyRenderMixin",
     "client.OptionalMcaNativeBodyMixin",
     "client.OptionalPhysicsDeathMixin",
+    "client.OptionalPhysicsDebrisAudioMixin",
     "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.KeyboardInputMixin",

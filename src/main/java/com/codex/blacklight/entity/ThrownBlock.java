@@ -210,11 +210,11 @@ public final class ThrownBlock extends Projectile {
                         target.push(push.x,Math.min(.65,.2+impactKnockback*.15),push.z);
                         target.hurtMarked=true;
                     }
-                    com.codex.blacklight.combat.WeaponImpact.contact(
+                    com.codex.blacklight.combat.WeaponImpact.thrown(
                             getOwner() instanceof net.minecraft.server.level.ServerPlayer owner && owner.level()==level() ? owner : null,
                             target,
-                            impactDamage>=20?com.codex.blacklight.combat.ImpactTier.FINISHER:com.codex.blacklight.combat.ImpactTier.HEAVY,true,
-                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM);
+                            impactDamage>=20?com.codex.blacklight.combat.ImpactTier.FINISHER:com.codex.blacklight.combat.ImpactTier.HEAVY,
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.REMOTE_SLAM,impact,velocity,false);
                     // A charged block that kills outright bursts the body like a full-charge blow.
                     if(chargeSnapshot>=com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS*.9||impactDamage>=target.getMaxHealth()*1.5F)
                         com.codex.blacklight.combat.HeavyBlow.shatter(target,velocity);
@@ -246,12 +246,12 @@ public final class ThrownBlock extends Projectile {
             if(mechanical==null)level().playSound(null,blockPosition(),net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),net.minecraft.sounds.SoundSource.PLAYERS,(float)(.42+.25*charge),(float)(.62-.10*charge));
             float shakeBase=(float)(.75+.45*charge);
             if(mechanical==null)for(var nearby:debrisLevel.players()){
-                if(directHit&&nearby==getOwner())continue;
+                if(victim!=null&&(nearby==getOwner()||!directHit&&nearby==victim.getEntity()))continue;
                 double dist=nearby.position().distanceTo(impact);
                 if(dist<=18D){
                     float falloff=(float)Math.max(.18,1D-dist/18D);
                     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(nearby,new com.codex.blacklight.network.PhysicalFeedbackPayload(
-                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,shakeBase*falloff));
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.REMOTE_SLAM,shakeBase*falloff));
                 }
             }
             drop();return;

@@ -403,6 +403,8 @@ public final class PrototypeChaseCamera {
             roll=Math.toDegrees(Math.atan2(f.up().dot(flatRight),f.up().dot(naturalUp)))*f.weight();
         }
         Vec3 shake=action.rotation();
+        Vec3 impulse=ContactCamera.rotation(false);
+        if (impulse!=Vec3.ZERO) shake=shake.add(impulse);
         float finalYaw=(float)Math.toDegrees(Math.atan2(-desiredLook.x,desiredLook.z));
         float finalPitch=(float)-Math.toDegrees(Math.atan2(desiredLook.y,desiredLook.horizontalDistance()));
         access.blacklight$setRotation(finalYaw,finalPitch,(float)roll);

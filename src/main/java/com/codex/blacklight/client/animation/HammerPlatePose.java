@@ -43,6 +43,13 @@ public final class HammerPlatePose {
                 new Vec3(p.x(),p.y(),p.z())));
     }
 
+    static boolean active(LivingEntity entity,WeaponVisual visual) {
+        var c=CONTACTS.get(entity);
+        if(c==null || c.move!=visual.spec() || !c.player.equals(entity.getUUID()))return false;
+        long age=entity.level().getGameTime()-c.at;
+        return age>=0 && age<=c.move.duration+5 && visual.started()>=c.started && visual.started()<=c.started+5;
+    }
+
     public static BlacklightPose adjust(LivingEntity entity, WeaponVisual visual, float partial, BlacklightPose base) {
         var contact = CONTACTS.get(entity);
         if (contact == null) return null;

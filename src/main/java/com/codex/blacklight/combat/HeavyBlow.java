@@ -85,8 +85,6 @@ public final class HeavyBlow {
         if(full&&first){
             // Prototype's slowMotion/small: a short slow window once the contact freeze lets go.
             HeavySlowMotion.trigger(p,8);
-            // WeaponImpact sends the one form-specific cue shared by this whole sweep.
-            v.level().playSound(null,v.getX(),v.getY(),v.getZ(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.55F,1.35F);
         }
         return true;
     }
@@ -152,7 +150,7 @@ public final class HeavyBlow {
                     }
                     if (hurt && attacker!=null)
                         PlayerHitEffects.surface(attacker,v,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
-                                Math.min(1.4F,speedDown),FleshStrike.HAMMER,false,point.add(0,.045,0),new Vec3(0,-1,0),0);
+                                Math.min(1.4F,speedDown),FleshStrike.GENERIC,false,point.add(0,.045,0),new Vec3(0,-1,0),0);
                 }
             }
         }
@@ -184,7 +182,7 @@ public final class HeavyBlow {
         if(FLYING.get(v)!=f||v.isRemoved())return;
         if (hurt && attacker!=null)
             PlayerHitEffects.surface(attacker,v,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
-                    (.26F + 1.18F * severity),FleshStrike.HAMMER,false,at,normal.scale(-1),0);
+                    (.26F + 1.18F * severity),FleshStrike.GENERIC,false,at,normal.scale(-1),0);
         v.setDeltaMovement(response.rebound(f.before, normal));
         v.hurtMarked = true;
         if (response != CollisionResponse.SPRING) HitStop.victim(v,1 + Math.round(2 * severity));
@@ -193,7 +191,8 @@ public final class HeavyBlow {
             var impulse=normal.scale(Math.min(.82, Math.max(.16, v.getDeltaMovement().dot(normal) + severity * .46))).add(0,-.08,0);
             RagdollImpact.send(v,GroundReaction.WALL,14,false,impulse);
         }
-        if(attacker!=null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,.20F + .96F * severity));
+        // Terrain drives its own rebound, never the next hand swing.
+        if(attacker!=null)SkillImpact.pulse(attacker,at,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.REMOTE_SLAM,.20F + .96F * severity);
     }
     private static void bowl(ServerLevel level,LivingEntity v,Flight f,ServerPlayer attacker,double speed){
         if (f.previousBox == null) return;
@@ -216,7 +215,7 @@ public final class HeavyBlow {
             f.bowled.add(other.getUUID());
             int immunity = other.invulnerableTime;
             if (!BossSkillDamage.applies(other)) other.invulnerableTime=0;
-            if (!com.codex.blacklight.compat.ParasiteSupremacy.hurt(other, attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F))) {
+            if (GuardContact.weapon(other, attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F)) != GuardContact.BODY) {
                 if(other.invulnerableTime==0)other.invulnerableTime = immunity;
                 continue;
             }
@@ -226,7 +225,7 @@ public final class HeavyBlow {
                 if(other instanceof Mob mob)mob.getNavigation().stop();
             }
             PlayerHitEffects.surface(attacker,other,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
-                    (float)Math.min(1.2,.38+speed*.47),FleshStrike.MUSCLE,false,point,travel.normalize().scale(-1),0);
+                    (float)Math.min(1.2,.38+speed*.47),FleshStrike.GENERIC,false,point,travel.normalize().scale(-1),0);
             level.playSound(null, point.x, point.y, point.z, PlayerHitEffects.metalAt(other, point)
                     ? SoundEvents.ANVIL_HIT : SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, .68F, .79F);
             // The thrown body loses part of its momentum to the one it hit.

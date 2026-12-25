@@ -1779,8 +1779,8 @@ public final class ConsumeSystem {
                     Vec3 push=shot.velocity().scale(.35*resist);
                     struck.setDeltaMovement(push.x,Math.max(.15*resist,push.y),push.z);struck.setOnGround(false);struck.hurtMarked=true;
                 }
-                WeaponImpact.contact(shot.owner() instanceof ServerPlayer owner?owner:null,struck,tier,true,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY);
-                if(physical||!struck.isAlive())RagdollImpact.send(struck,ImpactProfile.FALL,45,false,HitStop.launchVelocity(struck));
+                WeaponImpact.thrown(shot.owner(),struck,tier,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BODY_COLLISION,
+                        contact,shot.velocity(),physical);
                 if(!RagdollImpact.supportedBody(struck)&&(full||shot.damage()>=struck.getMaxHealth()*1.5F))HeavyBlow.shatter(struck,shot.velocity());
             }
             boolean plateHit=mechanical!=null && cast.strike(shot.owner(),mob,shot.velocity(),shot.damage(),shot.charge());
@@ -1806,7 +1806,10 @@ public final class ConsumeSystem {
                 RagdollImpact.send(mob,ImpactProfile.FALL,48,false,exit);
                 if(!RagdollImpact.supportedBody(mob)&&shot.charge()>=.5F&&(slam||full))HeavyBlow.shatter(mob,shot.velocity());
             }
-            if(full&&mechanical==null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(shot.owner(),new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.6F));
+            // A receiver (including a shield) owns its own cue. Only an actual
+            // collision with terrain gets this standalone full-charge beat.
+            if(full&&mechanical==null&&hit==null)
+                SkillImpact.pulse(shot.owner(),mob.position(),com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BODY_COLLISION,1.6F);
             if(plateHit)com.codex.blacklight.registry.ModWeaponSounds.spatial(shot.owner(),"consume.dent",cast.point(),.70F+.19F*shot.charge(),1.04F);
             else mob.level().playSound(null,mob.blockPosition(),SoundEvents.GENERIC_BIG_FALL,SoundSource.PLAYERS,.8F+.5F*shot.charge(),.8F-.2F*shot.charge());
         } else THROWN.put(mob,new Thrown(shot.owner(),shot.remaining()-1,BodyThrowMotion.next(shot.velocity()),shot.damage(),shot.charge()));

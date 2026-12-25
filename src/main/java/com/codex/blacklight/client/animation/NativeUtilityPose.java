@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.animation;
 
+import com.codex.blacklight.power.GuardReactionClock;
+
 import com.codex.blacklight.animation.MotionLibrary;
 import com.codex.blacklight.animation.PlayerMotionController;
 import com.codex.blacklight.movement.LocomotionPhase;
@@ -29,6 +31,10 @@ public final class NativeUtilityPose {
                 &&(action.isEmpty()||action.equals("basic_fall")
                     ||action.startsWith("basic_jump_")&&!action.equals("basic_jump_charge"));
     }
+    static boolean posedGuard(Player p,float partial) {
+        var selection=select(p,partial);
+        return selection!=null&&!selection.plated() || !p.onGround()&&jumpGuard(p,partial);
+    }
     private static boolean jumpGuard(Player p,float partial) {
         if(!ShieldGuard.dual(p)||occupied(p,partial)||p.isPassenger()||p.isSwimming()||p.isInWater()
                 ||p.isFallFlying()||p.getAbilities().flying||p.getData(ModAttachments.WING_FLIGHT).flying()
@@ -45,7 +51,7 @@ public final class NativeUtilityPose {
         float shield = UtilityPowerSystem.visualWeight(p, PowerForm.SHIELD, partial);
         if (armor <= 0 && shield <= 0) return null;
         double age = (p.level().getGameTime() - s.changedAt() + partial) / 20.0;
-        double hit = (p.level().getGameTime() - s.hitAt() + partial) / 20.0;
+        double hit = GuardReactionClock.age(p,s.hitAt(),partial) / 20.0;
         boolean plated = armor > shield;
         boolean moving = moving(p);
         String key = plated ? "armor_transform" : "shield_deploy";
@@ -77,8 +83,7 @@ public final class NativeUtilityPose {
                 return;
             }
             if(UtilityPowerSystem.visualWeight(p,PowerForm.SHIELD,partial)>0) {
-                var defense=select(entity,partial);
-                if((defense!=null&&!defense.plated())||(!p.onGround()&&jumpGuard(p,partial))) {
+                if(posedGuard(p,partial)) {
                     DualShieldPose.apply(p,pose,partial);
                     return;
                 }

@@ -14,7 +14,7 @@ public final class BlockThrowCollision {
  }
  public static boolean hurt(EntityHitResult hit,net.minecraft.world.damagesource.DamageSource source,float amount){
   var body=AnimatedHurtBody.of(hit.getEntity());
-  return hit instanceof AnimatedHit posed&&body!=null?body.hurtAt(source,amount,posed.contact()):hit.getEntity().hurt(source,amount);
+  return hit instanceof AnimatedHit posed&&body!=null?body.hurtAt(source,amount,posed.contact()):GuardContact.direct(hit.getEntity(),source,amount)==GuardContact.BODY;
  }
  /** Never let a sweep query synchronously load a missing neighbouring chunk. */
  public static boolean loaded(Level level,Vec3 a,Vec3 b,Vec3 half){

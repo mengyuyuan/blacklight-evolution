@@ -128,16 +128,23 @@ public final class BlacklightRenderPose {
         }
         WallContactPose.apply(entity, skeleton, pose, partial);
         var weapon=entity.getData(ModAttachments.WEAPON_VISUAL);
+        if(wall==null&&!actorOwns&&weapon.spec()!=null&&PlayerMotionController.previewKey(entity)==null)
+            StrikeResponse.apply(entity,weapon,pose,partial,false);
         if(wall==null&&entity.onGround()&&weapon.spec()==com.codex.blacklight.combat.WeaponMove.HAMMER_RAM
                 &&!weapon.charging())HammerGroundContact.apply(pose);
+        boolean downpunch=wall==null&&!actorOwns&&entity.onGround()&&!weapon.charging()
+                &&com.codex.blacklight.combat.HullImpact.brace(weapon.spec())
+                &&PlayerMotionController.previewKey(entity)==null&&!HammerPlatePose.active(entity,weapon);
         if(wall==null&&!weapon.charging()&&weapon.spec()!=null
-                &&(weapon.spec().hammerComboSlam()||entity.onGround()&&com.codex.blacklight.combat.HammerQuakeContact.owns(weapon.spec()))){
+                &&(downpunch||weapon.spec().hammerComboSlam()||entity.onGround()&&com.codex.blacklight.combat.HammerQuakeContact.owns(weapon.spec()))){
             var clock=WeaponMotionClock.sample(weapon,entity.level().getGameTime()+(double)partial);
             if(clock!=null){
                 var shapes=entity instanceof net.minecraft.client.player.AbstractClientPlayer player
                         ?com.codex.blacklight.client.renderer.WeaponScaleRenderer.sample(player,partial)
                         :new com.codex.blacklight.combat.WeaponAttackScales.Shape[]{com.codex.blacklight.combat.WeaponAttackScales.sample(clock.key(),clock.seconds(),false),com.codex.blacklight.combat.WeaponAttackScales.sample(clock.key(),clock.seconds(),true)};
-                com.codex.blacklight.combat.HammerGroundPose.quake(entity,pose,clock.key(),clock.seconds(),entity.getPosition(partial),BlacklightRenderPose.facing(entity,partial),shapes[0],shapes[1]);
+                if(downpunch)com.codex.blacklight.combat.HammerStroke.fit(entity,pose,entity.getPosition(partial),
+                        BlacklightRenderPose.facing(entity,partial),shapes[0],shapes[1]);
+                else com.codex.blacklight.combat.HammerGroundPose.quake(entity,pose,clock.key(),clock.seconds(),entity.getPosition(partial),BlacklightRenderPose.facing(entity,partial),shapes[0],shapes[1]);
             }
         }
         if(wall==null)WhipAimPose.apply(entity,skeleton,pose);

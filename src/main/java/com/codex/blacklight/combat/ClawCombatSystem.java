@@ -400,7 +400,7 @@ public final class ClawCombatSystem {
     private static boolean hurtWithClaws(ServerPlayer player,LivingEntity target,AABB sweep,float damage){
         damage=com.codex.blacklight.power.CombatScale.weaponContact(target,damage);
         var source=player.damageSources().playerAttack(player);
-        if(!(target instanceof com.codex.blacklight.entity.EncounterMob boss) || !boss.spider.live())return com.codex.blacklight.compat.ParasiteSupremacy.hurt(target,source,damage);
+        if(!(target instanceof com.codex.blacklight.entity.EncounterMob boss) || !boss.spider.live())return GuardContact.weapon(target,source,damage)==GuardContact.BODY;
         var eye=player.getEyePosition();
         HydraHurtContact.Contact hit=null;
         double nearest=Double.POSITIVE_INFINITY;
@@ -525,8 +525,8 @@ public final class ClawCombatSystem {
             var anchor=anchors.stream().filter(root->GroundSpikePin.touches(target,root))
                     .min(java.util.Comparator.comparingDouble(root->root.distanceToSqr(target.position()))).orElse(null);
             if(anchor==null)continue;
-            if (com.codex.blacklight.compat.ParasiteSupremacy.hurt(target, player.damageSources().playerAttack(player),
-                    com.codex.blacklight.power.CombatScale.weaponContact(target,spikeDamage))) {
+            if (GuardContact.weapon(target, player.damageSources().playerAttack(player),
+                    com.codex.blacklight.power.CombatScale.weaponContact(target,spikeDamage))==GuardContact.BODY) {
                 caught++;
                 if(firstSpike)firstContact=anchor.add(0,Math.min(target.getBbHeight()*.38,.75),0);
                 if(GroundSpikePin.catchMob(target,anchor,GroundSpikeEntity.ERUPTION_DURATION_TICKS-4,player.getYRot())){

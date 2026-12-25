@@ -62,8 +62,7 @@ public final class FirstPersonArmMotion {
         if (!weaponActive) {
             addSway(player, result, now, left);
         } else if (deflect <= .01) {
-            double impact = CombatCinematics.pulse();
-            if (impact > .01) addImpactRecoil(result, (float)Math.min(1.2, impact), left);
+            StrikeResponse.apply(player,player.getData(com.codex.blacklight.registry.ModAttachments.WEAPON_VISUAL),result,partial,true);
         }
         if (!probeOnly && now >= state.lastTime) {
             state.lastPose = result.copy();
@@ -90,15 +89,6 @@ public final class FirstPersonArmMotion {
         rotate(arm, -.095F * deflect, sign * -.045F * deflect, sign * -.065F * deflect);
         arm.translation().z -= .032F * deflect;
         rotate(pose.orElseEmpty("Hand" + side), -.11F * deflect, 0, sign * -.055F * deflect);
-    }
-
-    private static void addImpactRecoil(BlacklightPose pose, float impact, boolean left) {
-        String side = left ? "_L" : "_R";
-        float sign = left ? -1 : 1;
-        var arm = pose.orElseEmpty("Arm" + side);
-        rotate(arm, .048F * impact, sign * .025F * impact, sign * .032F * impact);
-        arm.translation().z += .016F * impact;
-        rotate(pose.orElseEmpty("Hand" + side), .075F * impact, 0, sign * .045F * impact);
     }
 
     private static void rotate(BoneTransform bone, float x, float y, float z) {
