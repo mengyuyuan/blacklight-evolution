@@ -40,12 +40,19 @@ public final class TerrainImpactEffects {
                 if (hit.getType()==HitResult.Type.BLOCK) break;
             }
         }
+        diveFeedback(owner,foot,fall);
+        if (emitWeapon(owner,hit,(float)(1.65*AttackReach.scale(owner)),WeaponMove.BULLETDIVE_DROP))
+            surfaceSound(owner,hit,.24F+.40F*weight,1.12F-.25F*weight);
+    }
+
+    /** Shared body impact. A deck gets its metal response from HullImpact,
+     * without sampling blocks or opening a crater under a moving vehicle. */
+    static void diveFeedback(net.minecraft.server.level.ServerPlayer owner, Vec3 foot, double fall) {
+        float weight = BulletdivePhysics.touchdown(fall);
         com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,"skill.dive",foot,
                 .57F + .60F*weight, 1.17F - .32F*weight);
         SkillImpact.pulse(owner,foot,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.DEVASTATING_LANDING,
                 .21F + 1.18F*weight);
-        if (emitWeapon(owner,hit,(float)(1.65*AttackReach.scale(owner)),WeaponMove.BULLETDIVE_DROP))
-            surfaceSound(owner,hit,.24F+.40F*weight,1.12F-.25F*weight);
     }
 
     static void surfaceSound(Entity actor, BlockHitResult contact, float volume, float pitch) {
