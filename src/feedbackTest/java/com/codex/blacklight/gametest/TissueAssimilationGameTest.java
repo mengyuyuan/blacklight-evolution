@@ -57,7 +57,7 @@ public final class TissueAssimilationGameTest {
                     &&!quote.samples().containsKey(TissueCore.CREST),"native and fully integrated acquired samples coexist; immature crest is excluded");
             host.discard();h.assertTrue(AssimilationSystem.settle(p,host,quote,false),"one completed victim settles");
             int discoveries=40+(40+80+120)+(40+80);
-            h.assertTrue(state.getEvolutionPoints()==ep+quote.ep()+discoveries&&state.getBiomass()==Math.min(com.codex.blacklight.state.BlacklightState.MAX_BIOMASS,biomass+quote.biomass()),"several discoveries still grant base biomass and EP only once");
+            h.assertTrue(state.getEvolutionPoints()==ep+quote.ep()+discoveries&&state.getBiomass()==biomass+quote.biomass(),"several discoveries still grant base biomass and EP only once");
             var research=p.getData(ModAttachments.ORGAN_RESEARCH);
             h.assertTrue(research.sample(TissueCore.GRASP)==3&&research.sample(TissueCore.JAW)==2&&research.rank(TissueCore.GRASP)==0,"samples remain bounded and do not automatically purchase player ranks");
             h.assertTrue(!AssimilationSystem.settle(p,host,quote,false),"a repeated callback cannot grant either samples or base rewards again");

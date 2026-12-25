@@ -137,7 +137,7 @@ public final class BlacklightCommands {
                     context.getSource().sendSuccess(() -> Component.literal(
                                     "infected=" + state.isInfected() +
                                     " mode=" + (state.isPrototypeMode() ? "prototype" : "vanilla") +
-                                    " biomass=" + state.getBiomass() +
+                                    " biomass=" + state.biomassBalance() +
                                     " EP=" + state.getEvolutionPoints() +
                                     " power=" + state.getActivePower().id()), false);
                     return 1;

@@ -257,7 +257,7 @@ public final class MorphSkillExecutor {
             if (skill.skillId().startsWith("organ:")) {
                 int cost=MorphOrgans.cost(skill);
                 var state=ModAttachments.peekData(player,ModAttachments.PLAYER_STATE,null);
-                if(state==null || state.getBiomass()<cost){
+                if(state==null || !state.hasBiomass(cost)){
                     player.displayClientMessage(Component.literal("生物质不足 · 需要 "+cost+" 点"),true);
                     return false;
                 }

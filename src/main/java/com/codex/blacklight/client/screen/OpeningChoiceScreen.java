@@ -1,5 +1,10 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
+
 import com.codex.blacklight.client.BlacklightUi;
 import com.codex.blacklight.client.camera.OpeningAwakeningCamera;
 import com.codex.blacklight.network.ApexPayloads;
@@ -19,6 +24,8 @@ public final class OpeningChoiceScreen extends Screen {
     private boolean awakenPrototype = DEFAULT_AWAKEN_PROTOTYPE;
     private boolean alreadyInfected;
     private boolean choiceSubmitted;
+    private final MenuMotion focus = new MenuMotion();
+    private Button activate, defer;
 
     public OpeningChoiceScreen(List<String> detectedMods) {
         super(Component.translatable("screen.blacklight.apex.title"));
@@ -37,7 +44,7 @@ public final class OpeningChoiceScreen extends Screen {
         if (alreadyInfected) awakenPrototype = false;
 
         int panelW = Math.min(440, width - 28);
-        int panelH = Math.min(238, height - 36);
+        int panelH = Math.min(244, height - 14);
         int left = (width - panelW) / 2;
         int top = (height - panelH) / 2;
         int cardGap = 12;
@@ -57,12 +64,12 @@ public final class OpeningChoiceScreen extends Screen {
                 || mc.hasSingleplayerServer()
                 || (mc.player != null && mc.player.hasPermissions(2));
 
-        Button activateBtn = addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.activate_btn"), b -> {
+        activate = addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.activate_btn"), b -> {
             submitChoice(true);
         }).bounds(leftCardX + 8, btnY, cardW - 16, 22).build(TutorialButton::new));
-        activateBtn.active = canActivate;
+        activate.active = canActivate;
 
-        addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.defer_btn"), b -> {
+        defer = addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.defer_btn"), b -> {
             submitChoice(false);
         }).bounds(rightCardX + 8, btnY, cardW - 16, 22).build(TutorialButton::new));
     }
@@ -92,17 +99,28 @@ public final class OpeningChoiceScreen extends Screen {
         submitChoice(false);
     }
 
+    // This page paints its own backdrop. A second pass here would blur the completed page.
+    @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {}
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fillGradient(0, 0, width, height, 0x99120A0E, 0xC809090D);
 
         int panelW = Math.min(440, width - 28);
-        int panelH = Math.min(238, height - 36);
+        int panelH = Math.min(244, height - 14);
         int left = (width - panelW) / 2;
         int top = (height - panelH) / 2;
 
         BlacklightUi.panel(g, left, top, left + panelW, top + panelH);
-        g.fill(left, top, left + panelW, top + 2, BlacklightUi.RED);
+        int side=activate.active && (activate.isMouseOver(mouseX,mouseY) || activate.isFocused()) ? 1
+                : defer.isMouseOver(mouseX,mouseY) || defer.isFocused() ? 2 : 0;
+        focus.frame(side);
+        MenuSkin.veins(g,left+1,top+1,panelW-2,55,.70F);
+        MenuSkin.ribbon(g,left+1,top+1,panelW-2,53,.45F);
+        MenuSkin.seal(g,left+10,top+6,32,2);
+        MenuSkin.corners(g,left,top,left+panelW,top+panelH,0xFF9F575C);
+        g.fill(left,top,left+Math.round(panelW*focus.enter()),top+2,BlacklightUi.RED);
+        MenuSkin.glint(g,left,top,panelW,focus,MenuSkin.AMBER);
 
         int cx = width / 2;
         g.drawCenteredString(font, Component.translatable("screen.blacklight.apex.subtitle"), cx, top + 10, BlacklightUi.RED);
@@ -121,41 +139,62 @@ public final class OpeningChoiceScreen extends Screen {
         int leftCardX = left + 14;
         int rightCardX = leftCardX + cardW + cardGap;
 
-        // Left card (Activate)
-        g.fillGradient(leftCardX, cardTop, leftCardX + cardW, cardBottom, 0xE62E191E, 0xE6181318);
-        g.fill(leftCardX, cardTop, leftCardX + cardW, cardTop + 2, BlacklightUi.RED);
-        g.drawString(font, Component.translatable("screen.blacklight.apex.activate_title"),
-                leftCardX + 10, cardTop + 10, BlacklightUi.RED, false);
-        drawWrapped(g, Component.translatable("screen.blacklight.apex.activate_desc_1"),
-                leftCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.TEXT, cardBottom - 54);
-        drawWrapped(g, Component.translatable("screen.blacklight.apex.activate_desc_2"),
-                leftCardX + 10, cardTop + 62, cardW - 20, BlacklightUi.MUTED, cardBottom - 46);
+        option(g,leftCardX,cardTop,cardW,cardBottom,true,side==1);
+        option(g,rightCardX,cardTop,cardW,cardBottom,false,side==2);
         if (alreadyInfected) {
-            String awakened = BlacklightUi.fit(font,
-                    Component.translatable("screen.blacklight.apex.already_awakened").getString(), cardW - 20);
-            g.drawString(font, awakened, leftCardX + 10, cardBottom - 44, BlacklightUi.GOLD, false);
+            String awakened = Component.translatable("screen.blacklight.apex.already_awakened").getString();
+            MenuSkin.label(g,font,awakened,leftCardX+10,cardBottom-39,cardW-20,BlacklightUi.GOLD);
         }
-
-        // Right card (Defer)
-        g.fillGradient(rightCardX, cardTop, rightCardX + cardW, cardBottom, 0xE61D1F26, 0xE614151B);
-        g.fill(rightCardX, cardTop, rightCardX + cardW, cardTop + 1, BlacklightUi.LINE);
-        g.drawString(font, Component.translatable("screen.blacklight.apex.defer_title"),
-                rightCardX + 10, cardTop + 10, BlacklightUi.TEXT, false);
-        drawWrapped(g, Component.translatable("screen.blacklight.apex.defer_desc_1"),
-                rightCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.MUTED, cardBottom - 40);
-        drawWrapped(g, Component.translatable("screen.blacklight.apex.defer_desc_2"),
-                rightCardX + 10, cardTop + 66, cardW - 20, BlacklightUi.GOLD, cardBottom - 36);
-
         super.render(g, mouseX, mouseY, partialTick);
     }
 
-    private void drawWrapped(GuiGraphics g, Component text, int x, int y, int maxW, int color, int maxBottomY) {
-        var lines = font.split(text, maxW);
-        int cy = y;
-        for (int i = 0; i < Math.min(3, lines.size()); i++) {
-            if (cy + 9 > maxBottomY) break;
-            g.drawString(font, lines.get(i), x, cy, color, false);
-            cy += 11;
+    private void option(GuiGraphics g,int x,int y,int w,int bottom,boolean start,boolean focused) {
+        int color = start ? BlacklightUi.RED : MenuSkin.ICE;
+        int ink = start ? 0xFF351E28 : 0xFF202B34;
+        g.fillGradient(x,y,x+w,bottom,ink,0xFF14131A);
+        MenuSkin.plate(g,x,y+1,w,22,start?MenuSkin.SELECTED:MenuSkin.INACTIVE);
+        if (focused) {
+            int glow=MenuSkin.tint(color,.09F*focus.focus());
+            g.fill(x,y,x+w,bottom,glow);
+            MenuSkin.corners(g,x,y,x+w,bottom,color);
+        }
+        g.fill(x,y,x+w,y+1,MenuSkin.tint(color,.7F));
+        int extent=Math.round(w*(focused?focus.focus():focus.enter()*.23F));
+        g.fill(x,y,x+extent,y+2,color);
+        if(focused) MenuSkin.glint(g,x,y,w,focus,MenuSkin.AMBER);
+        String prefix="screen.blacklight.apex."+(start?"activate":"defer");
+        if (start) {
+            SkillArt.draw(g, "mode", x+4, y+3, 18, true);
+            if (!activate.active) SkillArt.badge(g, MenuSkin.LOCK, x+15, y+3);
+        } else MenuSkin.icon(g,27,x+5,y+4,16,true);
+        MenuSkin.label(g,font,Component.translatable(prefix+"_title").getString(),x+25,y+8,w-30,color);
+        int textTop = y+27, limit = bottom-48;
+        int artHeight=Math.max(0,Math.min((w-14)/4,limit-textTop-55));
+        var first=Component.translatable(prefix+"_desc_1");
+        var second=Component.translatable(prefix+"_desc_2");
+        int count=font.split(first,w-18).size()+font.split(second,w-18).size();
+        float scale=Math.max(.75F,Math.min(1F,(limit-textTop-artHeight-4F)/Math.max(10,count*10+4)));
+        g.pose().pushPose();
+        g.pose().translate(x+9,textTop,0);
+        g.pose().scale(scale,scale,1);
+        int line=0;
+        for(int i=0;i<2;i++) {
+            int textColor=i==0?BlacklightUi.TEXT:start?BlacklightUi.MUTED:BlacklightUi.GOLD;
+            for(var part:font.split(i==0?first:second,(int)((w-18)/scale))){
+                if (textTop+(line+9)*scale>limit) break;
+                g.drawString(font,part,0,line,textColor,false);
+                line+=10;
+            }
+            line+=4;
+        }
+        g.pose().popPose();
+        int from=textTop+Math.round((line-4)*scale)+4;
+        int h=Math.min(artHeight,limit-from);
+        if (h>=15) {
+            int artWidth=Math.min(w-14,6*h);
+            int artX=x+(w-artWidth)/2, artY=limit-h;
+            MenuSkin.horizon(g,artX,artY,artWidth,h,start,.30F+focus.enter()*(focused?.70F:.55F));
+            MenuSkin.corners(g,artX,artY,artX+artWidth,artY+h,MenuSkin.tint(color,focused?1:.6F));
         }
     }
 }

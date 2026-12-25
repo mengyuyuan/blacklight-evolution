@@ -75,7 +75,7 @@ public final class MorphSkillHud {
         for (int i = 0; i < count; i++) {
             CapturedSkill sk = skills.get(i);
             String kLbl = "[" + MorphKeyRouter.keyLabel(sk.boundKeyCode()) + "]";
-            int rowW = 5 + mc.font.width(kLbl) + 4 + mc.font.width(MorphOrgans.skillName(sk)) + 6 + statusBudget;
+            int rowW = 5 + 19 + mc.font.width(kLbl) + 4 + mc.font.width(MorphOrgans.skillName(sk)) + 6 + statusBudget;
             maxRowW = Math.max(maxRowW, rowW);
         }
         int top = Math.max(38, DisguiseControls.hudBottom(mc.player) + 4);
@@ -86,8 +86,9 @@ public final class MorphSkillHud {
                 ? Math.max(11, (availCardsH - Math.max(0, count - 1) * gap) / count)
                 : preferredCardH;
         int cardH = Math.min(preferredCardH, maxCardH);
+        int iconSize = Math.min(17, cardH - 2);
         int headerW = mc.font.width(leftMeta) + 6 + hpW;
-        int maxPanelW = Math.min(168, Math.max(112, sw - 20));
+        int maxPanelW = Math.min(187, Math.max(112, sw / 2 - 4));
         int panelW = Mth.clamp(Math.max(headerW + 10, maxRowW), 112, maxPanelW);
         int right = sw - 8;
         int left = Math.max(8, right - panelW);
@@ -164,8 +165,10 @@ public final class MorphSkillHud {
             String keyRaw = "[" + MorphKeyRouter.keyLabel(skill.boundKeyCode()) + "]";
             String keyText = BlacklightUi.fit(mc.font, keyRaw, Math.min(34, Math.max(18, panelW / 3)));
             int keyW = mc.font.width(keyText);
-            g.drawString(mc.font, keyText, x + 5, textY, lockedSlot ? 0xFF7D7075 : 0xFFFFB7AE, false);
-            int nameX = x + 5 + keyW + 4;
+            SkillArt.captured(g, skill, x + 4, cardY + (cardH - iconSize) / 2, iconSize, !lockedSlot);
+            int keyX = x + 6 + iconSize;
+            g.drawString(mc.font, keyText, keyX, textY, lockedSlot ? 0xFF7D7075 : 0xFFFFB7AE, false);
+            int nameX = keyX + keyW + 4;
             int nameBudget = Math.max(0, (x + panelW - 4 - statusW) - nameX);
             if (nameBudget > 4) {
                 String sName = BlacklightUi.fit(mc.font, MorphOrgans.skillName(skill), nameBudget);

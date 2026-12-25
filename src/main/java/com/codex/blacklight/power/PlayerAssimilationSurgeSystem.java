@@ -141,11 +141,7 @@ public final class PlayerAssimilationSurgeSystem {
         int biomass = onCooldown ? 0 : (60 + 20 * tier);
         float healUnits = onCooldown ? 0.0F : (4.0F + 2.0F * tier);
 
-        if (biomass > 0) {
-            int before = consumerState.getBiomass();
-            consumerState.addBiomass(biomass);
-            biomass = consumerState.getBiomass() - before;
-        }
+        if (biomass > 0) consumerState.addBiomass(biomass);
         if (gainedEp > 0) consumerState.addEvolutionPoints(gainedEp);
         consumer.setData(ModAttachments.PLAYER_STATE, consumerState);
         consumer.syncData(ModAttachments.PLAYER_STATE);

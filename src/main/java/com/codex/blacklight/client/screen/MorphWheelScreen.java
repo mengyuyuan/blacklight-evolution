@@ -1,5 +1,10 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
+
 import com.codex.blacklight.client.BlacklightUi;
 import com.codex.blacklight.client.SkillBindings;
 import com.codex.blacklight.disguise.DisguiseIdentity;
@@ -41,6 +46,7 @@ public final class MorphWheelScreen extends Screen {
     private final KeyMapping binding;
     private List<FavoriteSlot> favorites = List.of();
     private DisguiseLibrary librarySnapshot = DisguiseLibrary.EMPTY;
+    private final MenuMotion wheel = new MenuMotion();
     private int selected = -1;
     private boolean scrollSelection;
     private boolean submitted;
@@ -222,27 +228,28 @@ public final class MorphWheelScreen extends Screen {
         int count = sectorCount();
         selected = Mth.clamp(selected, 0, count - 1);
 
-        float raw = Mth.clamp((ageTicks + partial) / 4.0F, 0.0F, 1.0F);
-        float ease = 1.0F - (1.0F - raw) * (1.0F - raw);
-        float scale = 0.86F + 0.14F * ease;
-
         int cx = width / 2;
         int cy = height / 2;
         float maxOuter = count > 4 ? 132.0F : 120.0F;
-        float baseOuter = Math.min(maxOuter, Math.min(width * 0.36F, height * 0.34F)) * scale;
-        float inner = baseOuter * (count > 4 ? 0.38F : 0.43F);
-
+        float targetOuter = Math.min(maxOuter, Math.min(width * 0.36F, height * 0.34F));
+        float targetInner = targetOuter * (count > 4 ? 0.38F : 0.43F);
+        // The dead zone is the final geometry, independent of the entrance animation.
         if (!scrollSelection) {
-            int hovered = sectorForOffset(mx - cx, my - cy, inner * 0.82F, count);
+            int hovered = sectorForOffset(mx - cx, my - cy, targetInner * 0.82F, count);
             if (hovered >= 0) {
                 selected = hovered;
             }
         }
 
+        wheel.frame(selected);
+        float scale = .92F + .08F * wheel.enter();
+        float baseOuter = targetOuter * scale;
+        float inner = targetInner * scale;
+        float emphasis = wheel.focus();
         g.fill(0, 0, width, height, 0x7806070B);
+        MenuSkin.crown(g,cx,cy,Math.round(baseOuter * 1.17F),.6F+.4F*wheel.enter());
         g.flush();
-
-        float pulse = 0.5F + 0.5F * Mth.sin((ageTicks + partial) * 0.22F);
+        float pulse = 1F - emphasis;
         int selectedRim = lerpArgb(0xFFE0454C, 0xFFFF7A70, pulse);
 
         RenderSystem.enableBlend();
@@ -271,7 +278,7 @@ public final class MorphWheelScreen extends Screen {
                 boolean available = enabled(slot);
                 boolean isSel = slot == selected;
                 boolean isFavSlot = slot >= 3;
-                float segOuter = isSel ? baseOuter + 5.0F : baseOuter;
+                float segOuter = isSel ? baseOuter + 2F + 3F * emphasis : baseOuter;
                 int innerCol = isSel
                         ? (available ? (isFavSlot ? 0xEE4A3318 : 0xEE4A1B24) : 0xE02A2228)
                         : (available ? (isFavSlot ? 0xE0221C16 : 0xE017181F) : 0xD4121318);
@@ -320,44 +327,46 @@ public final class MorphWheelScreen extends Screen {
         }
 
         // Sector icons & concise clamped labels
-        boolean showSectorSub = !(baseOuter < 80.0F && count >= 6);
+        MenuSkin.hub(g,cx,cy,Math.round(inner-1));
+        // Dense wheels keep the subtitle in the hub instead of running it through the rim.
+        boolean showSectorSub = targetOuter >= 102.0F || (count < 6 && targetOuter >= 88F);
         float baseRadial = baseOuter * (count >= 6 ? 0.71F : 0.72F);
         int chordW = Math.max(24, (int) (2.0D * baseRadial * Math.sin(Math.PI / count) - 6.0D));
-        int maxTextW = Math.min(chordW, Math.max(24, (int) (baseOuter * (count >= 6 ? 0.50F : 0.72F))));
+        int maxTextW = Math.min(chordW, Math.max(24, (int) (targetOuter * (count >= 6 ? 0.58F : 0.72F))));
         for (int slot = 0; slot < count; slot++) {
             double angle = -Math.PI / 2.0D + slot * Math.PI * 2.0D / count;
-            float radial = (slot == selected ? baseOuter + 4.0F : baseOuter) * (count >= 6 ? 0.71F : 0.72F);
+            float radial = (slot == selected ? baseOuter + 4F*emphasis : baseOuter) * (count >= 6 ? 0.71F : 0.72F);
             int x = cx + Math.round((float) Math.cos(angle) * radial);
             int y = cy + Math.round((float) Math.sin(angle) * radial);
+            // The bottom slot needs room for the two lines inside the rim.
+            if (showSectorSub) y=Math.min(y,cy+Math.round(baseOuter)-29);
             boolean avail = enabled(slot);
 
             renderSlotIcon(g, slot, x, showSectorSub ? y - 10 : y - 8, slot == selected, avail);
 
-            String titleText = BlacklightUi.fit(font, shortLabel(slot).getString(), maxTextW);
+            String titleText = shortLabel(slot).getString();
             int titleCol = avail ? (slot >= 3 ? BlacklightUi.GOLD : BlacklightUi.TEXT) : BlacklightUi.MUTED;
-            g.drawCenteredString(font, titleText, x, showSectorSub ? y + 4 : y + 5, titleCol);
+            MenuSkin.centered(g,font,titleText,x,showSectorSub?y+4:y+5,maxTextW,titleCol);
 
             if (showSectorSub) {
-                String sub = BlacklightUi.fit(font, subtitle(slot), maxTextW);
+                String sub = subtitle(slot);
                 int subCol = avail ? (slot == selected ? BlacklightUi.GOLD : 0xFFBEB3B5) : 0xFF7B7376;
-                g.drawCenteredString(font, sub, x, y + 15, subCol);
+                MenuSkin.centered(g,font,sub,x,y+15,maxTextW,subCol);
             }
         }
 
-        // Top wheel title bar with crimson brackets
-        int titleY = cy - Math.round(baseOuter) - 27;
-        int tw = font.width(title);
-        g.fill(cx - tw / 2 - 10, titleY - 3, cx + tw / 2 + 10, titleY + 11, 0xD8151117);
-        g.fill(cx - tw / 2 - 10, titleY - 3, cx - tw / 2 - 8, titleY + 11, 0xFFE0454C);
-        g.fill(cx + tw / 2 + 8, titleY - 3, cx + tw / 2 + 10, titleY + 11, 0xFFE0454C);
-        g.drawCenteredString(font, title, cx, titleY, 0xFFFF98A6);
-
-        // Center hub live status
-        int hubMaxW = Math.max(40, (int) (inner * 1.62F));
-        String hubTitle = BlacklightUi.fit(font, shortLabel(selected).getString(), hubMaxW);
-        String hubSub = BlacklightUi.fit(font, subtitle(selected), hubMaxW);
-        g.drawCenteredString(font, hubTitle, cx, cy - 9, enabled(selected) ? BlacklightUi.TEXT : BlacklightUi.MUTED);
-        g.drawCenteredString(font, hubSub, cx, cy + 3, enabled(selected) ? BlacklightUi.GOLD : 0xFF8C8285);
+        // Keep the shared health rail and the wheel title in different bands.
+        int titleY = Math.max(45,cy-Math.round(targetOuter*.80F));
+        int left = Math.max(6,cx-Math.round(targetOuter*1.14F)-font.width(title)-25);
+        int available = Math.max(30,cx-Math.round(targetOuter)-left-12);
+        int tw = Math.min(available,font.width(title)+12);
+        MenuSkin.plate(g,left,titleY-4,tw+5,17,MenuSkin.RUBY);
+        g.fill(left,titleY-4,left+2,titleY+13,0xFFE0454C);
+        MenuSkin.label(g,font,title.getString(),left+7,titleY,tw-5,0xFFFF98A6);
+        int hubMaxW = Math.max(37, (int) (inner * 1.66F));
+        MenuSkin.glint(g,cx-hubMaxW/2,cy-14,hubMaxW,wheel,MenuSkin.AMBER);
+        MenuSkin.centered(g,font,shortLabel(selected).getString(),cx,cy-9,hubMaxW,enabled(selected)?BlacklightUi.TEXT:BlacklightUi.MUTED);
+        MenuSkin.centered(g,font,subtitle(selected),cx,cy+3,hubMaxW,enabled(selected)?BlacklightUi.GOLD:0xFF8C8285);
 
         String hint = BiomassSystem.state(minecraft.player).fatal()
                 ? "screen.blacklight.morph_fatal"
@@ -386,7 +395,7 @@ public final class MorphWheelScreen extends Screen {
             g.fill(x - 12, y - 12, x + 12, y + 12, 0xAA161219);
             g.fill(x - 12, y - 12, x + 12, y - 11, frame);
             g.fill(x - 12, y + 11, x + 12, y + 12, frame);
-            BlacklightUi.emblem(g, PowerForm.INFECTED_VISION, x - 11, y - 11, 22);
+            SkillArt.draw(g, "disguise", x - 11, y - 11, 22, sel || avail);
         } else if (slot == 1) {
             int frame = sel ? 0xCCF16D61 : (avail ? 0x775A3C42 : 0x5535353C);
             g.fill(x - 12, y - 12, x + 12, y + 12, 0xAA161219);
@@ -394,21 +403,7 @@ public final class MorphWheelScreen extends Screen {
             g.fill(x - 12, y + 11, x + 12, y + 12, frame);
             BlacklightUi.emblem(g, PowerForm.BIOMASS, x - 11, y - 11, 22);
         } else {
-            // Stylized crimson/gold DNA helix gene-codex vector badge
-            int border = sel ? 0xFFF16D61 : 0xFF8A444D;
-            g.fill(x - 10, y - 10, x + 10, y + 10, 0xEE1A1318);
-            g.fill(x - 10, y - 10, x + 10, y - 9, border);
-            g.fill(x - 10, y + 9, x + 10, y + 10, border);
-            g.fill(x - 10, y - 10, x - 9, y + 10, border);
-            g.fill(x + 9, y - 10, x + 10, y + 10, border);
-            int[] offsets = {-4, 3, -3, 4};
-            for (int i = 0; i < 4; i++) {
-                int ry = y - 6 + i * 4;
-                int span = Math.abs(offsets[i]);
-                g.fill(x - span, ry, x + span + 1, ry + 1, (i % 2 == 0) ? 0xFFE8BF84 : 0xFFF16D61);
-                g.fill(x - span - 1, ry, x - span + 1, ry + 2, 0xFFF16D61);
-                g.fill(x + span - 1, ry, x + span + 1, ry + 2, 0xFFE8BF84);
-            }
+            SkillArt.draw(g, "codex", x - 12, y - 12, 24, true);
         }
     }
 
