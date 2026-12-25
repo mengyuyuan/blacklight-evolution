@@ -105,7 +105,8 @@ public final class ClawPhysicalEffects {
         var contact = level.clip(new net.minecraft.world.level.ClipContext(center.add(0, .1, 0), center.add(0, -1.1, 0),
                 net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
         TerrainImpactEffects.weaponGroundSound(player,com.codex.blacklight.power.PowerForm.CLAWS,contact,.92F,.84F);
-        feedback(player, PhysicalFeedbackPayload.Effect.GROUND_SPIKE, 1.4F);
+        // The cast owns ground breakage, a confirmed contact owns the camera.
+        com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"skill.groundspike",center,.72F,1.08F);
     }
 
     private static Vec3 rightOf(Vec3 forward) {

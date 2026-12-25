@@ -243,6 +243,9 @@ public final class HeavyBlow {
     }
     /** Bursts a dead, ordinary body into flesh chunks flying along {@code direction}. Thrown bodies and blocks share it. */
     public static boolean shatter(LivingEntity v,Vec3 direction){
+        return shatter(v,direction,true);
+    }
+    static boolean shatter(LivingEntity v,Vec3 direction,boolean playCrush){
         if(!(v.level() instanceof ServerLevel level)||v instanceof Player||CombatTargeting.anchoredBody(v)||v.isAlive()&&v.getHealth()>0||v.isInvisible())return false;
         var c=v.position().add(0,v.getBbHeight()*.55,0);double size=Math.max(.6,Math.min(2.2,v.getBbHeight()));
         var flat=new Vec3(direction.x,0,direction.z);if(flat.lengthSqr()<1e-4)flat=Vec3.directionFromRotation(0,v.getYRot());flat=flat.normalize();
@@ -257,7 +260,7 @@ public final class HeavyBlow {
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.REDSTONE_BLOCK.defaultBlockState()),c.x,c.y,c.z,(int)(30*size),size*.3,size*.35,size*.3,.25);
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.NETHER_WART_BLOCK.defaultBlockState()),c.x,c.y,c.z,(int)(20*size),size*.25,size*.3,size*.25,.2);
         level.sendParticles(ParticleTypes.DAMAGE_INDICATOR,c.x,c.y,c.z,6,.3,.3,.3,.15);
-        level.playSound(null,c.x,c.y,c.z,com.codex.blacklight.registry.ModWeaponSounds.event("consume.crush"),SoundSource.HOSTILE,.40F,1.04F);
+        if(playCrush)level.playSound(null,c.x,c.y,c.z,com.codex.blacklight.registry.ModWeaponSounds.event("consume.crush"),SoundSource.HOSTILE,.40F,1.04F);
         // Loot and death events already ran; only the collapsing body is hidden.
         v.setInvisible(true);
         return true;

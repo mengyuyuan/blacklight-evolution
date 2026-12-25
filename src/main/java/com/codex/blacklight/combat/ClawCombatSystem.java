@@ -519,13 +519,18 @@ public final class ClawCombatSystem {
         var anchors=ClawSpikeField.spawn(player,center,master,targets);
         float spikeDamage=clawDamage(player,state,14F)*WeaponMove.chargeMultiplier(heldCharge);
         boolean firstSpike = true;
+        int caught = 0;
+        Vec3 firstContact = center;
         for (LivingEntity target : targets) {
             var anchor=anchors.stream().filter(root->GroundSpikePin.touches(target,root))
                     .min(java.util.Comparator.comparingDouble(root->root.distanceToSqr(target.position()))).orElse(null);
             if(anchor==null)continue;
             if (com.codex.blacklight.compat.ParasiteSupremacy.hurt(target, player.damageSources().playerAttack(player),
                     com.codex.blacklight.power.CombatScale.weaponContact(target,spikeDamage))) {
+                caught++;
+                if(firstSpike)firstContact=anchor.add(0,Math.min(target.getBbHeight()*.38,.75),0);
                 if(GroundSpikePin.catchMob(target,anchor,GroundSpikeEntity.ERUPTION_DURATION_TICKS-4,player.getYRot())){
+                    if(firstSpike)GroundSpikePin.watchLanding(target);
                     WeaponImpact.contact(player,target,ImpactTier.of(WeaponMove.CLAW_GROUNDSPIKE),firstSpike,null,WeaponMove.CLAW_GROUNDSPIKE,anchor);
                     firstSpike=false;
                     continue;
@@ -542,7 +547,7 @@ public final class ClawCombatSystem {
                 WeaponImpact.apply(player,target,WeaponMove.CLAW_GROUNDSPIKE,away.multiply(1,0,1).normalize(),firstSpike);firstSpike=false;
             }
         }
-        hitHulls(player,hitBox,spikeDamage,new HashSet<>(),Integer.MAX_VALUE);
+        int plates=hitHulls(player,hitBox,spikeDamage,new HashSet<>(),Integer.MAX_VALUE,heldCharge);
         for (Entity loose : level.getEntities(player, hitBox,
                 entity -> entity instanceof ItemEntity || entity instanceof ExperienceOrb)) {
             Vec3 away = loose.position().subtract(x, loose.getY(), z)
@@ -556,7 +561,8 @@ public final class ClawCombatSystem {
             loose.push(away.x * 0.72D, 0.46D, away.z * 0.72D);
         }
 
-        ClawPhysicalEffects.onGroundSpikeImpact(player, new Vec3(x, y, z), radius);
+        ClawPhysicalEffects.onGroundSpikeImpact(player,center,radius);
+        SkillImpact.spike(player,firstContact,caught,plates,heldCharge);
     }
 
     /** Epic Fight already synchronizes its lock-on target to the server player patch. */
@@ -567,6 +573,9 @@ public final class ClawCombatSystem {
         return player.getLookAngle().multiply(1,0,1);
     }
     private static int hitHulls(ServerPlayer player,AABB area,float damage,Set<Entity> alreadyHit,int limit){
+        return hitHulls(player,area,damage,alreadyHit,limit,-1F);
+    }
+    private static int hitHulls(ServerPlayer player,AABB area,float damage,Set<Entity> alreadyHit,int limit,float spikeCharge){
         int hits=0;
         for(var hull:ExplicitTarget.hullsIn(player,area)){
             if(hits>=limit)break;
@@ -576,7 +585,11 @@ public final class ClawCombatSystem {
                 if(!box.touches(area))continue;
                 var point=box.contact(area);
                 if(!CombatTargeting.clearRay(player,player.getEyePosition(),point))continue;
-                if(HullImpact.CLAWS.strike(player,hull,damage,point,skin,0,hits==0,()->canUseClaws(player.getData(ModAttachments.PLAYER_STATE)))){
+                java.util.function.BooleanSupplier active=()->canUseClaws(player.getData(ModAttachments.PLAYER_STATE));
+                boolean accepted=spikeCharge>=0?
+                        HullImpact.SPIKE.spike(player,hull,damage,point,skin,spikeCharge,hits==0,active,false):
+                        HullImpact.CLAWS.strike(player,hull,damage,point,skin,0,hits==0,active);
+                if(accepted){
                     alreadyHit.add(hull);hits++;
                 }
                 break;

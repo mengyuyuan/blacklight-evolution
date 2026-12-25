@@ -191,7 +191,7 @@ public final class WeaponImpact {
             };
             com.codex.blacklight.registry.ModInfectedSounds.play(v,cue,soundPoint);
         }
-        if(first){
+        if(first && !move.groundSpike()){
             var cue=feedbackPayload(activeForm,move,tier,slam,fullyCharged);
             var payload=new PhysicalFeedbackPayload(cue.effect(),CombatCadence.strength(form,cue.intensity(),beat));
             PacketDistributor.sendToPlayer(p,payload);

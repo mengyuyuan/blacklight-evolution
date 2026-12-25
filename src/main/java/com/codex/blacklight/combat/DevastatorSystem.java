@@ -340,6 +340,7 @@ public final class DevastatorSystem {
             float damage=s.timing.damage();if(kind==3)damage=BulletdivePhysics.impactDamage(damage,s.highest-s.origin.y);
             if(hurtHull(p,s,vehicle,damage,point)){
                 s.struck.add(vehicle.getUUID());s.hits++;
+                if(s.hits==1)SkillImpact.firstWave(p,kind,point,false);
             }
         }
         for(var plan:s.targets){
@@ -370,10 +371,12 @@ public final class DevastatorSystem {
             if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("target_control",0,contact,damage))){
                 if(ACTIVE.get(p)!=s)return;
                 s.struck.add(target.getUUID());s.hits++;
+                if(s.hits==1)SkillImpact.firstWave(p,kind,point,PlayerHitEffects.fleshBody(target));
                 if(kind==0){
                     int ticks=(int)Math.ceil((s.timing.effectEnd()-.2-age)*20);
                     if(!GroundSpikePin.catchMob(target,plan.groundAnchor(),ticks,s.yaw,p,s.id))
                         ImpactControl.begin(target,new ImpactProfile(HitReaction.HEAVY,ImpactProfile.UP,12,0,0,false),s.yaw);
+                    if(s.hits==1)GroundSpikePin.watchLanding(target);
                     WeaponImpact.contact(p,target,ImpactTier.FINISHER,false,null,s.move,plan.groundAnchor());
                     continue;
                 }
@@ -417,6 +420,8 @@ public final class DevastatorSystem {
         return GroundSpikePin.groundAt(p,point)!=null;
     }
     private static boolean hurtHull(ServerPlayer p,Session s,Entity hull,float damage,Vec3 point){
+        if(kind(s.move)==0)return HullImpact.SPIKE.spike(p,hull,damage,point,ExplicitTarget.hullBoxes(hull),
+                1,s.hits==0,()->ACTIVE.get(p)==s,true);
         return HullImpact.BLAST.strike(p, hull, damage, point, ExplicitTarget.hullBoxes(hull),
                 1, s.hits == 0, () -> ACTIVE.get(p) == s);
     }
@@ -478,6 +483,7 @@ public final class DevastatorSystem {
                     if(track.arc()>0&&track.arc()<360&&horizontal.lengthSqr()>1e-6&&horizontal.normalize().dot(forward)<Math.cos(Math.toRadians(track.arc()/2)))continue;
                     if(hurtHull(p,s,hull,DevastatorDamage.secondary(track.damage()),hit.point())){
                         struck.add(hull.getUUID());s.hits++;
+                        if(s.hits==1)SkillImpact.firstWave(p,kind(s.move),hit.point(),false);
                     }
                     break;
                 }
@@ -506,7 +512,9 @@ public final class DevastatorSystem {
                 if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("direct_"+track.sourceTrack(),track.sourceTrack(),
                         DevastatorCollision.activeStart(s.move,s.timing)+track.begin(),damage))){
                     if(ACTIVE.get(p)!=s)return;
-                    struck.add(target.getUUID());s.hits++;CombatImpactEffects.devastator(p,target,s.move,capsuleOrigin);
+                    struck.add(target.getUUID());s.hits++;
+                    if(s.hits==1)SkillImpact.firstWave(p,kind(s.move),target.getBoundingBox().getCenter(),PlayerHitEffects.fleshBody(target));
+                    CombatImpactEffects.devastator(p,target,s.move,capsuleOrigin);
                 }
             }
         }

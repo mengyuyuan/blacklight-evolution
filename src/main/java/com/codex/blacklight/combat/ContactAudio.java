@@ -56,23 +56,23 @@ public final class ContactAudio {
         terrain(owner,form,hit,new Vec3(0,-1.22,0),1.42,gain,pitch,true);
     }
     static void hull(ServerPlayer player,HullImpact impact,Vec3 at,Vec3 normal,Vec3 travel,
-                     float force,boolean first,float pitch){
+                     float force,boolean first,float pitch,boolean timber){
         String tool=switch(impact){
-            case CLAWS -> "claws";
+            case CLAWS,SPIKE -> "claws";
             case WHIP -> "whipfist";
-            case HAMMER,BLAST -> "hammerfists";
+            case HAMMER,BLAST,THROWN_BLOCK -> "hammerfists";
             case BLADE -> "blade";
             case TENDRILS -> "tendrils";
-            case MUSCLE -> "muscle_mass";
+            case MUSCLE,THROWN_BODY -> "muscle_mass";
             case FIST -> "none";
         };
         // A cut may reach the back face of a plate. Keep slide speed, orient the
         // surface toward the incoming edge, and use the same force as the dent.
         Vec3 direction=travel.lengthSqr()>1.e-6?travel.normalize():normal.scale(-1);
         if(direction.dot(normal)>0)normal=normal.scale(-1);
-        var response=block(tool,Surface.METAL,direction,normal,force,
+        var response=block(tool,timber?Surface.WOOD:Surface.METAL,direction,normal,force,
                 Math.min(1.32,force)*(first?1.12:.35),.83+.17*pitch,false);
-        play(player,at,response,SoundEvents.METAL_HIT);
+        play(player,at,response,timber?SoundEvents.WOOD_HIT:SoundEvents.METAL_HIT);
     }
 
     static Surface bodySurface(SoundEvent hard) {

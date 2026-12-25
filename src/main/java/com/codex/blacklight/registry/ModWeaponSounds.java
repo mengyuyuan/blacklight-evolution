@@ -28,7 +28,7 @@ public final class ModWeaponSounds {
     private static void registerWeaponCues(String form,List<String> cues){
         for(String cue:cues){
             String id="weapon."+form+"."+cue;
-            EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id))));
+            EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id),ImpactSoundRange.weapon(form,cue))));
         }
     }
     static {
@@ -38,7 +38,7 @@ public final class ModWeaponSounds {
                     : List.of("charge","groundspike","tendril","pain","dive");
             for (String cue : cues) {
                 String id=group+"."+cue;
-                EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id))));
+                EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id),ImpactSoundRange.action(group))));
             }
         }
         for(String cue:List.of("body_land","body_land_stone","body_land_wood","body_land_soil","body_land_metal")){

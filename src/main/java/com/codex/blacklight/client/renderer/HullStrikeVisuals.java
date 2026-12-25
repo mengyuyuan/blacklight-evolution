@@ -53,6 +53,11 @@ final class HullStrikeVisuals {
         double fade = Math.min(1,(LIFE-age)/7);
         double bloom = Math.max(0,1-age/3.7);
         double reach = radius * Math.min(1,.36+age*.47);
+        if (kind == HullImpact.THROWN_BODY) {
+            // A soft strike pushes dust off the plate. No hot steel or cannon flash.
+            bodyContact(pose,out,surface,age,reach,fade,p.seed(),timber);
+            return;
+        }
         switch (kind) {
             case CLAWS, BLADE, WHIP -> {
                 int cuts = kind == HullImpact.CLAWS ? 1 : 0;
@@ -113,15 +118,47 @@ final class HullStrikeVisuals {
         }
     }
 
+    private static void bodyContact(PoseStack pose, VertexConsumer out, Surface s, double age,
+                                    double reach, double fade, long seed, boolean timber) {
+        double impulse = Math.max(0,1-age/7);
+        for (int i=0;i<10;i++) {
+            double a = (i + .38*noise(seed,i))*Math.PI/5;
+            double x = .67*Math.cos(a), y = Math.sin(a);
+            double r = reach*(.41+.43*noise(seed,20+i));
+            double trail = r*(.28+.27*noise(seed,30+i));
+            int stain = timber ? 0x58392d : 0x483f40;
+            var p = s.point(x*r,y*r,.032);
+            var q = s.point(x*trail,y*trail,.023);
+            rod(pose,out,q,p,.058*r,.014*r,alpha(stain,.79*fade),LIGHT);
+            if (impulse <= 0) continue;
+            double w = .02+.05*impulse;
+            double t = .13 + age*.085;
+            var dust = s.normal().scale(t*.46).add(0,-.008*age*age,0);
+            rod(pose,out,p.add(dust),s.point(x*(r+t),y*(r+t),.04).add(dust),w,.003,
+                    alpha(timber?0xdfb87a:0xb7aea2,.75*impulse),LIGHT);
+        }
+    }
+
     private static void buckle(PoseStack pose,VertexConsumer out,Surface s,HullImpact kind,double age,
                                double bloom,double fade,double reach,long seed,boolean timber) {
-        boolean crush = kind == HullImpact.HAMMER || kind == HullImpact.BLAST;
+        boolean crush = kind == HullImpact.HAMMER || kind == HullImpact.BLAST || kind == HullImpact.THROWN_BLOCK;
+        boolean spike = kind == HullImpact.SPIKE;
         double r = reach*(.48+.29*(1-bloom));
         double compression = kind == HullImpact.MUSCLE ? .78 : 1;
         var previous = s.point(r,0,.031);
         for (int i=1;i<=16;i++) {
             double angle = Math.PI*2*i/16, x = Math.cos(angle), y = Math.sin(angle)*compression;
+            if (kind == HullImpact.THROWN_BLOCK) {
+                double edge = Math.max(Math.abs(x),Math.abs(y));
+                x /= edge;
+                y /= edge;
+            }
             Vec3 next = s.point(x*r,y*r,.031);
+            if (spike && i%4==0) {
+                var edge = s.point(x*r*1.28,y*r*1.28,.13*reach);
+                rod(pose,out,s.point(0,0,.041),edge,.064*reach,.008,
+                        alpha(timber?0xe8bc76:0xffbf74,fade*(.52+.45*bloom)),LIGHT);
+            }
             if (age < 5 && i%4 != 0) rod(pose,out,previous,next,.016*r,.009,
                     alpha(timber?0xffcd86:HOT,1-age/5),LIGHT);
             if (crush && (i%3)==0) {
@@ -144,7 +181,7 @@ final class HullStrikeVisuals {
         var up = normal.cross(side);
         boolean skim = kind == HullImpact.WHIP || kind == HullImpact.BLADE || kind == HullImpact.CLAWS;
         double along = skim ? .72*stroke.cosine : 0, lift = skim ? .72*stroke.sine : 0;
-        int count = Math.min(15,(int)(6+6*size));
+        int count = kind == HullImpact.THROWN_BLOCK ? 6 : Math.min(15,(int)(6+6*size));
         for (int i=0;i<count;i++) {
             boolean chip = timber || i%(skim?4:3)==0;
             double duration = (chip?7:4)+noise(seed,3*i)*6;
