@@ -20,6 +20,22 @@ import java.lang.Math;
  * Authored combat contact authorizes damage; sharp contact separately authorizes cuts. */
 public final class WeaponCutContact {
     public enum Kind { NONE, SLICE, PUNCTURE, BLUNT }
+
+    public static boolean clawBlade(String edge){
+        return !edge.endsWith(" [blunt]") && (edge.contains("long blade /")||edge.startsWith("Thumb short blade /"));
+    }
+
+    /** Only a confirmed rake against the actual spine of this digit can compress its hit surface.
+     * A second pass still requires the moving, visible sharp triangles and an unobstructed ray. */
+    static boolean pressedBy(Report impact,String blade,int region,Vec3 point){
+        if(impact.kind()!=Kind.NONE || !clawBlade(blade))return false;
+        int split=blade.indexOf(" [edge ");
+        String spine=(split<0?blade:blade.substring(0,split))+" [blunt]";
+        for(var c:impact.contacts()){
+            if(c.region()==region && spine.equals(c.edge()) && c.point().distanceToSqr(point)<=.20*.20)return true;
+        }
+        return false;
+    }
     public record Contact(int region,String edge,Vec3 point,Vec3 travel,Vec3 normal,long stroke,List<BladeSpan> path,String receivingBone) {
         public Contact {path=List.copyOf(path);}
         public Contact(int region,String edge,Vec3 point,Vec3 travel,Vec3 normal,long stroke,List<BladeSpan> path){this(region,edge,point,travel,normal,stroke,path,null);}
@@ -361,13 +377,19 @@ public final class WeaponCutContact {
             return List.copyOf(spans);
         }
         public Report trace(ServerPlayer attacker,LivingEntity victim,Vec3 previousPosition){
-            return trace(attacker,victim,previousPosition,true);
+            return trace(attacker,victim,previousPosition,true,null);
         }
         /** The visible blade's back/flat can hit, but never supplies cutting planes. */
         public Report bluntContact(ServerPlayer attacker,LivingEntity victim,Vec3 previousPosition){
-            return trace(attacker,victim,previousPosition,false);
+            return trace(attacker,victim,previousPosition,false,null);
         }
-        private Report trace(ServerPlayer attacker,LivingEntity victim,Vec3 previousPosition,boolean sharp){
+        Report pressedClaw(ServerPlayer attacker, LivingEntity victim, Vec3 previousPosition, Report impact){
+            if(kind!=Kind.SLICE || !victim.isDeadOrDying() || impact.kind()!=Kind.NONE
+                    || impact.contacts().isEmpty() || impact.contacts().stream().noneMatch(c->c.edge().endsWith(" [blunt]"))
+                    || AnimatedHurtBody.of(victim)!=null || CombatTargeting.multipart(victim))return Report.NONE;
+            return trace(attacker,victim,previousPosition,true,impact);
+        }
+        private Report trace(ServerPlayer attacker,LivingEntity victim,Vec3 previousPosition,boolean sharp,Report pressure){
             var animated=AnimatedHurtBody.of(victim);
             if(kind==Kind.NONE || animated==null && !RagdollImpact.supportedBody(victim))return Report.NONE;
             Map<String,Contact> found=new LinkedHashMap<>();
@@ -382,7 +404,8 @@ public final class WeaponCutContact {
             int all=0;
             for(int z=0;z<padded.length;z++) {
                 Zone zone=receiverZones.get(z);
-                AABB box=zone.box.inflate(.025);
+                // One additional model pixel of give, solely for the already lethal contact.
+                AABB box=zone.box.inflate(.025+(pressure==null?0:1.0/16));
                 padded[z]=new Zone(zone.bit,box);
                 bounds=bounds==null ? box : bounds.minmax(box);
                 all|=zone.bit;
@@ -437,6 +460,7 @@ public final class WeaponCutContact {
                             if((known&zone.bit)!=0||!triangleBox(la,lb,lc,zone.box))continue;
                             Vec3 localPoint=intersectionCenter(la,lb,lc,zone.box);
                             Vec3 point=localPoint.scale(scale).yRot((float)Math.toRadians(180-zoneYaw)).add(origin);
+                            if(pressure!=null && !pressedBy(pressure,last.edge(),zone.bit(),point))continue;
                             if(!CombatTargeting.clearRay(attacker,attacker.getEyePosition(),point))continue;
                             // A tessellation diagonal is not the long axis of a blade. Use the
                             // full exported sharp part so adjacent faces cannot invent crossing cuts.
@@ -567,7 +591,7 @@ public final class WeaponCutContact {
                 add(sharp,null,"hook-tip","Hand_R",faces,0,faces.size(),false);
             }else for(var entry:json.getAsJsonObject("parts").entrySet()){
                 String name=entry.getKey();
-                boolean cutting=form==PowerForm.CLAWS?(name.contains("long blade /")||name.startsWith("Thumb short blade /")):name.startsWith("Continuous sculpted blade /");
+                boolean cutting=form==PowerForm.CLAWS?clawBlade(name):name.startsWith("Continuous sculpted blade /");
                 if(!cutting)continue;
                 var part=entry.getValue().getAsJsonObject();String joint=part.get("joint").getAsString();
                 var faces=json.getAsJsonObject("joints").getAsJsonArray(joint);
