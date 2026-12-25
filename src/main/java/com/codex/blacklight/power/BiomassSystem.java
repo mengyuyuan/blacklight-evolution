@@ -79,8 +79,16 @@ public final class BiomassSystem {
     private static boolean beginReserved(ServerPlayer p,boolean fatal){
         if(!canBegin(p,fatal))return false;
         var power=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
-        if(fatal&&!power.spendBiomass(Math.max(0,Math.min(1000,p.level().getGameRules().getInt(BiomassRules.COST)))))return false;
-        if(fatal){var carrier=com.codex.blacklight.city.HydraTransport.carrier(p);if(carrier!=null)carrier.abortTransport(p);}
+        if(fatal){
+            int cost=Math.max(0,Math.min(1000,p.level().getGameRules().getInt(BiomassRules.COST)));
+            if(!power.spendBiomass(cost))return false;
+            if(!DeathProtection.restore(p,Math.max(1,p.getMaxHealth()*.05F))){
+                power.addBiomass(cost);
+                return false;
+            }
+            var carrier=com.codex.blacklight.city.HydraTransport.carrier(p);
+            if(carrier!=null)carrier.abortTransport(p);
+        }
         String oldPower=power.getActivePower().id(),shell="";
         if(!fatal){
             long now=p.level().getGameTime();
@@ -104,7 +112,7 @@ public final class BiomassSystem {
         power.activate(PowerForm.NONE);power.setDisguised(false);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.UTILITY_POWERS,0);
         p.stopRiding();p.stopUsingItem();p.getAbilities().flying=false;p.onUpdateAbilities();p.setSprinting(false);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
-        if(fatal){p.setHealth(Math.max(1,p.getMaxHealth()*.05F));p.clearFire();p.invulnerableTime=40;}
+        if(fatal){p.clearFire();p.invulnerableTime=40;}
         p.getPersistentData().remove("blacklightSlimeTrail");
         if(!fatal){
             TOGGLE_AT.put(p,p.level().getGameTime());
