@@ -6,6 +6,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Support under the actual skin footprint, including a slab touched only by an edge. */
 final class RagdollTerrainSupport {
+    /** A downward probe that starts inside a wall reports UP too. That is not support;
+     * the connected-skin pass must clear the overlap without climbing the column. */
+    static boolean topSurface(net.minecraft.world.phys.BlockHitResult hit) {
+        return !hit.isInside() && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK
+                && hit.getDirection()==net.minecraft.core.Direction.UP;
+    }
+
     /** Clear a shallow side contact before interpreting the block as support.
      * Lifting first turns a toe barely across a slab edge into a whole-body hop. */
     static Vec3 settle(List<Vec3> quads,List<AABB> terrain){

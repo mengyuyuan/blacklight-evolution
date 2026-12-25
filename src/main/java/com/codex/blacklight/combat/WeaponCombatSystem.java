@@ -1114,6 +1114,17 @@ public final class WeaponCombatSystem {
             }
             if(accepted){
                 LAST_CONTACT.put(v,new LastContact(p.getUUID(),p.level().getGameTime()));
+                // Cosmetic only: damage is already resolved. Never widen attack reach or turn a
+                // pounce, a fist or an unrelated digit into a cutting edge.
+                if(s.move.form==PowerForm.CLAWS && cut.contacts().isEmpty() && v.isDeadOrDying()
+                        && s.move!=WeaponMove.CLAW_POUNCE && cutting.sharp()){
+                    var edge=cutting.pressedClaw(p,v,oldVictim,impact);
+                    if(edge.severMask()!=0){
+                        cut=edge.stroke(s.cutStroke);
+                        impact=cut;
+                        com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Claw bevel contact move={} id={} edges={}",s.move.id,v.getId(),edge.contacts().size());
+                    }
+                }
                 s.hit.add(v.getUUID());if(close)s.closeSweepHits.put(v.getUUID(),pulse);
                 if(cutting.sharp()&&cutting.kind()!=WeaponCutContact.Kind.BLUNT && !WeaponCutContact.waistFinisher(s.move,v)){
                     var edges=new HashSet<String>();for(var c:cut.contacts())edges.add(c.region()+":"+c.edge());
