@@ -25,6 +25,15 @@ public final class AirDescent {
         return new Vec3(v.x * carry,y,v.z * carry);
     }
 
+    // While holding a short dive, the player keeps falling. Commit before the
+    // remaining drop is too small to close the horizontal gap. The normal
+    // release path still decides charge, visibility, collision and damage.
+    static boolean lastDiveWindow(WeaponMove move, Vec3 delta, double fallY) {
+        if (!move.divingStrike() || fallY >= 0 || !inReach(delta)) return false;
+        double margin = .55 + .60 * delta.horizontalDistance() + Math.min(.65, -2 * fallY);
+        return -delta.y <= margin;
+    }
+
     /** Enter the actual sweep above the target, before an ordinary pursuit would brake. */
     static boolean inReach(Vec3 delta) {
         return delta.horizontalDistanceSqr() <= 3.25*3.25 && delta.y <= .55;

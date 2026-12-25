@@ -128,9 +128,20 @@ public final class NativeRootMotion {
         // Radial spacing alone can overlap the corners of two axis-aligned bodies on a diagonal dash.
         var body=player.getBoundingBox();
         var obstacle=target.getBoundingBox().inflate(body.getXsize()*.5+.01,body.getYsize()*.5,body.getZsize()*.5+.01);
-        var center=body.getCenter();
-        if(obstacle.contains(center))return limited;
-        return obstacle.clip(center,center.add(limited)).map(hit->hit.subtract(center)).orElse(limited);
+        return stopAtBody(obstacle,body.getCenter(),limited);
+    }
+
+    static Vec3 stopAtBody(net.minecraft.world.phys.AABB obstacle,Vec3 center,Vec3 step) {
+        // A ray beginning on the previous tick's contact plane has no entry hit.
+        // Keep sliding and retreat, but drop the component pushing into the nearest face.
+        double west=center.x-obstacle.minX, east=obstacle.maxX-center.x;
+        double north=center.z-obstacle.minZ, south=obstacle.maxZ-center.z;
+        double x=Math.min(west,east), z=Math.min(north,south);
+        if (center.y>obstacle.minY && center.y<obstacle.maxY && x>=-1e-7 && z>=-1e-7) {
+            if (x<z) return (west<east ? step.x>0 : step.x<0) ? new Vec3(0,step.y,step.z) : step;
+            return (north<south ? step.z>0 : step.z<0) ? new Vec3(step.x,step.y,0) : step;
+        }
+        return obstacle.clip(center,center.add(step)).map(hit->hit.subtract(center)).orElse(step);
     }
 
     public static float weaponClock(int elapsedTick,float offset,float transition) {

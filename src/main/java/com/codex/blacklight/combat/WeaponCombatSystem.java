@@ -518,7 +518,9 @@ public final class WeaponCombatSystem {
                         p.getX(),p.getEyeY()-.35,p.getZ(),10,.35,.25,.35,.04);
                 PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CHARGE_SURGE,.82F));
             }
-            if(AirDescent.release(s.move,s.released,p.onGround(),full,t,minimum)){
+            boolean commitDive=s.gathering && s.target!=null && !s.released && !p.onGround()
+                    && AirDescent.lastDiveWindow(s.move,s.aimPoint(p).subtract(p.position()),s.ballisticY);
+            if(commitDive || AirDescent.release(s.move,s.released,p.onGround(),full,t,minimum)){
                 var move=s.move;
                 float releaseTime=charge.releaseTime();
                 if(full&&charge.chargedMove().isPresent()){
@@ -646,7 +648,7 @@ public final class WeaponCombatSystem {
                     s.landed=p.tickCount;s.clipOffset=impact;s.started=p.tickCount-Math.round(impact*20);
                     if (plunge) {
                         s.soundedStroke=0;
-                        s.groundEffect=CombatImpactEffects.ground(p,s.move,s.direction,diveHeightScale(p,s));
+                        if(!s.groundEffect)s.groundEffect=CombatImpactEffects.ground(p,s.move,s.direction,diveHeightScale(p,s));
                         if (!currentSession(p,s))return;
                     }
                     p.setDeltaMovement(0,plunge?AirDescent.settle(s.ballisticY):0,0);p.hurtMarked=true;
@@ -1260,11 +1262,15 @@ public final class WeaponCombatSystem {
                     if(!s.lifted){s.lifted=true;p.setOnGround(false);p.setDeltaMovement(s.direction.scale(.12).add(0,.72,0));p.hurtMarked=true;}
                 }else if(!resistsControl&&!CombatTargeting.anchoredBody(v)&&(s.move.quake()||s.move.airCombo())){v.setDeltaMovement(v.getDeltaMovement().add(0,s.move==WeaponMove.AIR_AUTO4?-.6:.3,0));v.hurtMarked=true;}
                 var push=s.move.quake()?v.position().subtract(p.position()).multiply(1,0,1).normalize():s.direction;
-                if(s.move==WeaponMove.HAMMER_DROP && s.landed>=0 && !s.groundEffect){
+                // The final downward sweep can hit just before the ground flag arrives.
+                // Require the struck body's actual supporting surface, and consume it once.
+                if(s.move==WeaponMove.HAMMER_DROP && !s.groundEffect
+                        && (s.landed>=0 || Math.abs(p.getY()-v.getY())<=.16)){
                     var foot=v.position();
                     var floor=p.level().clip(new net.minecraft.world.level.ClipContext(foot.add(0,.16,0),foot.add(0,-.26,0),
                             net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
-                    if(CombatImpactEffects.ground(p,s.move,floor,diveHeightScale(p,s))){
+                    if((s.landed>=0 || Math.abs(p.getY()-floor.getLocation().y)<=.08)
+                            && CombatImpactEffects.ground(p,s.move,floor,diveHeightScale(p,s))){
                         s.groundEffect=true;
                         s.hammerFloor=floor.getLocation();
                     }
