@@ -55,9 +55,9 @@ public final class SkillImpact {
             pulse(owner,point,Effect.GROUND_SPIKE,1.32F);
         } else if (kind == 1) {
             if (flesh) ModWeaponSounds.spatial(owner,"consume.tear",point,.78F,1.07F);
-            pulse(owner,point,Effect.WHIP_RETURN_SNAP,1.14F);
+            pulse(owner,point,Effect.WEB_PULL,1.14F);
         } else if (kind == 2) {
-            pulse(owner,point,Effect.UPPERCUT_LAUNCH,1.1F);
+            pulse(owner,point,Effect.WAVE_LIFT,1.1F);
         }
     }
 
@@ -65,22 +65,44 @@ public final class SkillImpact {
         ModWeaponSounds.spatial(owner,"skill.tendril",center,.76F,1.10F);
         if (!connected) return;
         ModWeaponSounds.spatial(owner,"consume.cleave",center,1.02F,.96F);
-        pulse(owner,center,Effect.HAMMER_IMPACT,1.08F);
+        pulse(owner,center,Effect.HOST_RUPTURE,1.08F);
     }
 
     /** Repeated web pressure can be heard locally. Only the first actual squeeze tugs the camera. */
     public static void squeeze(ServerPlayer owner, Vec3 center, int hurt, boolean first) {
         if (owner == null || hurt <= 0) return;
         ModWeaponSounds.spatial(owner,first?"consume.crush":"consume.grip",center,first?.89F:.36F,first?.99F:1.07F);
-        if (first) pulse(owner,center,Effect.WHIP_RETURN_SNAP,.49F + .06F*accents(hurt));
+        if (first) pulse(owner,center,Effect.WEB_PULL,.49F + .06F*accents(hurt));
+    }
+
+    /** Reuse the normal tissue receipt. Tension and release have opposite directions.
+     * A web is distinct from a second weapon swing, even if the player is already attacking. */
+    static Vec3 strandAxis(Vec3 anchor, Vec3 receiver, boolean snap) {
+        Vec3 inward=anchor.subtract(receiver);
+        if(inward.lengthSqr()<1.e-6)inward=new Vec3(0,1,0);
+        return inward.normalize().scale(snap?-1:1);
+    }
+
+    public static void strand(ServerPlayer owner, net.minecraft.world.entity.LivingEntity target,
+                              Vec3 anchor, boolean snap, int tier) {
+        var box=target.getBoundingBox();
+        Vec3 receiver=box.getCenter();
+        Vec3 point=box.clip(anchor,receiver).orElse(receiver);
+        var axis=strandAxis(anchor,receiver,snap);
+        float size=snap ? tier>=3 ? 1.65F : tier==2 ? 1.38F : .92F : tier>=2 ? .85F : .58F;
+        var style=snap ? com.codex.blacklight.infection.InfectedAttackStyle.BURST :
+                com.codex.blacklight.infection.InfectedAttackStyle.TEAR;
+        PlayerHitEffects.surface(owner,target,style,size,FleshStrike.GENERIC,false,point,axis,0);
     }
 
     public static void snap(ServerPlayer owner, Vec3 center, int hurt, boolean bomb, int tier) {
         if (owner == null) return;
-        ModWeaponSounds.spatial(owner,"consume.tear",center,hurt==0?.39F:.85F,bomb?1.14F:1.06F);
-        if (hurt <= 0) return;
-        ModWeaponSounds.spatial(owner,bomb?"consume.finish":"consume.dent",center,tier>=2?.9F:.62F,bomb?.95F:1.09F);
-        pulse(owner,center,bomb?Effect.HAMMER_SLAM:Effect.WHIP_SNAP,
+        if (hurt <= 0) {
+            ModWeaponSounds.spatial(owner,"consume.lash_recoil",center,.33F,1.04F);
+            return;
+        }
+        ModWeaponSounds.spatial(owner,bomb?"consume.finish":"consume.tear",center,tier>=2?.93F:.69F,bomb?.98F:1.05F);
+        pulse(owner,center,bomb?Effect.REMOTE_SLAM:Effect.WEB_TEAR,
                 (bomb?1.10F:tier>=2?.84F:.50F)+.09F*accents(hurt));
     }
 }

@@ -1,5 +1,7 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.combat.GuardContact;
+
 import com.codex.blacklight.combat.BioBombBeat;
 import com.codex.blacklight.combat.SkillImpact;
 import com.codex.blacklight.combat.CombatTargeting;
@@ -131,6 +133,7 @@ public final class TendrilWebEntity extends Entity {
         return true;
     }
     private boolean snapped;
+    private boolean tensionSound;
     private int lastSqueeze = -1;
 
     public TendrilWebEntity(EntityType<? extends TendrilWebEntity> type, Level level) {
@@ -306,9 +309,12 @@ public final class TendrilWebEntity extends Entity {
         if (bioBomb && tickCount == 6 && (!victims.isEmpty() || hasWall())) {
             ModWeaponSounds.spatial(owner, "consume.tear", center, .78F, 1.23F);
         }
-        if (tickCount == 1 && owner != null && !bioBomb) {
-            ModWeaponSounds.spatial(owner, "skill.tendril", center, tier >= 2 ? 1.0F : 0.72F, tier >= 2 ? 0.88F : 1.15F);
-            ModWeaponSounds.spatial(owner, "consume.tear", center, 0.60F, 1.05F);
+        // After the lash, wait for an actual anchor. A wall strains without a flesh cue.
+        if (!bioBomb && !tensionSound && tickCount>=3 && tickCount<maxLife()
+                && (!victims.isEmpty() || hasWall())) {
+            tensionSound=true;
+            ModWeaponSounds.spatial(owner, victims.isEmpty() ? "consume.grip" : "skill.tendril",
+                    center, victims.isEmpty() ? .39F : tier>=2 ? .73F : .46F, tier>=2 ? .97F : 1.06F);
         }
 
         int bunchedCount = 0;
@@ -353,8 +359,8 @@ public final class TendrilWebEntity extends Entity {
                 float tickDmg = CombatScale.weaponContact(victim,
                         owner != null ? SymbioteCharm.attackBase(owner, rawDmg) : rawDmg);
                 var dmgSrc = owner != null ? serverLevel.damageSources().playerAttack(owner) : serverLevel.damageSources().magic();
-                if (victim.hurt(dmgSrc, tickDmg) && owner != null && PlayerHitEffects.fleshBody(victim)) {
-                    PlayerHitEffects.emit(owner, victim, InfectedAttackStyle.TEAR, tier >= 2 ? 0.85F : 0.58F, WeaponCutContact.Report.NONE);
+                if (GuardContact.direct(victim,dmgSrc,tickDmg)==GuardContact.BODY && owner != null && PlayerHitEffects.fleshBody(victim)) {
+                    SkillImpact.strand(owner,victim,bundleCenter,false,tier);
                 }
             }
         }
@@ -365,7 +371,7 @@ public final class TendrilWebEntity extends Entity {
             for (LivingEntity bVictim : bunched) {
                 float crushDmg = CombatScale.weaponContact(bVictim,
                         owner != null ? SymbioteCharm.attackBase(owner, HellerWeaponRules.BIO_BOMB_CRUSH_DAMAGE) : HellerWeaponRules.BIO_BOMB_CRUSH_DAMAGE);
-                if (!bVictim.hurt(dmgSrc, crushDmg)) continue;
+                if (GuardContact.direct(bVictim,dmgSrc,crushDmg)!=GuardContact.BODY) continue;
                 crushed++;
                 if (owner != null && PlayerHitEffects.fleshBody(bVictim)) {
                     PlayerHitEffects.emit(owner, bVictim, InfectedAttackStyle.TEAR, 1.05F, WeaponCutContact.Report.NONE);
@@ -404,14 +410,8 @@ public final class TendrilWebEntity extends Entity {
             serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
                     tier >= 2 ? 16 : 8, radius * 0.25, radius * 0.20, radius * 0.25, 0.04);
         }
-        if (tickCount > 1 && tickCount < maxLife() && (bioBomb ? tickCount == maxLife() - 8 && (!victims.isEmpty() || hasWall()) : tickCount % 8 == 0)) {
-            if (owner != null) {
-                ModWeaponSounds.spatial(owner, "consume.tear", center, tier >= 2 ? 0.65F : 0.42F,
-                        0.78F + (float) tickCount / maxLife() * 0.42F);
-            } else {
-                serverLevel.playSound(null, center.x, center.y, center.z, SoundEvents.NETHER_WART_BREAK, SoundSource.PLAYERS,
-                        0.45F, 0.72F + (float) tickCount / maxLife() * 0.35F);
-            }
+        if (bioBomb && tickCount == maxLife()-8 && (!victims.isEmpty() || hasWall())) {
+            ModWeaponSounds.spatial(owner, "consume.grip", center, .48F, 1.03F);
         }
 
         if (tickCount >= maxLife() && !snapped) {
@@ -496,20 +496,20 @@ public final class TendrilWebEntity extends Entity {
         for (LivingEntity victim : victims) {
             float base = owner != null ? SymbioteCharm.attackBase(owner, snapDamage) : snapDamage;
             float finalDamage = CombatScale.weaponContact(victim, base);
-            boolean connected = victim.hurt(dmgSrc, finalDamage);
+            boolean connected = GuardContact.direct(victim,dmgSrc,finalDamage)==GuardContact.BODY;
             if (connected) confirmed++;
 
-            if (victim.isDeadOrDying() && RagdollImpact.supportedBody(victim)) {
+            if (connected && victim.isDeadOrDying() && RagdollImpact.supportedBody(victim)) {
                 ModAttachments.setData(victim, ModAttachments.DISMEMBER,
                         ModAttachments.getData(victim, ModAttachments.DISMEMBER) | WeaponDismemberment.MESH_CUT);
             }
             if (connected && owner != null && PlayerHitEffects.fleshBody(victim)) {
-                PlayerHitEffects.emit(owner, victim, InfectedAttackStyle.BURST, tier >= 3 ? 1.65F : tier == 2 ? 1.38F : 0.92F, WeaponCutContact.Report.NONE);
+                SkillImpact.strand(owner,victim,center,true,tier);
             }
 
             boolean boss = CombatTargeting.anchoredBody(victim)
                     || (victim instanceof BlacklightInfectedHost host && host.giantBoss());
-            if (!boss && !ConsumeSystem.grappleProtected(victim)) {
+            if (!boss && !ConsumeSystem.grappleProtected(victim) && (connected || !(victim instanceof net.minecraft.world.entity.player.Player))) {
                 Vec3 out = victim.position().subtract(center);
                 Vec3 flat = new Vec3(out.x, 0.0, out.z);
                 Vec3 pushDir = flat.lengthSqr() > 1.0E-4 ? flat.normalize() : new Vec3(0, 0, 1);
@@ -529,11 +529,11 @@ public final class TendrilWebEntity extends Entity {
             level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
                     24, .49, .41, .49, .19);
         } else {
-            if (tier >= 2) {
+            if (tier >= 2 && confirmed>0) {
                 level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y, center.z, 3, 0.4, 0.4, 0.4, 0.05);
             }
             level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
-                    tier >= 2 ? 42 : 20, radius * 0.38, radius * 0.28, radius * 0.38, 0.14);
+                    confirmed==0 ? 6 : tier >= 2 ? 24 : 14, radius * 0.38, radius * 0.28, radius * 0.38, 0.14);
             if (confirmed > 0) level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, center.x, center.y, center.z,
                     tier >= 2 ? 16 : 8, radius * 0.25, 0.6, radius * 0.25, 0.18);
         }

@@ -61,6 +61,12 @@ public enum HullImpact {
         };
     }
 
+    /** Shared aerial and unarmed clips can be played with a different equipped form. */
+    public boolean matches(WeaponMove move) {
+        if (move == null || thrown() || this == BLAST || this == SPIKE) return false;
+        return move.shared() || this == of(move.form) || this == FIST && of(move.form) == MUSCLE;
+    }
+
     public static boolean brace(WeaponMove move) {
         if (move == null) return false;
         return switch (move.uncharged()) {
@@ -191,11 +197,10 @@ public enum HullImpact {
         if (event.valid()) PacketDistributor.sendToPlayersNear(level, null, point.x, point.y, point.z, 80, event);
         ContactAudio.hull(player,this,point,n,travel,size,first,this.pitch,ExternalHull.timber(hull));
         if (thrown()) {
-            double distance = player.position().distanceTo(point);
-            float gain = (float)(Math.min(1.18, size * .78) * Math.max(.18, 1-distance/56));
-            var effect = this == THROWN_BODY ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT
-                    : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_IMPACT;
-            PacketDistributor.sendToPlayer(player, new com.codex.blacklight.network.PhysicalFeedbackPayload(effect,gain));
+            // This may arrive during the next (unrelated) hand strike.
+            var effect = this == THROWN_BODY ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HULL_BODY
+                    : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HULL_BLOCK;
+            SkillImpact.pulse(player,point,effect,Math.min(1.18F,size*.78F));
         }
         return true;
     }

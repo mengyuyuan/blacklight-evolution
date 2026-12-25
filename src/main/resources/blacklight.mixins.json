@@ -90,6 +90,7 @@
     "BlacklightEntityAttachmentMixin"
   ],
   "client": [
+    "client.CombatSamplesMixin",
     "client.HeavySlowMotionTimerMixin",
     "client.PostChainAccess",
     "client.OptionalEpicFightPlayerRenderMixin",
@@ -122,6 +123,7 @@
     "client.PrototypeVehiclePickMixin",
     "client.OptionalMcaNativeBodyMixin",
     "client.OptionalPhysicsDeathMixin",
+    "client.OptionalPhysicsDebrisAudioMixin",
     "client.AudioEventMixin",
     "client.NativePlayerModelOwnershipMixin",
     "client.PrototypeBodyYawMixin",

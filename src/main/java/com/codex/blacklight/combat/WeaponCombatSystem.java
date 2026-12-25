@@ -48,7 +48,11 @@ public final class WeaponCombatSystem {
         final Set<UUID> attemptedHulls = new HashSet<>();
         final BossHitWindow bossHits = new BossHitWindow();
         final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;
+        int brakeAt,carry;
+        boolean airborneBrake;
+        int inputAge(ServerPlayer p) {return CombatCadence.inputAge(p.tickCount-started,brakeAt,carry);}
         int soundedStroke=-1;
+        boolean feedbackSent;
         final StrokeSound surfaceSound=new StrokeSound();
         boolean charging,released,queuedHeld,tookOff,lifted,impactEffect,groundEffect,locked;
         WeaponMove.Input input,queued,early;boolean earlyHeld,fullyCharged;int landed=-1,contact=-1,flight=-1,travelStarted,travelBudget,stuckTicks;boolean pounceCommitted,traveling;float chargePower;double travelSpeed;Vec3 lastTargetPosition;
@@ -96,7 +100,7 @@ public final class WeaponCombatSystem {
     public static boolean cancelableRecovery(ServerPlayer p){
         var s=ACTIVE.get(p);
         if(!canExit(s)||s.hitstop>0)return false;
-        int t=p.tickCount-s.started;
+        int t=s.inputAge(p);
         return t>=s.move.evadeRecoveryTick()&&!finishingDashStep(s,t);
     }
     public static void queueEvade(ServerPlayer p,boolean air,float yaw){
@@ -104,12 +108,12 @@ public final class WeaponCombatSystem {
         if(!canExit(s)||!Float.isFinite(yaw)||!canRequest(p))return;
         // Air specials still require a deliberate press after travel and rake have finished.
         if(s.move.aerial()&&!s.move.airCombo())return;
-        int t=p.tickCount-s.started;
+        int t=s.inputAge(p);
         if(!CombatCadence.canBuffer(t,s.move.evadeRecoveryTick(),CombatCadence.EVADE_BUFFER))return;
         s.evadeAt=t;s.evadeAir=air;s.evadeYaw=yaw;
     }
     private static void queueJump(ServerPlayer p,Session s){
-        int t=p.tickCount-s.started;
+        int t=s.inputAge(p);
         if(canExit(s)&&CombatCadence.canBuffer(t,s.move.evadeRecoveryTick(),CombatCadence.jumpBuffer(s.move,s.queued!=null))){
             s.jumpAt=t;s.evadeAt=-1;
         }
@@ -205,7 +209,7 @@ public final class WeaponCombatSystem {
         if(active!=null){
             var followUp=active.move.followUp(input,state.getActivePower(),!p.onGround(),p.isSprinting());
             if(followUp!=null&&(!active.charging||active.released))active.evadeAt=-1;
-            if((!active.charging||active.released)&&followUp!=null&&p.tickCount-active.started>=active.move.comboBufferTick()){
+            if((!active.charging||active.released)&&followUp!=null&&active.inputAge(p)>=active.move.comboBufferTick()){
                 active.early=null;active.queued=input;active.queuedHeld=held;
                 queueTarget(p,active,followUp);
             }else if(followUp!=null&&(!active.charging||active.released)){
@@ -664,9 +668,7 @@ public final class WeaponCombatSystem {
                     com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(),p,center);
                     if(blockHit.getType()==HitResult.Type.BLOCK){
                         ContactAudio.terrain(p,s.form,blockHit,look,1,.9,1,false);
-                        com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.55F,.97F);
                     }
-                    com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.85F));
                 }
             }
         }else {
@@ -685,15 +687,19 @@ public final class WeaponCombatSystem {
             }
         }
         if(!currentSession(p,s))return;
-        // For a downpunch resolve plate contact before scheduling a floor
-        // strike on the same tick. Quakes and dedicated landing moves keep their own sweep.
+        // Resolve the receiver first. The last falling interval can end at the
+        // exclusive end of the damage window, particularly on the fourth punch.
         if (HullImpact.brace(s.move) && !s.hammerOnPlate && !s.groundEffect
-                && s.move.groundImpactTick()>=0 && t>=s.move.groundImpactTick()) {
-            s.groundEffect=CombatImpactEffects.ground(p,s.move,s.direction,diveHeightScale(p,s));
+                && s.hit.isEmpty() && !s.surfaceSound.wall() && t>=s.move.start && t<=s.move.end) {
+            var floor=HammerStroke.contact(p,s.move,t,s.clipOffset,safeFeet(p,s),s.previousYaw,s.yaw);
+            if(floor!=null)s.groundEffect=CombatImpactEffects.ground(p,s.move,floor,diveHeightScale(p,s));
         }
         s.previousFeet=p.position();s.previousYaw=s.yaw;rememberTargets(p,s);
         // Let the contact frame and its hold finish before handing off the actor.
         if(s.hitstop>0)return;
+        // The sweep and root used clip time. All hand-offs use the original input timeline.
+        t=s.inputAge(p);
+        if(s.carry>0&&t<=s.brakeAt)return;
         if(s.early!=null&&s.queued==null&&t>=s.move.comboBufferTick()){
             var followUp=s.move.followUp(s.early,s.form,!p.onGround(),p.isSprinting());
             if(followUp!=null){s.queued=s.early;s.queuedHeld=s.earlyHeld;queueTarget(p,s,followUp);}
@@ -772,17 +778,28 @@ public final class WeaponCombatSystem {
     private static volatile boolean actorHitstop=true;
     /** Tick-exact GameTests that predate hitstop disable the actor freeze; hitstop has its own test. */
     public static boolean actorHitstop(boolean enabled){boolean old=actorHitstop;actorHitstop=enabled;return old;}
-    private static void beginHitstop(ServerPlayer p,Session s,int ticks){
-        if(!actorHitstop||ticks<=0||s.hitstop>0||s.traveling||s.charging||s.mobilityStarted>=0)return;
+    private static void plantFeet(ServerPlayer p,boolean held){
+        var v=p.getDeltaMovement();
+        p.setDeltaMovement(0,p.onGround()?v.y:0,0);
+        if(held)p.fallDistance=0;
+        p.hurtMarked=true;
+    }
+    private static void beginHitstop(ServerPlayer p,Session s,int budget,boolean pvp){
+        if(!actorHitstop||budget<=0||s.hitstop>0||s.traveling||s.charging||s.mobilityStarted>=0)return;
         var old=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL);if(old.spec()!=s.move||old.attackPose()>=0)return;
         var sample=com.codex.blacklight.animation.WeaponMotionClock.sample(old,p.level().getGameTime());if(sample==null)return;
+        int ticks=CombatCadence.brake(s.move,budget,s.fullyCharged,pvp);
+        s.brakeAt=p.tickCount-s.started;
+        s.carry=budget-ticks;
+        if(ticks==0)return;
+        s.airborneBrake=!pvp&&!p.onGround();
         s.hitstop=ticks;s.hitstopHeld=0;s.hitstopStarted=old.started();
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),old.yaw(),false,old.clipOffset(),old.targetId(),old.travelPose(),sample.seconds()));
-        var v=p.getDeltaMovement();p.setDeltaMovement(0,p.onGround()?v.y:0,0);p.hurtMarked=true;
+        if(!s.airborneBrake)plantFeet(p,false);
     }
     private static boolean tickHitstop(ServerPlayer p,Session s){
         s.hitstop--;s.hitstopHeld++;s.started++;
-        var v=p.getDeltaMovement();p.setDeltaMovement(0,p.onGround()?v.y:0,0);p.fallDistance=0;p.hurtMarked=true;
+        if(!s.airborneBrake)plantFeet(p,true);
         if(s.hitstop>0)return true;
         var old=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL);
         if(old.spec()==s.move){
@@ -858,10 +875,16 @@ public final class WeaponCombatSystem {
             next=AirComboControl.advance(delta,s.direction,s.pursuitTravel,
                     CombatMotion.speed(s.move,s.chargePower),s.move.start-tick);
             s.pursuitTravel+=next.length();
+            if(lift && !(s.target instanceof Player)){
+                var coast=AirComboControl.coast(p.getDeltaMovement(),s.target.position().subtract(p.position()),false);
+                next=new Vec3(coast.x,next.y,coast.z);
+            }
         }else{
             if(!flight && (!s.confirmed || tick>s.move.end+2))return;
             if(flight && s.focus()==null)return; // The shared wing brake owns an empty swing.
-            next=AirComboControl.release(p.getDeltaMovement(),flight,s.move==WeaponMove.AIR_AUTO4);
+            if(s.confirmed && s.focus()!=null && !(s.focus() instanceof Player))
+                next=AirComboControl.coast(p.getDeltaMovement(),s.focus().position().subtract(p.position()),s.move==WeaponMove.AIR_AUTO4);
+            else next=AirComboControl.release(p.getDeltaMovement(),flight,s.move==WeaponMove.AIR_AUTO4);
         }
         p.setDeltaMovement(next);
         if(flight)p.resetFallDistance();
@@ -1098,13 +1121,16 @@ public final class WeaponCombatSystem {
             boolean ownPrevious=!bossRules&&last!=null&&last.owner.equals(p.getUUID())&&p.level().getGameTime()-last.time<=10;
             if(ownPrevious)v.invulnerableTime=0;
             float healthBefore=v.getHealth();
-            float guardBefore=shieldPoints(v);
             float contactDamage=com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge));
-            boolean accepted=v instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()
-                    ?hydra.hurtAt(p.damageSources().playerAttack(p),contactDamage,hydraHit)
-                    :v instanceof com.codex.blacklight.entity.EncounterMob encounter
-                    ?encounter.hurtWeapon(p.damageSources().playerAttack(p),contactDamage,cut,box->!cutting.sharp()&&bounds!=null&&meleeContact(p,s,box,box,bounds))
-                    :com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,p.damageSources().playerAttack(p),contactDamage);
+            var source=p.damageSources().playerAttack(p);
+            GuardContact result;
+            if (v instanceof AnimatedHurtBody hydra && hydra.animatedHurtBody())
+                result=GuardContact.resolve(hydra.hurtAt(source,contactDamage,hydraHit),null);
+            else if (v instanceof com.codex.blacklight.entity.EncounterMob encounter)
+                result=GuardContact.resolve(encounter.hurtWeapon(source,contactDamage,cut,
+                        box->!cutting.sharp()&&bounds!=null&&meleeContact(p,s,box,box,bounds)),null);
+            else result=GuardContact.weapon(v,source,contactDamage);
+            boolean accepted=result==GuardContact.BODY;
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Weapon contact move={} victim={} id={} accepted={} health={} -> {} cuts={} meshContacts={} preciseTail={}",s.move.id,v.getType().getDescriptionId(),v.getId(),accepted,healthBefore,v.getHealth(),cut.contacts().size(),impact.contacts().size(),preciseOnly);
             if(accepted && hydraHit!=null && v instanceof com.codex.blacklight.entity.EncounterMob boss
                     && boss.goddess.active() && s.move.aerialHeavy())boss.goddess.aerialImpact(hydraHit);
@@ -1114,7 +1140,8 @@ public final class WeaponCombatSystem {
             if(!currentSession(p,s))return;
             // A completely absorbed contact is still a contact. Do not re-charge the same
             // shield for every frame of the sweep, or fall back to a ranged tendril cast.
-            if(!accepted && shieldPoints(v)<guardBefore) {
+            if(result==GuardContact.SHIELD) {
+                blockedContact(p,s);
                 s.hit.add(v.getUUID());
                 if(close)s.closeSweepHits.put(v.getUUID(),pulse);
                 if(s.move.form==com.codex.blacklight.power.PowerForm.TENDRILS)s.impactEffect=true;
@@ -1162,7 +1189,7 @@ public final class WeaponCombatSystem {
             WeaponImpact.apply(p,v,s.move,push,first,s.heldCharge,impact,s.fullyCharged,s.beat);
                 if(!currentSession(p,s))return;
                 if(first)beginHitstop(p,s,CombatCadence.actorHold(s.move.form,ImpactTier.of(s.move),s.beat,
-                        s.fullyCharged,v.isDeadOrDying(),v instanceof Player));
+                        s.fullyCharged,v.isDeadOrDying(),v instanceof Player),v instanceof Player);
                 if(s.move.form==com.codex.blacklight.power.PowerForm.HAMMERFISTS&&!s.move.quake()&&!s.impactEffect){
                     s.impactEffect=true;hammerSplash(p,s,v);
                 }
@@ -1180,13 +1207,9 @@ public final class WeaponCombatSystem {
                         if(s.move==WeaponMove.TENDRIL_BLACK_HOLE||s.move==WeaponMove.TENDRIL_AIR_WEB||s.fullyCharged){
                             s.impactEffect=true;
                             com.codex.blacklight.entity.TendrilWebEntity.createBlackHole(p.serverLevel(),p,v);
-                            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",vc,.98F,.88F);
-                            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.90F));
                         } else if(crossTear){
                             s.impactEffect=true;
                             com.codex.blacklight.entity.TendrilWebEntity.createCrossTear(p.serverLevel(),p,v);
-                            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",vc,.85F,1.02F);
-                            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.80F));
                         } else if(s.move==WeaponMove.TENDRIL_SLASH_1||s.move==WeaponMove.TENDRIL_SLASH_2){
                             s.impactEffect=true;
                             com.codex.blacklight.entity.TendrilWebEntity.createSnare(p.serverLevel(),p,v);
@@ -1208,14 +1231,23 @@ public final class WeaponCombatSystem {
         }
     }
 
+    /** A target, hull and floor can all resolve for the same committed stroke. */
+    static void feedback(ServerPlayer player, WeaponMove move, PhysicalFeedbackPayload payload) {
+        var session=ACTIVE.get(player);
+        if (session!=null && session.move==move) {
+            if (session.feedbackSent) return;
+            session.feedbackSent=true;
+        }
+        if (move==WeaponMove.TENDRIL_BLACK_HOLE || move==WeaponMove.TENDRIL_AIR_WEB || move==WeaponMove.TENDRIL_CROSS_TEAR)
+            payload=new PhysicalFeedbackPayload(payload.effect(),Math.min(.28F,payload.intensity()));
+        PacketDistributor.sendToPlayer(player,payload);
+    }
+
     static boolean audibleFloor(ServerPlayer player,WeaponMove move){
         if(!HullImpact.brace(move))return true;
         var session=ACTIVE.get(player);
         if(session==null||session.move!=move)return true;
-        if(!session.hit.isEmpty()||session.hammerOnPlate||session.surfaceSound.wall())return false;
-        // A recovery fallback may still drive the existing particles. It isn't a new audible hit.
-        var lowest=move.contactBounds(move.groundImpactTick());
-        return lowest!=null&&lowest.minUp()<=.18;
+        return session.hit.isEmpty()&&!session.hammerOnPlate&&!session.surfaceSound.wall();
     }
 
     private static boolean confirmContact(ServerPlayer p, Session s) {
@@ -1239,13 +1271,12 @@ public final class WeaponCombatSystem {
         if (confirmContact(p, s)) {
             var tier = ImpactTier.of(s.move);
             var cue = WeaponImpact.feedbackPayload(s.form, s.move, tier, s.move.quake(), s.fullyCharged);
-            if (cue != null) PacketDistributor.sendToPlayer(p, cue);
-            beginHitstop(p, s, HullImpact.hold(s.form, tier, s.beat, s.fullyCharged));
+            if (cue != null) feedback(p,s.move,cue);
+            beginHitstop(p, s, HullImpact.hold(s.form, tier, s.beat, s.fullyCharged), false);
         }
         if (s.form == PowerForm.TENDRILS && (web || s.fullyCharged) && !s.webOnHull) {
             s.impactEffect = s.webOnHull = true;
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(), p, point);
-            com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", point, .95F, .86F);
         }
     }
 
@@ -1255,8 +1286,12 @@ public final class WeaponCombatSystem {
         return hit.getLocation().add(towardEye.normalize().scale(Math.min(.82,towardEye.length())));
     }
 
-    private static float shieldPoints(LivingEntity target) {
-        return target instanceof ServerPlayer player ? ModAttachments.getData(player, ModAttachments.UTILITY_STATE).shield() : 0;
+    private static void blockedContact(ServerPlayer p,Session s) {
+        // A real guard spends shield points. It catches the striking hand, but grants
+        // no flesh hit, combo beat, damage, new freeze or extra shield charge.
+        if (s.feedbackSent) return;
+        var cue=WeaponImpact.feedbackPayload(s.form,s.move,ImpactTier.of(s.move),s.move.quake(),s.fullyCharged);
+        if(cue!=null)feedback(p,s.move,new PhysicalFeedbackPayload(cue.effect(),.41F));
     }
 
     private static void launchRangedBlackHole(ServerPlayer p, Session s) {
@@ -1301,27 +1336,23 @@ public final class WeaponCombatSystem {
         }
 
         s.impactEffect = true;
-        Vec3 impactPos;
         if (best != null && best.isAlive()) {
-            impactPos = CombatTargeting.multipart(best)?picked.match().point():best.getBoundingBox().getCenter();
             float dmg = com.codex.blacklight.power.CombatScale.weaponContact(best, s.move.contactDamage(p, s.form, s.heldCharge));
-            float guardBefore=shieldPoints(best);
             if (BossSkillDamage.applies(best) && !s.bossHits.claim(best.getUUID())) return;
-            boolean landed=com.codex.blacklight.compat.ParasiteSupremacy.hurt(best,p.damageSources().playerAttack(p),dmg);
-            if(!currentSession(p,s) || !landed && shieldPoints(best)<guardBefore)return;
-            if (landed) {
+            var landed=GuardContact.weapon(best,p.damageSources().playerAttack(p),dmg);
+            if(!currentSession(p,s))return;
+            if(landed==GuardContact.SHIELD){blockedContact(p,s);return;}
+            if (landed==GuardContact.BODY) {
                 s.hit.add(best.getUUID());
-                WeaponImpact.apply(p, best, s.move, look, true, s.heldCharge, WeaponCutContact.Report.NONE, s.fullyCharged);
+                WeaponImpact.apply(p, best, s.move, look, confirmContact(p,s), s.heldCharge, WeaponCutContact.Report.NONE, s.fullyCharged,s.beat);
             }
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHole(p.serverLevel(), p, best);
         } else {
-            impactPos = clip.getType()==HitResult.Type.BLOCK ? webImpact(clip,eye) : eye.add(look.scale(Math.min(8.5,range)));
+            Vec3 impactPos = clip.getType()==HitResult.Type.BLOCK ? webImpact(clip,eye) : eye.add(look.scale(Math.min(8.5,range)));
             if (clip.getType()==HitResult.Type.BLOCK)ContactAudio.terrain(p,s.form,clip,look,1,.9,1,false);
             com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(), p, impactPos);
         }
-        if (!s.hit.isEmpty() || (best==null && clip.getType()==HitResult.Type.BLOCK))
-            com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, best==null?.55F:.86F, .96F);
-        com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 0.92F));
+
     }
     /** Refine one accepted hit without repeating server damage, launch, hitstop, sound or rewards. */
     private static void finishPendingCuts(ServerPlayer p,Session s,WeaponCutContact.Sweep cutting,double reach){

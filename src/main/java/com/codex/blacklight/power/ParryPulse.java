@@ -31,8 +31,11 @@ public record ParryPulse(float age, float turn, boolean heavy, boolean ranged, f
             float turn=Mth.clamp(initial-drift,-(float)Math.PI,(float)Math.PI);
             float peak=ranged?3.3F:heavy?6F:4.8F;
             float loaded=ranged?.95F:heavy?2.5F:1.65F;
-            float brace=ease(ticks/loaded)*(1-ease((ticks-loaded)/(peak-loaded)));
-            float push=ease((ticks-loaded)/(peak-loaded))*(1-ease((ticks-peak)/(heavy?5.8F:4.4F)));
+            // Compress quickly, carry the weight to the authored peak, then drive both rims out.
+            float caught=ranged?.84F:heavy?1.65F:1.28F;
+            float thrust=ease((ticks-loaded)/(peak-loaded));
+            float brace=ease(ticks/caught)*(1-thrust);
+            float push=thrust*(1-ease((ticks-peak)/(heavy?5.8F:4.4F)));
             float spikes=ease((ticks-loaded*.82F)/(peak-loaded*.82F))*(1-ease((ticks-peak-.4F)/3.7F));
             float shake=wave(ticks,.78F)+wave(ticks-peak,heavy?1F:.65F);
             return new ParryPulse(ticks,turn,heavy,ranged,brace,push,spikes,shake,1-ease((ticks-7F)/5F));
@@ -68,9 +71,9 @@ public record ParryPulse(float age, float turn, boolean heavy, boolean ranged, f
     public static ParryPulse sample(Player p,float partial) {
         var c=ModAttachments.getData(p, ModAttachments.UTILITY_STATE).guard().pulse();
         if(c.at()<0)return NONE;
-        long elapsed=p.level().getGameTime()-c.at();
+        float elapsed=GuardReactionClock.counterAge(p,c.at(),partial);
         if(elapsed<0||elapsed>=DURATION||!ShieldGuard.dual(p)||!UtilityPowerSystem.shieldReady(p))return NONE;
         var impact=ModAttachments.getData(p, ModAttachments.DEFENSE_IMPACT);
-        return c.sample(elapsed+partial,Mth.rotLerp(partial,p.yRotO,p.getYRot()),impact);
+        return c.sample(elapsed,Mth.rotLerp(partial,p.yRotO,p.getYRot()),impact);
     }
 }

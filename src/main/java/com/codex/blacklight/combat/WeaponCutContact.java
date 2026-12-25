@@ -541,12 +541,28 @@ public final class WeaponCutContact {
         Vec3 eye=player.getEyePosition(),center=victim.getBoundingBox().getCenter();
         Vec3 aimed=victim.getBoundingBox().clip(eye,eye.add(player.getLookAngle().scale(4))).orElse(null);
         Vec3 hit=aimed==null?victim.getBoundingBox().clip(eye,center).orElse(center):aimed;
+        Vec3 travel=direction.lengthSqr()>.001?direction.normalize().scale(.25):center.subtract(eye).normalize().scale(.25);
+        return nearestImpact(victim,hit,travel);
+    }
+
+    /** Resolve the incoming shape against the receiver. Looking away or
+     * moving after release must not relocate a thrown impact onto another limb. */
+    static Report projectile(LivingEntity victim,Vec3 center,Vec3 incoming){
+        Vec3 hit=closest(center,victim.getBoundingBox());
+        Vec3 travel=incoming.normalize().scale(.25);
+        if(RagdollImpact.supportedBody(victim)) {
+            var result=nearestImpact(victim,hit,travel);
+            if(!result.contacts().isEmpty())return result;
+        }
+        return new Report(Kind.NONE,List.of(new Contact(0,"impact",hit,travel,Vec3.ZERO)));
+    }
+
+    private static Report nearestImpact(LivingEntity victim,Vec3 hit,Vec3 travel){
         Vec3 point=local(hit,victim.position(),victim.yBodyRot,bodyScale(victim));
         Zone nearest=null;double distance=Double.POSITIVE_INFINITY;
         for(var zone:zones(victim)){double d=closest(point,zone.box()).distanceToSqr(point);if(d<distance){distance=d;nearest=zone;}}
         if(nearest==null)return Report.NONE;
         Vec3 skin=closest(point,nearest.box()).scale(bodyScale(victim)).yRot((float)Math.toRadians(180-victim.yBodyRot)).add(victim.position());
-        Vec3 travel=direction.lengthSqr()>.001?direction.normalize().scale(.25):center.subtract(eye).normalize().scale(.25);
         return new Report(Kind.NONE,List.of(new Contact(nearest.bit(),"impact",skin,travel,Vec3.ZERO)));
     }
     /** Entry surface of the touched anatomical box, in body-local metres, for blood attachment. */

@@ -15,8 +15,19 @@ final class DuelGuard {
         return 1 + Math.max(0, configured - 1) * leverage * Math.min(1, incoming / 25);
     }
 
+    // Shield durability is a float. A conversion such as 6f * .3f * 5d has
+    // a smaller error than one representable point at 9f. Do not turn an
+    // exact break into phantom body contact or leave an invisible sliver.
+    private static boolean exactBreak(double incoming, double guard, double pressure) {
+        return guard > 0 && guard == (float)(incoming * pressure);
+    }
+
+    static float shieldLeft(double incoming, float guard, double pressure) {
+        return exactBreak(incoming,guard,pressure) ? 0F : (float)Math.max(0, guard - incoming * pressure);
+    }
+
     static double overflow(double incoming, double guard, double pressure) {
-        return Math.max(0, incoming - guard / pressure);
+        return exactBreak(incoming,guard,pressure) ? 0 : Math.max(0, incoming - guard / pressure);
     }
 
     static float counter(Entity victim, double raw) {

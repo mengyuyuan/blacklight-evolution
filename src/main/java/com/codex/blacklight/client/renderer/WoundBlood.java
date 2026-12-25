@@ -61,15 +61,17 @@ public final class WoundBlood {
     static void contact(com.codex.blacklight.network.InfectedImpactPayload hit, Vec3 point, Vec3 direction, LivingEntity victim) {
         reset();
         var player = Minecraft.getInstance().player;
-        if (scene == null || player == null || victim.isInvisible() || player.position().distanceToSqr(point) > 48*48) return;
+        if (scene == null || player == null || victim.isInvisible()) return;
+        double d2=com.codex.blacklight.client.SceneDetail.contactDistance(victim.getId(),player.position().distanceToSqr(point));
+        if (d2>40*40) return;
         long tick = scene.getGameTime();
         if (dropTick != tick) { dropTick = tick; contactDrops = 0; }
         var flight = BloodFlight.of(hit.strike(), com.codex.blacklight.infection.InfectedAttackStyle.resolve(hit.style()));
         int pressure=InfectedImpactVisuals.pressure();
         int budget=pressure>=70 ? 12 : pressure>=40 ? 20 : pressure>=20 ? 32 : 48;
-        float detail=com.codex.blacklight.client.SceneDetail.spray(pressure,player.position().distanceToSqr(point),
+        float detail=com.codex.blacklight.client.SceneDetail.spray(pressure,d2,
                 hit.charged(),com.codex.blacklight.client.PresentationSettings.effects());
-        if(!hit.charged())detail*=BattleFrames.secondary(player.position().distanceToSqr(point));
+        if(!hit.charged())detail*=BattleFrames.secondary(d2);
         int count=Math.min(budget-contactDrops,Math.round((flight.drops*hit.size()+(hit.charged()?2:0))*detail));
         if (count <= 0) return;
         contactDrops += count;

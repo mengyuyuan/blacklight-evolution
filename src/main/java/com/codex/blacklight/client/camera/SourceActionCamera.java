@@ -14,7 +14,7 @@ final class SourceActionCamera {
         static final Values NEUTRAL=new Values(1,1,0,Vec3.ZERO);
         Values blend(Values next,double weight){return new Values(Mth.lerp(weight,dolly,next.dolly),Mth.lerp(weight,zoom,next.zoom),Mth.lerp(weight,reAim,next.reAim),offset.lerp(next.offset,weight));}
     }
-    private record Clock(String key,long started,double seconds,float facing) {}
+    private record Clock(String key,long started,double seconds,float facing,boolean weapon) {}
     private Clock previous;
     private Values current=Values.NEUTRAL,leaving=Values.NEUTRAL;
     private Values entry=Values.NEUTRAL;
@@ -23,11 +23,9 @@ final class SourceActionCamera {
     private float facing;
     private LivingEntity cachedVictim;
     private long victimTick=Long.MIN_VALUE;
-    private final ImpactEnvelope contact=new ImpactEnvelope();
-    private double contactTime;
     private double smoothedDollyScale=1;
     private final SourceCameraShake shake=new SourceCameraShake();
-    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;contactTime=0;contact.clear();smoothedDollyScale=1;shake.reset();}
+    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;smoothedDollyScale=1;shake.reset();}
     Values update(LocalPlayer player,float partial,double dt,Vec3 camera) {
         Clock clock=clock(player,partial);
         if(clock==null) {
@@ -39,7 +37,10 @@ final class SourceActionCamera {
                 exitTime+=dt;current=leaving.blend(Values.NEUTRAL,ease(exitTime/Math.max(.001,exitDuration)));
             }
         }else {
-            boolean same=previous!=null&&clock.key.equals(previous.key)&&clock.started==previous.started;
+            boolean same=previous!=null&&clock.key.equals(previous.key)
+                    && (clock.started==previous.started || clock.weapon&&previous.weapon
+                    && clock.started>previous.started&&clock.started-previous.started<=7
+                    && clock.seconds+.05>=previous.seconds);
             if(!same) {
                 double out=previous==null?Math.max(0,exitDuration-exitTime):remainingOut();
                 entry=current;entryAt=clock.seconds;entryOut=out;
@@ -48,7 +49,7 @@ final class SourceActionCamera {
             var events=SourceCameraEvents.events(clock.key);
             for(var event:events) {
                 if(event.start()>clock.seconds)break;
-                if(event.kind().equals("cameraShakeRequest")&&event.start()>highWater
+                if(!clock.weapon&&event.kind().equals("cameraShakeRequest")&&event.start()>highWater
                         &&clock.seconds-event.start()<.2)shake.request(event.size(),event.range(),player.position(),camera);
             }
             highWater=Math.max(highWater,clock.seconds);
@@ -62,9 +63,7 @@ final class SourceActionCamera {
             current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds,bodyHeight);
             previous=clock;facing=clock.facing;leaving=current;exitTime=0;
         }
-        if(dt>0)contactTime+=dt;
         shake.update(dt);
-        double push=contact.value(contactTime);
         var visual=ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL);
         double targetScale=1;
         if(visual.charging()&&visual.spec()!=null){
@@ -77,10 +76,7 @@ final class SourceActionCamera {
         double alpha=1-Math.exp(-Math.max(0,dt)*18D);
         smoothedDollyScale+=(targetScale-smoothedDollyScale)*alpha;
         if(Math.abs(targetScale-smoothedDollyScale)<1e-4)smoothedDollyScale=targetScale;
-        double lens=push>0?net.minecraft.client.Minecraft.getInstance().options.fovEffectScale().get():0;
-        double dollyScale=smoothedDollyScale*(1+push*lens);
-        double zoomScale=1+push*.40*lens;
-        return dollyScale==1&&zoomScale==1?current:new Values(current.dolly()*dollyScale,current.zoom()*zoomScale,current.reAim(),current.offset());
+        return smoothedDollyScale==1?current:new Values(current.dolly()*smoothedDollyScale,current.zoom(),current.reAim(),current.offset());
     }
     private Values proceduralConsume(LocalPlayer player,float partial){
         if(cachedVictim==null||cachedVictim.isRemoved())return null;
@@ -150,37 +146,19 @@ final class SourceActionCamera {
     private double remainingOut(){return Math.max(lastOut(previous),Math.max(0,entryOut-(previous.seconds-entryAt)));}
     float facing(){return facing;}
     Vec3 rotation(){
-        double roll=contact.value(contactTime)*contact.direction(contactTime)*13;
-        Vec3 angles=shake.rotation().add(0,0,roll);
+        Vec3 angles=shake.rotation();
         return angles.scale(net.minecraft.client.Minecraft.getInstance().options.screenEffectScale().get()*com.codex.blacklight.client.PresentationSettings.shake());
     }
     Vec3 translation(){
         return shake.translation().scale(net.minecraft.client.Minecraft.getInstance().options.screenEffectScale().get()*com.codex.blacklight.client.PresentationSettings.shake());
     }
     void impact(com.codex.blacklight.network.PhysicalFeedbackPayload payload,LocalPlayer player,Vec3 camera) {
-        var move=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec();
-        boolean authoredShake=move!=null&&SourceCameraEvents.events(move.id).stream().anyMatch(e->e.kind().equals("cameraShakeRequest"));
-        // Minecraft contact/landing events bridge to source common/light/medium/heavy presets.
-        // Traversal starts have no matching source shake event, so they do not invent a pulse.
-        int size=switch(payload.effect()) {
-            case LIGHT_LANDING,CLAW_HIT,CLAW_RETURN,BLADE_CUT,BLADE_RETURN,BOSS_ARMOR,BOSS_HIT,MUSCLE_IMPACT,WHIP_SNAP,WHIP_RETURN_SNAP,
-                 CHARGE_SURGE,SPINE_SHOT_LEFT,SPINE_SHOT_RIGHT -> 0;
-            case HEAVY_LANDING,CLAW_HEAVY,BLADE_HEAVY,GROUND_SPIKE,SPRINT_COLLISION,HAMMER_IMPACT,UPPERCUT_LAUNCH,
-                 SHIELD_PARRY,SHIELD_BRACE,SPINE_VOLLEY -> 1;
-            case BOSS_WEAK,BOSS_STRIKE -> 1;
-            case DEVASTATING_LANDING,BOSS_BREAK,HAMMER_SLAM -> 2;
+        int size=switch (payload.effect()) {
+            case LIGHT_LANDING, CHARGE_SURGE -> 0;
+            case SPRINT_COLLISION -> 1;
             default -> -1;
         };
-        if(size>=0&&payload.intensity()>0) {
-            if(!authoredShake||size>=1||payload.intensity()>=.9F)
-                shake.request(authoredShake&&size==0?1:size,Math.max(1,size),player.position(),camera);
-            if(payload.combatImpact()) {
-                double force=Math.min(1.5,payload.intensity());
-                double push=(size==0?.020:size==1?.039:.060)+.019*force;
-                contact.hit(contactTime,push,payload.lateralSign(),1,
-                        size==0?.024:.035,size==2?.024:.006,size==0?.105:size==1?.155:.215);
-            }
-        }
+        if(size>=0&&payload.intensity()>0)shake.request(size,Math.max(1,size),player.position(),camera);
     }
     boolean hint(String name) {
         if(previous==null)return false;
@@ -209,7 +187,7 @@ final class SourceActionCamera {
         if(SourceCameraEvents.events(key).isEmpty())return null;
         if(!PlayerMotionController.isPlaying(player,key))return null;
         double seconds=PlayerMotionController.elapsed(player,partial);
-        return new Clock(key,visual.started(),seconds,visual.yaw());
+        return new Clock(key,visual.started(),seconds,visual.yaw(),true);
     }
     private Clock consumeClock(LocalPlayer player,ConsumeVisual visual,float partial) {
         if(!visual.consuming()||visual.grip()!=0)return null;
@@ -219,6 +197,6 @@ final class SourceActionCamera {
         double max=Math.max(0,duration-.001F);
         double time=visual.stage()==ConsumeVisual.HUNTER_CONSUME?Math.min(HunterConsume.seconds(visual,player.level().getGameTime(),partial),max)
                 :GrappleMotion.sceneProgress(player,visual,partial)*max;
-        return new Clock(key,visual.started(),time,visual.facing());
+        return new Clock(key,visual.started(),time,visual.facing(),false);
     }
 }

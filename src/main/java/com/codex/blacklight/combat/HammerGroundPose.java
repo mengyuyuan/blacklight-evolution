@@ -75,12 +75,13 @@ public final class HammerGroundPose {
     }
     private static void stabilize(BlacklightPose pose,WeaponAttackScales.Shape right,WeaponAttackScales.Shape leftScale,
                                   float rightFloor,float leftFloor,float unfold,boolean seatAtSurface){
-        stabilize(pose,right,leftScale,unfold,seatAtSurface,
-                (p,left,hand)->minimum(p,left,hand)-(left?leftFloor:rightFloor));
+        stabilize(pose,right,leftScale,unfold,seatAtSurface,new Floors(rightFloor,leftFloor));
     }
     private static void stabilize(BlacklightPose pose,WeaponAttackScales.Shape right,WeaponAttackScales.Shape leftScale,
                                   float unfold,boolean seatAtSurface,Clearance ground){
-        var rightHand=handEnvelope(false,right);var leftHand=handEnvelope(true,leftScale);
+        var work=ground instanceof Floors?PLANAR.get():null;
+        var rightHand=work==null?handEnvelope(false,right):work.scale(false,right);
+        var leftHand=work==null?handEnvelope(true,leftScale):work.scale(true,leftScale);
         float rightGap=ground.at(pose,false,rightHand),leftGap=ground.at(pose,true,leftHand);
         var rig=BlacklightSkeleton.get();
         if(unfold==0){
@@ -134,27 +135,23 @@ public final class HammerGroundPose {
             // Raise around the shoulder using the arm's horizontal direction.
             var horizontal=elbow.sub(pivot);horizontal.y=0;
             if(horizontal.lengthSquared()<1e-6F)horizontal.set(left?-1:1,0,0);
-            var axis=horizontal.normalize().cross(new Vector3f(0,1,0)).normalize();
-            float best=initial;var bestPose=original;
-            for(int degrees=2;degrees<=180;degrees+=2){
-                var correction=new Matrix4f().translation(pivot).rotate((float)Math.toRadians(degrees*sign),axis).translate(-pivot.x,-pivot.y,-pivot.z);
-                var candidate=BoneTransform.fromMatrix(new Matrix4f(inverse).mul(correction).mul(world));
-                pose.getJointTransformData().put(name,candidate);
-                float low=ground.at(pose,left,hand);
-                if(raise?low>best:low>=0&&low<best){best=low;bestPose=candidate;}
-                if(raise?low>=0:low<=0){
-                    float a=degrees-2,b=degrees;
-                    for(int step=0;step<10;step++){
-                        float mid=(a+b)*.5F;
-                        var refine=new Matrix4f().translation(pivot).rotate((float)Math.toRadians(mid*sign),axis).translate(-pivot.x,-pivot.y,-pivot.z);
-                        var refined=BoneTransform.fromMatrix(new Matrix4f(inverse).mul(refine).mul(world));
-                        pose.getJointTransformData().put(name,refined);
-                        if(ground.at(pose,left,hand)>=0){bestPose=refined;if(raise)b=mid;else a=mid;}
-                        else if(raise)a=mid;else b=mid;
-                    }
-                    break;
-                }
+            horizontal.normalize();
+            var axis=new Vector3f(horizontal).cross(new Vector3f(0,1,0)).normalize();
+            AngleGap gap;
+            if(ground instanceof Floors floors){
+                // Every vertex rotates about the same shoulder. Measure its
+                // planar height for each trial angle without rebuilding a rig.
+                work.prepare(pose,left,hand,pivot,horizontal,sign,floors.height(left));
+                gap=work;
+            }else{
+                // Uneven quake terrain needs the actual new X/Z of every trial.
+                gap=degrees->{
+                    pose.getJointTransformData().put(name,turned(pivot,axis,degrees*sign,inverse,world));
+                    return ground.at(pose,left,hand);
+                };
             }
+            float angle=contactAngle(gap,initial);
+            var bestPose=angle==0?original:turned(pivot,axis,angle*sign,inverse,world);
             if(!raise)bestPose=BoneTransform.blend(original,bestPose,seat);
             pose.getJointTransformData().put(name,bestPose);
             // At the bottom of a deep strike the shoulder pivot itself can be too low
@@ -167,6 +164,87 @@ public final class HammerGroundPose {
         }
     }
 
+    private static BoneTransform turned(Vector3f pivot,Vector3f axis,float degrees,Matrix4f inverse,Matrix4f world){
+        var turn=new Matrix4f().translation(pivot).rotate((float)Math.toRadians(degrees),axis)
+                .translate(-pivot.x,-pivot.y,-pivot.z);
+        return BoneTransform.fromMatrix(new Matrix4f(inverse).mul(turn).mul(world));
+    }
+    @FunctionalInterface private interface AngleGap { float at(float degrees); }
+    private static float contactAngle(AngleGap gap,float initial){
+        boolean raise=initial<0;
+        float best=initial,angle=0;
+        for(int degrees=2;degrees<=180;degrees+=2){
+            float low=gap.at(degrees);
+            if(raise?low>best:low>=0&&low<best){best=low;angle=degrees;}
+            if(raise?low>=0:low<=0){
+                float a=degrees-2,b=degrees;
+                for(int step=0;step<10;step++){
+                    float mid=(a+b)*.5F;
+                    if(gap.at(mid)>=0){angle=mid;if(raise)b=mid;else a=mid;}
+                    else if(raise)a=mid;else b=mid;
+                }
+                break;
+            }
+        }
+        return angle;
+    }
+
+    private record Floors(float right,float leftFloor) implements Clearance {
+        float height(boolean left){return left?leftFloor:right;}
+        public float at(BlacklightPose pose,boolean left,List<Vector3f> hand){
+            float floor=height(left);
+            return Float.isFinite(floor)?minimum(pose,left,hand)-floor:Float.POSITIVE_INFINITY;
+        }
+    }
+
+    // Only numeric scratch is retained per thread. A solve never caches a
+    // pose, an entity, or a block between frames. The public mesh stays immutable.
+    private static final ThreadLocal<Arc> PLANAR=ThreadLocal.withInitial(Arc::new);
+    private static final class Arc implements AngleGap {
+        private final List<Vector3f> right=scratch("Hand_R"),left=scratch("Hand_L");
+        private final int capacity=Math.max(right.size()+ENVELOPES.get("Arm_R").size(),
+                left.size()+ENVELOPES.get("Arm_L").size());
+        private final float[] vertical=new float[capacity],along=new float[capacity];
+        private final Vector3f tmp=new Vector3f();
+        private int count;
+        private float clearance;
+        private static List<Vector3f> scratch(String name){
+            return ENVELOPES.get(name).stream().map(v->new Vector3f()).toList();
+        }
+        List<Vector3f> scale(boolean side,WeaponAttackScales.Shape shape){
+            var points=ENVELOPES.get(side?"Hand_L":"Hand_R");
+            if(shape.equals(WeaponAttackScales.Shape.IDENTITY))return points;
+            var scaled=side?left:right;
+            for(int i=0;i<points.size();i++)shape.point(scaled.get(i).set(points.get(i)));
+            return scaled;
+        }
+        void prepare(BlacklightPose pose,boolean side,List<Vector3f> hand,Vector3f pivot,
+                     Vector3f horizontal,float sign,float floor){
+            count=0;
+            clearance=pivot.y-floor;
+            var rig=BlacklightSkeleton.get();
+            project(rig.getBoundTransformFor(pose,side?rig.armL:rig.armR),
+                    ENVELOPES.get(side?"Arm_L":"Arm_R"),pivot,horizontal,sign);
+            project(rig.getBoundTransformFor(pose,side?rig.handL:rig.handR),hand,pivot,horizontal,sign);
+        }
+        private void project(Matrix4f frame,List<Vector3f> mesh,Vector3f pivot,Vector3f dir,float sign){
+            for(var point:mesh){
+                frame.transformPosition(tmp.set(point)).sub(pivot);
+                vertical[count]=tmp.y;
+                along[count++]=(tmp.x*dir.x+tmp.z*dir.z)*sign;
+            }
+        }
+        public float at(float degrees){
+            double angle=Math.toRadians(degrees);
+            float sin=(float)Math.sin(angle),cos=(float)Math.cos(angle);
+            float low=Float.POSITIVE_INFINITY;
+            for(int i=0;i<count;i++){
+                float y=vertical[i]*cos+along[i]*sin;
+                if(y<low)low=y;
+            }
+            return low+clearance;
+        }
+    }
     @FunctionalInterface private interface Clearance {
         float at(BlacklightPose pose,boolean left,List<Vector3f> hand);
     }
@@ -228,6 +306,19 @@ public final class HammerGroundPose {
         // Adapt the arms to the actual surface. The authored pelvis and spine carry the strike.
         stabilize(pose,right,left,0,true,new GroundSupport(actor,feet,yaw));
     }
+    /** Track the lowest point of one scaled fist, without allocating a new mesh for each tick. */
+    static net.minecraft.world.phys.Vec3 tip(BlacklightPose pose,WeaponAttackScales.Shape shape,boolean left){
+        var rig=BlacklightSkeleton.get();
+        var matrix=rig.getBoundTransformFor(pose,left?rig.handL:rig.handR);
+        var v=new Vector3f();
+        var low=new Vector3f(0,Float.POSITIVE_INFINITY,0);
+        for(var point:ENVELOPES.get(left?"Hand_L":"Hand_R")){
+            matrix.transformPosition(shape.point(v.set(point)));
+            if(v.y<low.y)low.set(v);
+        }
+        return new net.minecraft.world.phys.Vec3(low.x,low.y,low.z);
+    }
+
     /** All fist vertices in model space, after the same nonuniform scale as the renderer. */
     public static java.util.List<Vector3f> fist(BlacklightPose pose,WeaponAttackScales.Shape shape,boolean left){
         var rig=BlacklightSkeleton.get();var matrix=rig.getBoundTransformFor(pose,left?rig.handL:rig.handR);

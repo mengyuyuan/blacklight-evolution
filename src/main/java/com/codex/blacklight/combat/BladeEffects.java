@@ -43,7 +43,7 @@ public final class BladeEffects {
         CombatEnvironmentEffects.disturbLooseItems(player,at,1.6*scale,.2*scale);
         TerrainImpactEffects.weaponGroundSound(player,com.codex.blacklight.power.PowerForm.BLADE,surface,Math.min(1.25F,scale),Math.max(.74F,.88F-(scale-1F)*.14F));
         if(scale>1.05F)
-            PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_HEAVY,Math.min(1.45F,.65F*scale)));
+            WeaponCombatSystem.feedback(player,WeaponMove.BLADE_DIVE,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_HEAVY,Math.min(1.45F,.65F*scale)));
         return true;
     }
     public static void hit(ServerPlayer player,LivingEntity target,WeaponMove move){

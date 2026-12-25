@@ -94,6 +94,7 @@ public final class GunplayVisuals {
         var hull = contact ? mc.level.getEntity(p.actor()) : null;
         if (contact) {
             com.codex.blacklight.client.vehicle.HullKinetics.receive(hull,p,now);
+            com.codex.blacklight.client.animation.StrikeResponse.plate(mc.level,p);
             if (com.codex.blacklight.combat.HullImpact.byId(p.weapon()) == com.codex.blacklight.combat.HullImpact.HAMMER)
                 com.codex.blacklight.client.animation.HammerPlatePose.hit(mc.level,p,now);
             if (strikes++ >= 12) return;
