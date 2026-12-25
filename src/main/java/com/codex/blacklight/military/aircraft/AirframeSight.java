@@ -76,7 +76,7 @@ public final class AirframeSight {
         return firstVisible(sites(craft),eye,range,point->CombatTargeting.clearRay(player,eye,point));
     }
 
-    static Vec3 firstVisible(List<Vec3> points,Vec3 eye,double range,Predicate<Vec3> clear) {
+    public static Vec3 firstVisible(List<Vec3> points,Vec3 eye,double range,Predicate<Vec3> clear) {
         if(!Double.isFinite(range)||range<0)return null;
         double limit=range*range+1e-6;
         for(var site:points)if(eye.distanceToSqr(site)<=limit&&clear.test(site))return site;

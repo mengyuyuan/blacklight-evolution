@@ -9,7 +9,7 @@ import java.util.Optional;
 /** Animation imports from the bundled profile or an explicit developer directory. */
 public final class LocalWeaponMotion {
     public static final String DIRECTORY_PROPERTY = "blacklight.localWeaponMotions";
-    private static final Map<String, Optional<Definition>> LOADED = new HashMap<>();
+    private static final Map<String, Optional<Definition>> LOADED = new java.util.concurrent.ConcurrentHashMap<>();
 
     public record ContactWindow(int startTick, int endTick) {
         public boolean contains(double tick) { return tick >= startTick && tick < endTick; }
@@ -38,13 +38,13 @@ public final class LocalWeaponMotion {
     private LocalWeaponMotion() {}
 
     /** Read once: the server's timing and the client's pose use the same immutable startup snapshot. */
-    public static synchronized Optional<Definition> find(String id) {
+    public static Optional<Definition> find(String id) {
         return LOADED.computeIfAbsent(id, LocalWeaponMotion::read);
     }
 
     /** Read-only view for the pose parser. Only reuse the same bundled profile.
      * Authored files and explicit overrides retain their independent lookup order. */
-    public static synchronized Optional<JsonObject> loadedProfile(String id) {
+    public static Optional<JsonObject> loadedProfile(String id) {
         if (AuthoredMotion.contains(id) || System.getProperty(DIRECTORY_PROPERTY) != null) return Optional.empty();
         var known = LOADED.get(id);
         return known == null ? Optional.empty() : known.map(Definition::animation);

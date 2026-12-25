@@ -93,12 +93,13 @@ public final class DevastatorSystem {
         }
         if(!eligible(p)||!keys.pressedSince(before)||!WeaponCombatSystem.canSkillInterrupt(p))return false;
         var state=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.PLAYER_STATE);var movement=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.MOVEMENT_STATE);
-        boolean glide=movement.mode()==MovementState.Mode.GLIDE||com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.GLIDE_UNTIL)>p.level().getGameTime();
+        boolean glide=com.codex.blacklight.movement.GlideWindow.active(com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.GLIDE_UNTIL), p.level().getGameTime());
         boolean flying=p.getAbilities().flying||com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.WING_FLIGHT).flying();
         if(special&&!attack&&!action&&!p.onGround()&&before.special()!=special)
-            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Air special routing for {}: glide={}, flying={}, mode={}, glideUntil={}, now={}, bulletUnlocked={}, power={}",
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Air special routing for {}: glide={}, flying={}, mode={}, glideUntil={}, now={}, bulletUnlocked={}, power={}, jumpHeld={}, chargeGesture={}, airTicks={}, vy={}, wall={}",
                     p.getGameProfile().getName(),glide,flying,movement.mode(),com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.GLIDE_UNTIL),p.level().getGameTime(),
-                    state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP),state.getActivePower());
+                    state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP),state.getActivePower(),movement.jumpHeld(),
+                movement.jumpInput().chargeGesture(),movement.jumpInput().offGroundTicks(),p.getDeltaMovement().y,p.horizontalCollision);
         WeaponMove move=null;WeaponMove.Input input=keys.intent();
         if(keys.startsBulletdive(before,p.onGround(),glide,flying)&&state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP)){
             move=WeaponMove.BULLETDIVE_DROP;input=WeaponMove.Input.SPECIAL;

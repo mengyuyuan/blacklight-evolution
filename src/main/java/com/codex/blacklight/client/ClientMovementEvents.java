@@ -461,7 +461,7 @@ public final class ClientMovementEvents {
         if (!wallHandled && jumpHeld && !dodgePressed && !detach && minecraft.screen==null
                 && !minecraft.player.isPassenger() && !minecraft.player.getAbilities().flying
                 && !minecraft.player.isFallFlying() && !minecraft.player.isSpectator()
-                && ModAttachments.getData(minecraft.player,ModAttachments.GLIDE_UNTIL) > minecraft.player.level().getGameTime()
+                && com.codex.blacklight.movement.GlideWindow.active(ModAttachments.getData(minecraft.player,ModAttachments.GLIDE_UNTIL), minecraft.player.level().getGameTime())
                 && isGliding(minecraft)) {
             int mask=ModAttachments.getData(minecraft.player,ModAttachments.PLAYER_STATE).getMovementUpgradeMask();
             var velocity=minecraft.player.getDeltaMovement();

@@ -177,7 +177,8 @@ public final class DisguiseSystem {
         var old = ModAttachments.getData(p, ModAttachments.DISGUISE_LIBRARY);
         var next = old.rebindSkill(revision, identityIndex, skillIndex, newKeyCode);
         if (next == old) return;
-        ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
+        ModAttachments.commitLibraryEdit(p,next,new com.codex.blacklight.network.MorphPayloads.LibraryEdit(
+                p.getUUID(),old.revision(),old.identities().size(),identityIndex,skillIndex,newKeyCode));
         syncActiveIdentityFromLibrary(p, next, identityIndex);
     }
     public static void libraryAction(ServerPlayer p, int revision, int identityIndex, int action) {
@@ -198,7 +199,9 @@ public final class DisguiseSystem {
             default -> old;
         };
         if (next == old) return;
-        ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
+        if(action==1)ModAttachments.commitLibraryEdit(p,next,new com.codex.blacklight.network.MorphPayloads.LibraryEdit(
+                p.getUUID(),old.revision(),old.identities().size(),identityIndex,-1,0));
+        else ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
         if (action == 0 || action == 1 || action == MorphLoadout.CYCLE) {
             syncActiveIdentityFromLibrary(p, next, identityIndex);
             if(action==MorphLoadout.CYCLE && active(p)) {

@@ -173,6 +173,15 @@ public final class ClientTargetLock {
         toggle(SkillBindings.down(options.keySprint)&&!SkillBindings.down(options.keyShift));
     }
     private static void toggle(boolean cycle){
+        long start=System.nanoTime();
+        var press=new ReticleLock.Press();
+        try { toggle(cycle,press); }
+        finally {
+            com.codex.blacklight.client.diagnostics.FrameDiagnostics.lock(
+                    start,press.candidatesNs,press.geometryNs,press.validationNs,press.candidates,press.rays);
+        }
+    }
+    private static void toggle(boolean cycle,ReticleLock.Press press){
         boolean hadIntent=REQUEST.desiredId()>=0;
         sync();
         // If this press observed the death or removal, it must not silently
@@ -195,17 +204,21 @@ public final class ClientTargetLock {
             double aspect=mc.getWindow().getWidth()/(double)Math.max(1,mc.getWindow().getHeight());
             chosen=ReticleLock.acquire(player,camera.getPosition(),
                     new Vec3(look.x(),look.y(),look.z()),new Vec3(up.x(),up.y(),up.z()),
-                    TargetLockHud.halfHeight(mc),aspect,mc.getFrameTime(),range(),current,REQUEST.manualCamera());
+                    TargetLockHud.halfHeight(mc),aspect,mc.getFrameTime(),range(),current,REQUEST.manualCamera(),press);
         }
         if(chosen!=null&&!chosen.equals(current)&&!ClientMorphState.isAnyTrackedBody(chosen.target())){
-            select(chosen);
+            select(chosen,press.aircraftFocus);
         } else notice(switching?"no_switch":"empty");
     }
-    private static void select(TargetSelection selected){
+    private static void select(TargetSelection selected,Vec3 anchor){
         lockedTarget=selected.target();lockedRegion=selected.region();cachedFocus=null;notice="";
         if(lockedTarget instanceof BlackwatchHelicopter craft){
             var player=Minecraft.getInstance().player;
-            if(player!=null)sampleAircraft(player,craft,range());
+            if(player!=null){
+                if(anchor==null)sampleAircraft(player,craft,range());
+                else cachedFocus=new Focus(player,craft,lockedRegion,player.level().getGameTime(),0,
+                        player.getEyePosition(),craft.position(),anchor);
+            }
         }
         request(lockedTarget.getId(),lockedRegion);
     }

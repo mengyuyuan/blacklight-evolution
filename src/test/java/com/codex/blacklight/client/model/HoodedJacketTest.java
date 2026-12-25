@@ -5,6 +5,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HoodedJacketTest {
+    @Test void allFirstPersonFabricsAreOpaqueAndMatchBothUpperArms(){
+        for (var layer : HoodedJacket.SLEEVES) {
+            assertEquals(255, layer.color() >>> 24);
+            for (boolean slim : new boolean[]{false,true}) {
+                for (int arm : new int[]{ConsumeAnatomy.LEFT_ARM, ConsumeAnatomy.RIGHT_ARM}) {
+                    assertTrue(HoodedJacket.panels(slim).stream().anyMatch(p ->
+                            p.anatomy()==arm && p.y()==layer.y() && p.rgb()==layer.color()));
+                }
+            }
+        }
+    }
+
     @Test void eachUpperArmHasTwoBandsThatStayAttachedInBothViews(){
         for(boolean slim:new boolean[]{true,false}){
             var panels=HoodedJacket.panels(slim);

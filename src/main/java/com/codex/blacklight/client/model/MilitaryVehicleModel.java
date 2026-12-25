@@ -199,12 +199,12 @@ public final class MilitaryVehicleModel {
     }
     public void render(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay){
         if(dents.isEmpty()){
-            if(renderParts!=null&&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
+            if(renderParts!=null&&com.codex.blacklight.client.renderer.ShaderQuads.vehicleConsumer(out)){
                 try(var page=com.codex.blacklight.client.renderer.ShaderQuads.beginModel(out)){
                     if(page!=null||com.codex.blacklight.client.renderer.ShaderQuads.plain(out)){
                         boolean far=page!=null&&com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
                         boolean cull=page!=null && com.codex.blacklight.client.renderer.CrowdDetail.opaqueView(out,stack.last().pose());
-                    for (var part : renderParts) part.drawHull(stack,out,light,overlay,far,cull);
+                        for (var part : renderParts) part.drawHull(stack,out,light,overlay,far,cull);
                         return;
                     }
                 }

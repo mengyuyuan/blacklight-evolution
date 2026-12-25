@@ -129,6 +129,7 @@ public final class TargetLockHud {
             var point=WorldHudProjection.project(worldView,worldProjection,eye.x,eye.y,eye.z,
                     focus.x,focus.y,focus.z,g.guiWidth(),g.guiHeight());
             marker=new Marker(target.getId(),point.x(),point.y(),point.inFront(),point.onScreen(),mc.options.getCameraType().name());
+            com.codex.blacklight.client.diagnostics.FrameDiagnostics.marker(target.getId());
             if(point.onScreen()) {
                 int x=Math.round(point.x()),y=Math.round(point.y()),color=ClientTargetLock.pending()?0xFFFFCA77:0xFFFF6B64;
                 brackets(g,x,y,color);

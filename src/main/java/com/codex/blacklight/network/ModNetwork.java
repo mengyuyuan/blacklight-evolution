@@ -19,7 +19,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "forge-1.20.1-64-cabin";
+    private static final String PROTOCOL = "forge-1.20.1-65-library";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(BlacklightNeoMod.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static boolean registered;
@@ -235,6 +235,7 @@ public final class ModNetwork {
                     context.enqueueWork(() -> {
                         if (context.player() instanceof ServerPlayer player && canAct(player)
                                 && allowRate(DISGUISE_RATE, player, 10L, 8L)) {
+                            if(!currentLibrary(player,payload.revision()))return;
                             com.codex.blacklight.disguise.DisguiseSystem.rebindSkill(
                                     player, payload.revision(), payload.identityIndex(), payload.skillIndex(), payload.newKeyCode());
                         }
@@ -243,9 +244,16 @@ public final class ModNetwork {
                     context.enqueueWork(() -> {
                         if (context.player() instanceof ServerPlayer player && canAct(player)
                                 && allowRate(DISGUISE_RATE, player, 10L, 6L)) {
+                            if(!currentLibrary(player,payload.revision()))return;
                             com.codex.blacklight.disguise.DisguiseSystem.libraryAction(
                                     player, payload.revision(), payload.identityIndex(), payload.action());
                         }
+                    }))
+                .playToClient(MorphPayloads.LibraryEdit.class, MorphPayloads.LibraryEdit.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptLibraryEdit(payload)))
+                .playToServer(MorphPayloads.LibraryRefresh.class, MorphPayloads.LibraryRefresh.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if(context.player() instanceof ServerPlayer p)refreshLibrary(p);
                     }))
                 .playToClient(MorphPayloads.MorphBodySyncPayload.class, MorphPayloads.MorphBodySyncPayload.STREAM_CODEC, (payload, context) ->
                     context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptBodySync(payload)))
@@ -268,6 +276,7 @@ public final class ModNetwork {
     }
 
     private static final java.util.Map<java.util.UUID, long[]> SETTINGS_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> LIBRARY_REFRESH_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> SPECIES_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> MORPH_SKILL_RATE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -277,6 +286,20 @@ public final class ModNetwork {
 
     private static boolean allowSettingsPacket(ServerPlayer player) {
         return allowRate(SETTINGS_RATE, player, 10L, 8L);
+    }
+
+    // A client that missed the last edit may send its next request before seeing any new delta.
+    // Reject stale indices and share the rate limit with explicit repair requests.
+    private static boolean currentLibrary(ServerPlayer p,int revision) {
+        var current=com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY);
+        if(current.revision()==revision)return true;
+        refreshLibrary(p);
+        return false;
+    }
+
+    private static void refreshLibrary(ServerPlayer p){
+        if(p.connection!=null && allowRate(LIBRARY_REFRESH_RATE,p,20L,1L))
+            com.codex.blacklight.registry.ModAttachments.syncData(p,com.codex.blacklight.registry.ModAttachments.DISGUISE_LIBRARY);
     }
 
     private static boolean allowRate(java.util.Map<java.util.UUID, long[]> bucket, ServerPlayer player, long windowTicks, long maxCount) {
@@ -295,6 +318,7 @@ public final class ModNetwork {
         var id = event.getEntity().getUUID();
         SETTINGS_RATE.remove(id);
         DISGUISE_RATE.remove(id);
+        LIBRARY_REFRESH_RATE.remove(id);
         SPECIES_RATE.remove(id);
         MORPH_SKILL_RATE.remove(id);
         UPGRADE_RATE.remove(id);
@@ -308,6 +332,7 @@ public final class ModNetwork {
     public static void onServerStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
         SETTINGS_RATE.clear();
         DISGUISE_RATE.clear();
+        LIBRARY_REFRESH_RATE.clear();
         SPECIES_RATE.clear();
         MORPH_SKILL_RATE.clear();
         UPGRADE_RATE.clear();

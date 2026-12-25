@@ -33,7 +33,7 @@ public final class NativeUtilityPose {
         if(!ShieldGuard.dual(p)||occupied(p,partial)||p.isPassenger()||p.isSwimming()||p.isInWater()
                 ||p.isFallFlying()||p.getAbilities().flying||ModAttachments.getData(p,ModAttachments.WING_FLIGHT).flying()
                 ||ModAttachments.getData(p,ModAttachments.CONSUMING)||ModAttachments.getData(p,ModAttachments.POWER_MORPH).visible(p,partial)
-                ||ModAttachments.getData(p,ModAttachments.GLIDE_UNTIL)>=p.level().getGameTime())return false;
+                ||com.codex.blacklight.movement.GlideWindow.active(ModAttachments.getData(p,ModAttachments.GLIDE_UNTIL), p.level().getGameTime()))return false;
         var action=ModAttachments.getData(p,ModAttachments.PLAYER_ACTION);
         return jumping(LocomotionVisualState.get(p.getId()).phase(),
                 action.active(PlayerMotionController.actionTime(p,partial))?action.clipId():"");

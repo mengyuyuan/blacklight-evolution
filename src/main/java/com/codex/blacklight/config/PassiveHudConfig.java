@@ -3,6 +3,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 /** Local display only: never used by damage, healing or server-side progression. */
 public final class PassiveHudConfig {
     public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.IntValue SLOW_FRAME_MS;
     public static final ForgeConfigSpec.BooleanValue SHOW_ZONE;
     public static final ForgeConfigSpec.DoubleValue HEALTH_X,HEALTH_Y;
     public static final ForgeConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR,SKY_EFFECTS,APEX_MEMORY_CAPTIONS;
@@ -34,6 +35,9 @@ public final class PassiveHudConfig {
                 "Affects ordinary mobs from all mods. Players, mounts, bosses and large mobs keep their shadows.",
                 "普通生物光影投影距离，单位为格。0 沿用光影包设置。游戏内用 /blshadow 调整。")
                 .defineInRange("shaderMobShadowDistance",0,0,256);
+        SLOW_FRAME_MS = b.comment("Local slow event summaries in latest.log, milliseconds. Set 0 to disable.",
+                "客户端慢帧诊断阈值（毫秒），仅记录到本机日志。设为 0 关闭。")
+                .defineInRange("slowFrameThresholdMs",50,0,5000);
         SPEC = b.build();
     }
     private PassiveHudConfig() {}
