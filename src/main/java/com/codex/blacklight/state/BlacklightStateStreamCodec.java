@@ -1,5 +1,7 @@
 package com.codex.blacklight.state;
 
+import java.math.BigInteger;
+
 import net.minecraft.network.FriendlyByteBuf;
 import com.codex.blacklight.forge.codec.StreamCodec;
 
@@ -10,7 +12,7 @@ public final class BlacklightStateStreamCodec {
         public BlacklightState decode(FriendlyByteBuf buffer) {
             return new BlacklightState(
                     buffer.readBoolean(),
-                    buffer.readVarInt(),
+                    readBiomass(buffer),
                     buffer.readVarInt(),
                     buffer.readVarInt(),
                     buffer.readUtf(32),
@@ -27,7 +29,7 @@ public final class BlacklightStateStreamCodec {
         @Override
         public void encode(FriendlyByteBuf buffer, BlacklightState state) {
             buffer.writeBoolean(state.isInfected());
-            buffer.writeVarInt(state.getBiomass());
+            writeBiomass(buffer,state.biomassBalance());
             buffer.writeVarInt(state.getEvolutionPoints());
             buffer.writeVarInt(state.getUnlockedMask());
             buffer.writeUtf(state.getActivePower().id(), 32);
@@ -40,6 +42,27 @@ public final class BlacklightStateStreamCodec {
             buffer.writeVarInt(state.getCombatSkillMask());
         }
     };
+
+    // Existing non-negative VarInts remain byte-for-byte compatible. A negative
+    // sentinel introduces an exact magnitude only for a balance above 2^31-1.
+    static void writeBiomass(net.minecraft.network.FriendlyByteBuf buffer,BigInteger value) {
+        if(value.bitLength()<=31) buffer.writeVarInt(value.intValue());
+        else {
+            buffer.writeVarInt(-1);
+            buffer.writeByteArray(value.toByteArray());
+        }
+    }
+
+    static BigInteger readBiomass(net.minecraft.network.FriendlyByteBuf buffer) {
+        int code=buffer.readVarInt();
+        if(code>=0) return BigInteger.valueOf(code);
+        if(code!=-1) throw new IllegalArgumentException("Unknown biomass encoding");
+        int length=buffer.readVarInt();
+        if(length<1 || length>buffer.readableBytes()) throw new IllegalArgumentException("Invalid biomass size");
+        byte[] magnitude=new byte[length];
+        buffer.readBytes(magnitude);
+        return new BigInteger(1,magnitude);
+    }
 
     private BlacklightStateStreamCodec() {
     }

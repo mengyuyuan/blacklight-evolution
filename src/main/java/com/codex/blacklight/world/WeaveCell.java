@@ -170,7 +170,7 @@ public final class WeaveCell extends BlockEntity {
         if(recipe==null){hint(p,"mismatch");return;}
         if(!p.getAbilities().instabuild) {
             if(!QuillHarvest.state(p).isInfected()){hint(p,"infection");return;}
-            if(QuillHarvest.state(p).getBiomass()<recipe.biomass){hint(p,"cost",recipe.biomass);return;}
+            if(!QuillHarvest.state(p).hasBiomass(recipe.biomass)){hint(p,"cost",recipe.biomass);return;}
         }
         if (!atEdge(p)) { hint(p,"edge"); return; }
         if (channelOf(p) != null) { hint(p,"busy"); return; }

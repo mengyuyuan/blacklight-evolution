@@ -1,5 +1,10 @@
 package com.codex.blacklight.client.screen;
 
+import com.codex.blacklight.client.SkillArt;
+
+import com.codex.blacklight.client.MenuSkin;
+import com.codex.blacklight.client.MenuMotion;
+
 import com.codex.blacklight.disguise.MorphLoadout;
 import com.codex.blacklight.apex.ApexMorphLimits;
 import com.codex.blacklight.client.ApexClientState;
@@ -103,6 +108,9 @@ public final class DisguiseLibraryScreen extends Screen {
     private EditBox searchBox;
     private Button prevButton, nextButton;
     private int page, selected = -1;
+    private final MenuMotion cards = new MenuMotion();
+    private final MenuMotion modal = new MenuMotion();
+    private final MenuMotion pages = new MenuMotion();
     private boolean actionModalOpen;
     private int gridLeft, gridTop, gridRight, gridBottom, visibleRows, gridCols = GRID_COLS, pageSize, cellW, cellH;
     private int modalLeft, modalTop, modalW, modalH;
@@ -115,8 +123,13 @@ public final class DisguiseLibraryScreen extends Screen {
     }
 
     public static int gridRowsForHeight(int screenHeight) {
-        int availH = Math.max(64, screenHeight - 102);
+        int availH = Math.max(64, screenHeight - 52 - 42);
         return Math.max(1, Math.min(4, (availH + GRID_GAP) / (68 + GRID_GAP)));
+    }
+
+    static int gridColumnsForWidth(int screenWidth) {
+        // Reserve space for a portrait and three labels. Card clicks use this same grid.
+        return Math.max(1, Math.min(GRID_COLS,(screenWidth - 32 + GRID_GAP) / (90 + GRID_GAP)));
     }
 
     public static int pageCapacity(int screenHeight) {
@@ -291,9 +304,7 @@ public final class DisguiseLibraryScreen extends Screen {
         gridBottom = height - 42;
         visibleRows = gridRowsForHeight(height);
         int availW = Math.max(80, gridRight - gridLeft);
-        gridCols = availW < 280
-                ? Mth.clamp((availW + GRID_GAP) / (68 + GRID_GAP), 1, GRID_COLS)
-                : GRID_COLS;
+        gridCols = gridColumnsForWidth(width);
         pageSize = gridCols * visibleRows;
         cellW = Math.max(40, (availW - GRID_GAP * (gridCols - 1)) / gridCols);
         cellH = Math.max(54, Math.min(86, (gridBottom - gridTop - GRID_GAP * (visibleRows - 1)) / visibleRows));
@@ -686,6 +697,8 @@ public final class DisguiseLibraryScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
+        pages.frame(page);
+        modal.frame(actionModalOpen);
         BlacklightUi.backdrop(g, width, height);
         BlacklightUi.title(g, font, title, 16, 12);
 
@@ -695,8 +708,8 @@ public final class DisguiseLibraryScreen extends Screen {
         int countW = font.width(countText);
         g.drawString(font, countText, gridRight - countW, 12, 0xFFAAA4AD, false);
         String headerHint = Component.translatable("screen.blacklight.library_header_hint").getString();
-        int hintAvail = Math.max(0, gridRight - countW - (16 + font.width(title) + 28));
-        if (hintAvail > 60) {
+        int hintAvail = Math.max(0, gridRight - countW - (16 + font.width(title) + 42));
+        if (hintAvail >= font.width(headerHint)) {
             String fittedHint = BlacklightUi.fit(font, headerHint, hintAvail);
             g.drawString(font, fittedHint, gridRight - countW - font.width(fittedHint) - 12, 12, 0xFF8E8791, false);
         }
@@ -711,7 +724,10 @@ public final class DisguiseLibraryScreen extends Screen {
         int hovered = actionModalOpen ? -1 : cardIndexAt(mx, my, gridLeft, gridTop, cellW, cellH, GRID_GAP, gridCols,
                 pageStart, pageSize, totalVisible);
 
+        cards.frame(hovered>=0 && hovered<totalVisible?visibleEntries.get(hovered).libraryIndex():-1);
+        MenuSkin.glint(g,gridLeft-5,gridTop-6,gridRight-gridLeft+10,pages,MenuSkin.SCARLET);
         if (library.identities().isEmpty()) {
+            MenuSkin.veins(g,gridLeft,gridTop,gridRight-gridLeft,gridBottom-gridTop,.5F);
             paragraph(g, Component.translatable("screen.blacklight.identity_empty"),
                     gridLeft + 8, gridTop + 10, gridRight - gridLeft - 16, 0xFFCEC4C9);
         } else if (totalVisible == 0) {
@@ -744,6 +760,9 @@ public final class DisguiseLibraryScreen extends Screen {
                     int stripe = isCur ? 0xFFE8BF84 : (isHov || isSel ? 0xFFE03A4A : (identity.profile().stats().fullCapture() ? 0xFFB83546 : 0xFF544B57));
 
                     g.fill(cx, cy, cx + cellW, cy + cellH, bg);
+                    MenuSkin.plate(g,cx+2,cy+1,cellW-3,cellH-2,
+                            isCur?MenuSkin.GOLD:isSel||isHov?MenuSkin.RUBY:MenuSkin.INACTIVE);
+                    if (cellH>=56) MenuSkin.specimen(g,cx+3,cy+2,cellW-5,cellH-4,isFav?.76F:.45F);
                     g.fill(cx, cy, cx + cellW, cy + 1, border);
                     g.fill(cx, cy + cellH - 1, cx + cellW, cy + cellH, border);
                     g.fill(cx, cy, cx + 1, cy + cellH, border);
@@ -752,20 +771,41 @@ public final class DisguiseLibraryScreen extends Screen {
 
                     int pSize = Math.min(cellH - 12, Math.min(52, Math.max(22, cellW * 35 / 100)));
                     int px1 = cx + 5;
-                    int py1 = cy + (cellH - pSize) / 2;
-                    float cardYaw = isHov ? (System.currentTimeMillis() % 4800L) * 0.075F : 205.0F;
+                    var stats = identity.profile().stats();
+                    boolean detailed = cellH>=69 && cellW>=85 && !stats.isEmpty();
+                    int bodyHeight = cellH-(detailed?12:0);
+                    int py1 = cy + (bodyHeight - pSize) / 2;
+                    float cardYaw = 205F + (isHov?cards.rotation(5800):0);
+                    if(isHov || isSel || isCur) {
+                        MenuSkin.corners(g,cx,cy,cx+cellW,cy+cellH,isCur?MenuSkin.AMBER:MenuSkin.SCARLET);
+                        if(isHov) MenuSkin.glint(g,cx,cy,cellW,cards,MenuSkin.AMBER);
+                    }
                     drawPortraitBox(g, identity, px1, py1, px1 + pSize, py1 + pSize, cardYaw, 10.0F, isHov || isSel, render3D, false);
 
                     int tx = px1 + pSize + 4;
                     int tw = Math.max(12, cx + cellW - tx - 3);
                     int textBlockH = font.lineHeight * 3 + 6;
-                    int ty = cy + Math.max(4, (cellH - textBlockH) / 2);
-                    String nameStr = (isFav ? "★ " : "") + identity.displayName().getString();
-                    g.drawString(font, BlacklightUi.fit(font, nameStr, tw), tx, ty,
-                            isFav ? BlacklightUi.GOLD : BlacklightUi.TEXT, false);
+                    int ty = cy + Math.max(4, (bodyHeight - textBlockH) / 2);
+                    String nameStr = identity.displayName().getString();
+                    if (isFav) {
+                        int starX = detailed ? cx+6 : px1+1;
+                        int starY = detailed ? cy+3 : py1+1;
+                        MenuSkin.icon(g,MenuSkin.STAR,starX,starY,11,true);
+                    }
+                    MenuSkin.label(g,font,nameStr,tx,ty,tw,isFav ? BlacklightUi.GOLD : BlacklightUi.TEXT);
                     ty += font.lineHeight + 3;
 
-                    MorphStatsSnapshot st = identity.profile().stats();
+                    MorphStatsSnapshot st = stats;
+                    if (detailed) {
+                        int base=cy+cellH-17;
+                        g.fill(cx+7,base,cx+cellW-7,base+1,isFav?0xFF725441:0xFF45414A);
+                        String damage=Float.toString(st.attackDamage());
+                        if (damage.endsWith(".0")) damage=damage.substring(0,damage.length()-2);
+                        String armor=Float.toString(st.armor());
+                        if (armor.endsWith(".0")) armor=armor.substring(0,armor.length()-2);
+                        MenuSkin.label(g,font,"ATK "+damage,cx+9,base+4,cellW/2-10,0xFFE3B9BE);
+                        MenuSkin.label(g,font,"ARM "+armor,cx+cellW/2+2,base+4,cellW/2-8,0xFFADC5D2);
+                    }
                     String badge = Component.translatable(st.fullCapture()
                             ? "screen.blacklight.library_badge.full"
                             : "screen.blacklight.library_badge.pending").getString();
@@ -786,8 +826,7 @@ public final class DisguiseLibraryScreen extends Screen {
                             sub += " " + curTag;
                         }
                     }
-                    g.drawString(font, BlacklightUi.fit(font, sub, tw), tx, ty,
-                            isCur ? 0xFFFFD166 : 0xFFD4C9CD, false);
+                    MenuSkin.label(g,font,sub,tx,ty,tw,isCur?0xFFFFD166:0xFFD4C9CD);
                 }
             } finally {
                 if (render3D) {
@@ -814,7 +853,9 @@ public final class DisguiseLibraryScreen extends Screen {
     private void renderActionModal(GuiGraphics g, DisguiseIdentity identity, DisguiseIdentity activeForm) {
         g.fill(0, 0, width, height, 0xC408080C);
         g.fill(modalLeft, modalTop, modalLeft + modalW, modalTop + modalH, 0xF816171F);
-        g.fill(modalLeft, modalTop, modalLeft + modalW, modalTop + 2, 0xFFE03A4A);
+        MenuSkin.veins(g,modalLeft+1,modalTop+1,modalW-2,84,.46F);
+        g.fill(modalLeft,modalTop,modalLeft+Math.round(modalW*modal.focus()),modalTop+2,0xFFE03A4A);
+        MenuSkin.glint(g,modalLeft,modalTop,modalW,modal,MenuSkin.AMBER);
         g.fill(modalLeft, modalTop + modalH - 1, modalLeft + modalW, modalTop + modalH, 0xFF5A3B42);
         g.fill(modalLeft, modalTop, modalLeft + 1, modalTop + modalH, 0xFF5A3B42);
         g.fill(modalLeft + modalW - 1, modalTop, modalLeft + modalW, modalTop + modalH, 0xFF5A3B42);
@@ -823,7 +864,7 @@ public final class DisguiseLibraryScreen extends Screen {
         int boxY1 = modalTop + 10;
         int boxX2 = boxX1 + 76;
         int boxY2 = boxY1 + 76;
-        float spinYaw = (System.currentTimeMillis() % 7200L) * 0.05F;
+        float spinYaw = 205F + modal.rotation(7200);
         drawPortraitBox(g, identity, boxX1, boxY1, boxX2, boxY2, spinYaw, 8.0F, true, true, true);
 
         int infoX = boxX2 + 10;
@@ -898,8 +939,9 @@ public final class DisguiseLibraryScreen extends Screen {
                 CapturedSkill sk = skills.get(i);
                 int effectiveCd = effectiveCooldownTicks(sk);
                 String line = (sk.skillId().startsWith("organ:")?Component.translatable("morph.blacklight.organ").getString():kindTag(sk.kind())) + " " + MorphOrgans.skillName(sk) + " · " + String.format(Locale.ROOT, "%.1fs", effectiveCd / 20.0F);
-                int maxTextW = Math.max(40, modalW - btnW - 30 - (i==organCycleSlot?46:0));
-                g.drawString(font, BlacklightUi.fit(font, line, maxTextW), modalLeft + 16, y + 5, 0xFFEDE2E4, false);
+                SkillArt.captured(g, sk, modalLeft + 14, y + 1, 16, i < maxSlots);
+                int maxTextW = Math.max(16, modalW - btnW - 47 - (i==organCycleSlot?46:0));
+                g.drawString(font, BlacklightUi.fit(font, line, maxTextW), modalLeft + 33, y + 5, 0xFFEDE2E4, false);
             }
             if (skills.size() > maxRows && shownCount > 0) {
                 String scrollTag = "(" + (scrollOffset + 1) + "-" + (scrollOffset + shownCount) + "/" + skills.size() + ")";
@@ -1030,7 +1072,9 @@ public final class DisguiseLibraryScreen extends Screen {
                                  int x1, int y1, int x2, int y2,
                                  float yawDeg, float pitchDeg, boolean highlight,
                                  boolean renderPreview3D, boolean manageLighting) {
-        g.fill(x1, y1, x2, y2, 0xE60D0F14);
+        g.fillGradient(x1,y1,x2,y2,highlight?0xFF43212D:0xFF25252C,0xFF0F0F16);
+        if (highlight) MenuSkin.ribbon(g,x1+1,y1+1,x2-x1-2,y2-y1-2,.6F);
+        g.flush();
         int border = highlight ? 0xFFE03A4A : 0xFF3A3540;
         g.fill(x1, y1, x2, y1 + 1, border);
         g.fill(x1, y2 - 1, x2, y2, border);
@@ -1123,9 +1167,14 @@ public final class DisguiseLibraryScreen extends Screen {
         PoseStack pose = g.pose();
         pose.pushPose();
         float cx = (x1 + x2) * 0.5F;
-        float cy = y2 - Math.max(3.0F, (y2 - y1) * 0.12F);
-        float extent = Math.max(0.65F, Math.max(mob.getBbWidth() * 1.15F, mob.getBbHeight()));
+        // A ravager's head, horns and snout extend far beyond the collision cylinder.
+        // Fit the entire rotation once, so a turn cannot pump the scale or clip the head.
+        boolean longBody = mob instanceof net.minecraft.world.entity.monster.Ravager;
+        float shape = longBody ? 2.08F : mob instanceof net.minecraft.world.entity.animal.horse.AbstractHorse ? 1.75F :
+                mob instanceof net.minecraft.world.entity.animal.Animal ? 1.4F : 1.15F;
+        float extent = Math.max(0.65F, Math.max(mob.getBbWidth() * shape, mob.getBbHeight()));
         float scale = Math.max(1.0F, (Math.min(x2 - x1, y2 - y1) * 0.72F) / extent);
+        float cy = (y1+y2)*.5F + mob.getBbHeight()*scale*.50F;
 
         pose.translate(cx, cy, 80.0F);
         pose.mulPoseMatrix(new org.joml.Matrix4f().scaling(scale, scale, -scale));

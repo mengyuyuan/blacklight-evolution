@@ -3,9 +3,30 @@ package com.codex.blacklight.client;
 /** Relative positions survive GUI-scale and window-size changes. */
 public final class HealthHudLayout {
     public record Position(int x,int y) {}
-    public static int meterWidth(int width){return Math.max(20,Math.min(180,(width-20)/3));}
+    // The face replaces the old badge. Only the health rail is widened, from 293/336
+    // of the old meter width to the full width. The reserve grows after its right edge.
+    static final int RAIL_X = 34, END_PAD = 3, HEIGHT = 40;
+    public static int meterWidth(int width){
+        int available = Math.max(0, width - 20);
+        int rail = Math.max(1, Math.min(180, Math.min(available / 3, (available - RAIL_X - END_PAD) / 2)));
+        return RAIL_X + rail + END_PAD;
+    }
+    static int railWidth(int base){return Math.max(1, base - RAIL_X - END_PAD);}
+    static int extension(int base, float reserve){
+        if(!Float.isFinite(reserve) || reserve<=0) return 0;
+        int rail=railWidth(base);
+        return Math.min(rail, Math.max(1, Math.round(rail * reserve
+                * com.codex.blacklight.power.CriticalMassState.CAPACITY_HEALTH_FRACTION)));
+    }
+    /** Stable left edge even if the last charge is spent while anchored at the right. */
+    public static int footprint(int base){
+        return base + extension(base, com.codex.blacklight.power.CriticalMassState.MAX_CAPACITY);
+    }
     public static Position position(int width,int height,int meterWidth,double horizontal,double vertical){
-        int maxX=Math.max(10,width-10-meterWidth),maxY=Math.max(10,height-50);
+        return position(width,height,meterWidth,HEIGHT,horizontal,vertical);
+    }
+    static Position position(int width,int height,int meterWidth,int meterHeight,double horizontal,double vertical){
+        int maxX=Math.max(10,width-10-meterWidth),maxY=Math.max(10,height-10-meterHeight);
         return new Position(10+(int)Math.round((maxX-10)*unit(horizontal)),
                 10+(int)Math.round((maxY-10)*unit(vertical)));
     }

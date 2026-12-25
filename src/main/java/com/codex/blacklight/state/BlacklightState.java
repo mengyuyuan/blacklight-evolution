@@ -5,13 +5,26 @@ import com.codex.blacklight.power.CombatSkill;
 import com.codex.blacklight.power.MovementUpgrade;
 import com.codex.blacklight.power.PowerForm;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.datafixers.util.Either;
+import java.math.BigInteger;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 public final class BlacklightState {
-    public static final int MAX_BIOMASS = 1000;
+    // Save ordinary inventories in the original numeric field. Larger balances use
+    // decimal text so neither a 32-bit nor a 64-bit counter limits progression.
+    private static final Codec<BigInteger> BIOMASS = Codec.either(Codec.STRING, Codec.INT).comapFlatMap(
+            encoded -> {
+                try {
+                    BigInteger value=encoded.map(BigInteger::new, BigInteger::valueOf);
+                    return DataResult.success(value.max(BigInteger.ZERO));
+                } catch (NumberFormatException invalid) {
+                    return DataResult.error(() -> "Invalid biomass balance");
+                }
+            }, value -> value.bitLength()<=31 ? Either.right(value.intValue()) : Either.left(value.toString()));
     public static final Codec<BlacklightState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("infected", false).forGetter(BlacklightState::isInfected),
-            Codec.INT.optionalFieldOf("biomass", 0).forGetter(BlacklightState::getBiomass),
+            BIOMASS.optionalFieldOf("biomass", BigInteger.ZERO).forGetter(BlacklightState::biomassBalance),
             Codec.INT.optionalFieldOf("evolution_points", 0).forGetter(BlacklightState::getEvolutionPoints),
             Codec.INT.optionalFieldOf("unlocked", 0).forGetter(BlacklightState::getUnlockedMask),
             Codec.STRING.optionalFieldOf("active_power", "none").forGetter(state -> state.getActivePower().id()),
@@ -26,7 +39,7 @@ public final class BlacklightState {
     ).apply(instance, BlacklightState::new));
 
     private boolean infected;
-    private int biomass;
+    private BigInteger biomass;
     private int evolutionPoints;
     private int unlockedMask;
     private PowerForm activePower;
@@ -46,24 +59,24 @@ public final class BlacklightState {
     BlacklightState(boolean infected, int biomass, int evolutionPoints, int unlockedMask,
                     String activePower, String disguiseIdentity, boolean disguised, int alert,
                     int clawUpgradeMask, int movementUpgradeMask, boolean prototypeMode) {
-        this(infected, biomass, evolutionPoints, unlockedMask, activePower, disguiseIdentity,
+        this(infected, BigInteger.valueOf(biomass), evolutionPoints, unlockedMask, activePower, disguiseIdentity,
                 disguised, alert, clawUpgradeMask, movementUpgradeMask, prototypeMode, 0);
     }
 
-    BlacklightState(boolean infected, int biomass, int evolutionPoints, int unlockedMask,
+    BlacklightState(boolean infected, BigInteger biomass, int evolutionPoints, int unlockedMask,
                     String activePower, String disguiseIdentity, boolean disguised, int alert,
                     int clawUpgradeMask, int movementUpgradeMask, boolean prototypeMode, int combatSkillMask) {
         this(infected, biomass, evolutionPoints, unlockedMask, activePower, disguiseIdentity, disguised, alert,
                 clawUpgradeMask, movementUpgradeMask, prototypeMode, combatSkillMask, "claws");
     }
 
-    private BlacklightState(boolean infected, int biomass, int evolutionPoints, int unlockedMask,
+    private BlacklightState(boolean infected, BigInteger biomass, int evolutionPoints, int unlockedMask,
                     String activePower, String disguiseIdentity, boolean disguised, int alert,
                     int clawUpgradeMask, int movementUpgradeMask, boolean prototypeMode, int combatSkillMask, String stowed) {
         PowerForm saved = PowerForm.byId(stowed);
         stowedWeapon = saved == PowerForm.NONE && !"none".equals(stowed) ? PowerForm.CLAWS : saved;
         this.infected = infected;
-        this.biomass = clamp(biomass, 0, MAX_BIOMASS);
+        this.biomass = biomass.max(BigInteger.ZERO);
         this.evolutionPoints = Math.max(0, evolutionPoints);
         this.unlockedMask = Math.max(0, unlockedMask);
         this.prototypeMode = infected && prototypeMode;
@@ -78,7 +91,7 @@ public final class BlacklightState {
 
     public void infect() {
         infected = true;
-        biomass = Math.max(biomass, 250);
+        biomass = biomass.max(BigInteger.valueOf(250));
         unlock(PowerForm.CLAWS);
         prototypeMode = false;
         activePower = PowerForm.NONE;
@@ -88,7 +101,7 @@ public final class BlacklightState {
 
     public void cure() {
         infected = false;
-        biomass = 0;
+        biomass = BigInteger.ZERO;
         evolutionPoints = 0;
         unlockedMask &= PowerForm.GAZE_VACUOLE.bit();
         activePower = PowerForm.NONE;
@@ -120,15 +133,18 @@ public final class BlacklightState {
         return true;
     }
 
+    public boolean hasBiomass(int amount) {
+        return amount>=0 && biomass.compareTo(BigInteger.valueOf(amount))>=0;
+    }
+
     public boolean spendBiomass(int amount) {
-        // The same reserve funds death conversion and player-fired scapular quills.
-        if (amount < 0 || biomass < amount) return false;
-        biomass -= amount;
+        if(!hasBiomass(amount)) return false;
+        if(amount!=0) biomass=biomass.subtract(BigInteger.valueOf(amount));
         return true;
     }
 
     public void addBiomass(int amount) {
-        biomass = (int)com.codex.blacklight.util.MathCompat.clamp((long)biomass + amount, 0, MAX_BIOMASS);
+        if(amount!=0) biomass=biomass.add(BigInteger.valueOf(amount)).max(BigInteger.ZERO);
     }
 
     public void addEvolutionPoints(int amount) {
@@ -221,7 +237,9 @@ public final class BlacklightState {
     }
 
     public boolean isInfected() { return infected; }
-    public int getBiomass() { return biomass; }
+    public BigInteger biomassBalance() { return biomass; }
+    /** Binary-compatible read for older integrations with integer costs. Never persist this projection. */
+    public int getBiomass() { return biomass.bitLength()<=31 ? biomass.intValue() : Integer.MAX_VALUE; }
     public int getEvolutionPoints() { return evolutionPoints; }
     public int getUnlockedMask() { return unlockedMask; }
     public PowerForm getActivePower() { return activePower; }
