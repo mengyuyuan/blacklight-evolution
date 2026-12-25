@@ -75,6 +75,23 @@ public final class ContactCamera {
         expires=now+.21;
     }
 
+    /** Share the existing peak limiter with the combat cue on the same frame. */
+    public static void plate(com.codex.blacklight.network.GunplayFeedbackPayload hit) {
+        var player=Minecraft.getInstance().player;
+        if (player==null || player.getId()!=(int)(hit.seed()>>>32) ||
+                !com.codex.blacklight.config.GunplayClientConfig.CAMERA_KICK.get())return;
+        double distance=player.getEyePosition().distanceToSqr(hit.x(),hit.y(),hit.z());
+        double gain=Math.min(1,.34+.43*hit.size())/Math.max(1,Math.sqrt(distance)*.071);
+        if (gain<.17)return;
+        if (owner!=player.getId()) {KICK.clear();owner=player.getId();}
+        double now=System.nanoTime()*1.e-9;
+        double yaw=Math.toRadians(player.getYRot());
+        double side=hit.nx()*Math.cos(yaw)+hit.nz()*Math.sin(yaw);
+        // Top hits drive down. Horizontal hits kick back off the plate.
+        KICK.hit(now,gain,side,hit.ny()>.52?.95:-.85,.018,.026,.157);
+        expires=now+.21;
+    }
+
     public static Vec3 rotation(boolean first) {
         if (expires==0) return Vec3.ZERO;
         double now=System.nanoTime()*1.e-9;

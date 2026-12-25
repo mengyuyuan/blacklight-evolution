@@ -81,10 +81,31 @@ public final class WeaponAttackRenderer {
         VertexConsumer out=null;
         net.minecraft.client.renderer.MultiBufferSource.BufferSource tendrilBuffers=null;
         var veinType=RenderType.entityTranslucentEmissive(BiomassGeometry.TEXTURE);
+        RenderType slipstream=null;
+        int plunges=0;
         var stack=e.getPoseStack();
         for(var player:mc.level.players()){
             if(player.distanceToSqr(camera)>96*96)continue;
             var visual=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL);var move=visual.spec();if(move==null)continue;
+            if(AirDescent.owns(move)){
+                if(!tendrilStage || visual.charging() || visual.attackPose()>=0 || player.onGround()
+                        || player.isInvisible() || player.isSpectator() || !player.isAlive() || player.isPassenger()
+                        || player.isInWater() || player.isInLava() || player.distanceToSqr(camera)>42*42
+                        || (player==mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson())
+                        || (plunges>=8 && player!=mc.player))continue;
+                double drop=player.yo-player.getY();
+                if(drop<.32 || drop>4)continue;
+                float effects=com.codex.blacklight.client.PresentationSettings.effects();
+                if(effects<=0)continue;
+                Vec3 step=player.position().subtract(player.xo,player.yo,player.zo);
+                if(step.lengthSqr()>20 || !e.getFrustum().isVisible(player.getBoundingBox().inflate(3)))continue;
+                if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
+                if(slipstream==null)slipstream=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
+                PlungeWake.draw(stack,tendrilBuffers.getBuffer(slipstream),player.getPosition(partial).subtract(camera),
+                        step,visual.yaw(),player.tickCount+partial,move,Math.min(1,effects));
+                plunges++;
+                continue;
+            }
             if(visual.traveling())continue;
             if(move.form==PowerForm.WHIPFIST && WhipTetherRenderer.deployedGrab(player))continue;
             double tick=visual.attackPose()>=0?visual.attackPose()*20:(double)mc.level.getGameTime()+partial-visual.started();
@@ -210,6 +231,7 @@ public final class WeaponAttackRenderer {
             }
         }
         if(tendrilBuffers!=null){
+            if(slipstream!=null)tendrilBuffers.endBatch(slipstream);
             tendrilBuffers.endBatch(BioBombWeb.type());
             tendrilBuffers.endBatch(veinType);
             AuthoredDevastatorMesh.finish(tendrilBuffers);

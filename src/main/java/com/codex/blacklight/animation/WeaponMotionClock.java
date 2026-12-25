@@ -29,11 +29,17 @@ public final class WeaponMotionClock {
                 ?move.start/20F+(float)(age%Math.max(.05F,(move.end-move.start)/20F)):visual.attackPose();
         else if(visual.traveling()) {
             if(!move.aerial())return new Sample("basic_sprint",(float)age,true,1);
-            time=Math.min(visual.travelPose(),(float)age);
+            time=com.codex.blacklight.combat.AirDescent.owns(move)
+                    ? com.codex.blacklight.combat.AirDescent.approach(visual.clipOffset(),(float)age,visual.travelPose())
+                    : Math.min(visual.travelPose(),(float)age);
         } else if(move==WeaponMove.CLAW_POUNCE&&visual.clipOffset()<.5F)time=Math.min(time,.40F);
         else if(definition.isPresent()&&definition.get().landing().isPresent()) {
             var landing=definition.get().landing().get();
-            if(visual.clipOffset()<landing.impactTime()-.001F)time=Math.min(time,landing.holdTime());
+            if(visual.clipOffset()<landing.impactTime()-.001F){
+                time = com.codex.blacklight.combat.AirDescent.owns(move)
+                        ? com.codex.blacklight.combat.AirDescent.pose(visual.clipOffset(),time-visual.clipOffset(),landing.holdTime())
+                        : Math.min(time,landing.holdTime());
+            }
         }
         float blend=com.codex.blacklight.util.MathCompat.clamp((float)(age/Math.max(.001F,transition)),0,1);
         return new Sample(key,com.codex.blacklight.util.MathCompat.clamp(time,0,MotionLibrary.duration(key)),false,blend);

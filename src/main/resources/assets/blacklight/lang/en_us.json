@@ -2508,5 +2508,13 @@
   "message.blacklight.supply.loaded": "%s  +%s  ·  Loaded %s / %s",
   "message.blacklight.supply.moving": "Wait until the vehicle stops.",
   "message.blacklight.supply.full": "%s full (%s)",
-  "message.blacklight.supply.intact": "Vehicle already at full health."
+  "message.blacklight.supply.intact": "Vehicle already at full health.",
+  "subtitle.blacklight.impact.ram": "Armor buckles",
+  "subtitle.blacklight.impact.shear": "Blade shears armor",
+  "subtitle.blacklight.impact.gouge": "Metal tears",
+  "subtitle.blacklight.impact.stone": "Block crashes into hull",
+  "subtitle.blacklight.impact.body": "Body slams into hull",
+  "subtitle.blacklight.impact.descent": "Air rushes past",
+  "subtitle.blacklight.impact.touchdown": "Heavy strike shakes ground",
+  "subtitle.blacklight.impact.knuckle": "Armor rings"
 }

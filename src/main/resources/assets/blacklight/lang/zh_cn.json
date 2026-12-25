@@ -2508,5 +2508,13 @@
   "message.blacklight.supply.loaded": "%s  +%s  ·  弹舱 %s / %s",
   "message.blacklight.supply.moving": "等车辆停稳后再补给",
   "message.blacklight.supply.full": "%s 已装满（%s 发）",
-  "message.blacklight.supply.intact": "车辆完好，无需维修"
+  "message.blacklight.supply.intact": "车辆完好，无需维修",
+  "subtitle.blacklight.impact.ram": "重击撼动装甲",
+  "subtitle.blacklight.impact.shear": "刀锋撕开装甲",
+  "subtitle.blacklight.impact.gouge": "金属被划裂",
+  "subtitle.blacklight.impact.stone": "方块重砸车身",
+  "subtitle.blacklight.impact.body": "身体撞上车身",
+  "subtitle.blacklight.impact.descent": "破空下坠",
+  "subtitle.blacklight.impact.touchdown": "重击震地",
+  "subtitle.blacklight.impact.knuckle": "装甲震响"
 }

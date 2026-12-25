@@ -32,6 +32,19 @@ public final class ModWeaponSounds {
         }
     }
     static {
+        for (String cue:List.of("ram","shear","gouge","stone","body","descent","touchdown","knuckle")){
+            String id="impact."+cue;
+            float range=switch(cue) {
+                case "ram", "touchdown" -> 50F;
+                case "stone" -> 48F;
+                case "shear" -> 43F;
+                case "gouge" -> 39F;
+                case "body" -> 41F;
+                case "descent" -> 22F;
+                default -> 38F;
+            };
+            EVENTS.put(id,SOUNDS.register(id,()->SoundEvent.createFixedRangeEvent(new ResourceLocation("blacklight",id),range)));
+        }
         for (String group : List.of("consume","skill")) {
             var cues = group.equals("consume")
                     ? List.of("grip","pierce","cleave","tear","dent","crush","slash","absorb","finish")
