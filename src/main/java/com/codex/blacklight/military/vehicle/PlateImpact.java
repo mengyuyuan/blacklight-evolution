@@ -27,6 +27,9 @@ public record PlateImpact(HullImpact tool, long token, float force) {
             case MUSCLE -> .88;
             case HAMMER -> 1.0;
             case BLAST -> 1.15;
+            case THROWN_BODY -> .88;
+            case THROWN_BLOCK -> .74;
+            case SPIKE -> .62;
         };
         double penetration = switch (tool) {
             case FIST -> .105;
@@ -37,6 +40,9 @@ public record PlateImpact(HullImpact tool, long token, float force) {
             case MUSCLE -> .217;
             case HAMMER -> .258;
             case BLAST -> .24;
+            case THROWN_BODY -> .126;
+            case THROWN_BLOCK -> .227;
+            case SPIKE -> .294;
         };
         double radius = Math.min(1.5, footprint * Math.sqrt(energy));
         double depth = Math.min(Math.min(.5, radius * .46), penetration * energy + .17 * surface.depth());
@@ -149,6 +155,9 @@ public record PlateImpact(HullImpact tool, long token, float force) {
                         * bell(y / .82) * Math.min(1, (1 - r2) * 6);
             }
             if (tool == HullImpact.MUSCLE) r2 = x * x + y * y * 1.65;
+            if (tool == HullImpact.THROWN_BODY) r2 = 1.75 * x * x + y * y;
+            if (tool == HullImpact.THROWN_BLOCK) r2 += .48 * Math.abs(x*x-y*y);
+            if (tool == HullImpact.SPIKE) r2 *= 1.48;
             if (r2 >= 1) return 0;
             double r = Math.sqrt(r2);
             double bowl = tool == HullImpact.HAMMER ? bell(r2 / .52) : bell(r / .77);

@@ -15,7 +15,7 @@ public record GunplayFeedbackPayload(int actor,int weapon,int event,int impact,d
     public static final int HULL_STRIKE = 3;
 
     public boolean valid(){
-        boolean strike = event == HULL_STRIKE && actor >= 0 && weapon >= 0 && weapon < 8 && impact == 3
+        boolean strike = event == HULL_STRIKE && actor >= 0 && com.codex.blacklight.combat.HullImpact.validId(weapon) && impact == 3
                 && size > 0 && size <= 2.5F && Math.abs(nx*nx + ny*ny + nz*nz - 1) < .01F;
         return (strike || weapon>=0&&weapon<16&&event>=0&&event<=2&&impact>=0&&impact<=3)
             &&Double.isFinite(x)&&Double.isFinite(y)&&Double.isFinite(z)&&Double.isFinite(endX)&&Double.isFinite(endY)&&Double.isFinite(endZ)

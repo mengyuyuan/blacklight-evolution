@@ -20,6 +20,7 @@ public final class LithiumVehicleCollision {
                 || other instanceof com.codex.blacklight.entity.BlackwatchHelicopter;
     }
     public static VoxelShape narrow(VoxelShape original,Entity other,Entity mover,AABB query){
+        if(com.codex.blacklight.combat.ThrownContact.swept(mover,other))return Shapes.empty();
         if(other instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft && mover instanceof net.minecraft.world.entity.LivingEntity){
             return mover.isPassengerOfSameVehicle(craft)?Shapes.empty():
                     com.codex.blacklight.military.aircraft.HelicopterSkinContact.walkingShape(craft,query);

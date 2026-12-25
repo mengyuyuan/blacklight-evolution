@@ -66,7 +66,8 @@ public final class CombatImpactEffects {
         var feedback=move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE
                 :hammer?PhysicalFeedbackPayload.Effect.HAMMER_SLAM:PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
         float intensity=Math.min(1.65F,(move.quake()?1F:hammer?.52F:.42F)*scale);
-        PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(feedback,intensity));
+        // Devastator contact feedback is sent once by the first confirmed target, not the cast.
+        if(!move.id.startsWith("dev_"))PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(feedback,intensity));
         return true;
     }
     private static void hammerEmitters(ServerPlayer p,WeaponMove move,Vec3 center,float radius,float heightScale) {
