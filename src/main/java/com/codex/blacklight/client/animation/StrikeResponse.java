@@ -21,6 +21,8 @@ import java.util.WeakHashMap;
 /** A single load/release over the authored stroke. Event handlers own time. Rendering is read-only. */
 public final class StrikeResponse {
     private static final Map<Player, Contact> CONTACTS = new WeakHashMap<>();
+    private record Support(WeaponMove move, int hull, long token, double time) {}
+    private static final Map<Player, Support> SUPPORTS = new WeakHashMap<>();
     record Contact(WeaponMove move, long started, double at, float force, float lift, boolean plate) {
         boolean matches(WeaponVisual v) {
             // Server resumes by advancing started by the actual hold, at most seven ticks.
@@ -43,8 +45,16 @@ public final class StrikeResponse {
         if (tool.thrown() || tool == HullImpact.BLAST || tool == HullImpact.SPIKE) return;
         if (level.getEntity((int)(p.seed() >>> 32)) instanceof Player player) {
             var visual = visual(player);
-            if (tool.matches(visual.spec()))
-                record(player, visual, now(player), p.size(), (float)(p.y() - player.getY()), true);
+            if (tool.matches(visual.spec())) {
+                double at=now(player);
+                record(player, visual, at, p.size(), (float)(p.y() - player.getY()), true);
+                if (AirDescent.owns(visual.spec()) && p.ny()>.62F && !visual.charging()
+                        && level.getEntity(p.actor()) instanceof com.codex.blacklight.entity.MilitaryVehicle) {
+                    var last=SUPPORTS.get(player);
+                    if(last==null || last.move!=visual.spec() || at<last.time || at-last.time>2)
+                        SUPPORTS.put(player,new Support(visual.spec(),p.actor(),p.seed(),at));
+                }
+            }
         }
     }
     static boolean matches(WeaponMove move, FleshStrike strike) {
@@ -97,12 +107,60 @@ public final class StrikeResponse {
 
     /** Called before ground/whip constraints in world space and directly on the viewmodel before projection. */
     public static void apply(LivingEntity entity, WeaponVisual v, BlacklightPose pose, float partial, boolean view) {
-        if (!(entity instanceof Player player) || v.spec()==null || v.charging() || CONTACTS.isEmpty()) return;
+        if (!(entity instanceof Player player) || v.spec()==null || v.charging()) return;
+        if (com.codex.blacklight.combat.AirDescent.owns(v.spec()) && !v.traveling()
+                && !player.onGround() && v.attackPose()<0) {
+            double flight=player.level().getGameTime()+partial-v.started()-Math.round(v.clipOffset()*20);
+            if (flight>0 && v.clipOffset()<com.codex.blacklight.combat.CombatMotion.travelPose(v.spec()))
+                descend(pose,v.spec(),(float)flight,view);
+        }
+        if (!view && AirDescent.owns(v.spec()) && !v.traveling() && !SUPPORTS.isEmpty()) {
+            var support=SUPPORTS.get(player);
+            if(support!=null && support.move==v.spec()){
+                float age=(float)(player.level().getGameTime()-support.time+partial);
+                if(age< -1 || age>=16)SUPPORTS.remove(player);
+                else if(age>=0){
+                    var hull=player.level().getEntity(support.hull);
+                    var plate=hull==null?null:com.codex.blacklight.client.vehicle.HullKinetics.surface(hull,support.token);
+                    if(plate!=null && plate.normal().y>.56){
+                        var delta=plate.center().subtract(player.getPosition(partial));
+                        float lower=supportGap(age,(float)-delta.y,(float)delta.horizontalDistanceSqr());
+                        if(lower>0)pose.orElseEmpty("Root").translation().y-=lower/Math.max(.2F,.9375F*player.getScale());
+                    }
+                }
+            }
+        }
+        if (CONTACTS.isEmpty()) return;
         var c = CONTACTS.get(player);
         if (c == null || !c.matches(v)) return;
         if (!view && c.plate && HullImpact.brace(c.move)) return; // HammerPlatePose owns this hand.
         float age = (float)(player.level().getGameTime() - c.at + partial);
         layer(pose, c, age, view);
+    }
+
+    // Follow the visible armor, including suspension, only while the
+    // player is pressing on this particular plate. The collision box stays put.
+    static float supportGap(float age,float gap,float distance2){
+        if(!(age>=0 && age<16 && gap>0 && gap<1.18F && distance2>=0 && distance2<2.25F))return 0;
+        return Math.min(.74F,gap)*smooth(age/1.45F)*(1-smooth((age-8)/8))
+                *(1-smooth((distance2-.81F)/1.44F))*(1-smooth((gap-.93F)/.25F));
+    }
+
+    private static void descend(BlacklightPose pose, WeaponMove move, float ticks, boolean view) {
+        boolean blade=move==WeaponMove.BLADE_DIVE;
+        float load=smooth(ticks/5F), follow=smooth((ticks-2)/8F);
+        float wind=load*(float)Math.sin(.43*ticks);
+        // The forearm follows the shoulder. The lag peaks before the final extension.
+        float drive=.113F*load-.059F*follow+.013F*wind;
+        float strength=view?.53F:1F;
+        rotate(pose,"Shoulder_R",drive*strength,0,blade?-.033F*load:0);
+        if (!blade)rotate(pose,"Shoulder_L",drive*strength,0,0);
+        if (view)return;
+        rotate(pose,"Torso",-.127F*load-.041F*follow,blade?.065F*load:0,blade?-.044F*load:0);
+        rotate(pose,"Chest",-.058F*load+.014F*wind,0,0);
+        rotate(pose,"Head",.119F*load,0,0);
+        rotate(pose,"Thigh_L",-.102F*follow+.028F*wind,0,.045F*load);
+        rotate(pose,"Thigh_R",.154F*load+.023F*wind,0,-.05F*load);
     }
 
     static float length(WeaponMove move) {
@@ -142,6 +200,7 @@ public final class StrikeResponse {
         float weight = .60F + .4F * (c.force - .45F) / 1.25F;
         float pop = pulse(t, .21F), follow = pulse(t, .46F), release = pulse((t-.43F)/.57F,.40F);
         // The wrist yields first. The centre of mass keeps moving; the pull-out crosses neutral.
+        if(c.plate)weight*=1.26F;
         float pressure = (pop-.22F*release) * weight;
         float drive = (follow-.12F*release) * weight;
         float scale = (float)(Math.PI/180) * (view ? .76F : 1F);
@@ -191,7 +250,12 @@ public final class StrikeResponse {
                 lean = s*1.6F*pressure;
             }
         }
-        float torso = scale * (c.move.aerial() ? .62F : 1F);
+        boolean down=com.codex.blacklight.combat.AirDescent.owns(c.move) || c.move==WeaponMove.AIR_AUTO4;
+        if(down){
+            pitch+=6.5F*drive;
+            arm-=2.8F*pressure;
+        }
+        float torso = scale * (c.move.aerial() && !down ? .62F : 1F);
         rotate(pose, "Torso", torso*pitch*.32F, torso*yaw*.39F, 0);
         rotate(pose, "Chest", torso*pitch*.68F, torso*yaw*.61F, torso*lean);
         if (!view) rotate(pose, "Head", -torso*pitch*.47F, -torso*yaw*.55F, -torso*lean*.55F);
@@ -205,6 +269,8 @@ public final class StrikeResponse {
             default -> {}
         }
         arm(pose, left, scale, shoulder, arm, wrist, bend, c.move.form==com.codex.blacklight.power.PowerForm.HAMMERFISTS);
+        if (base==WeaponMove.HAMMER_DROP || base==WeaponMove.AIR_GROUND_POUND)
+            arm(pose,!left,scale,shoulder,arm,-wrist,bend,base==WeaponMove.HAMMER_DROP);
         if (base == WeaponMove.TENDRIL_CROSS_TEAR || base == WeaponMove.TENDRIL_BLACK_HOLE
                 || base==WeaponMove.TENDRIL_AIR_WEB || base==WeaponMove.CLAW_POUNCE
                 || base==WeaponMove.COMBO_CLAP || base==WeaponMove.AIR_CLAP)

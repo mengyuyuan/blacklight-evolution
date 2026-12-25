@@ -111,6 +111,10 @@ public final class MotionLibrary {
             return stroke;
         }
         var body=BlacklightSkeleton.get().localPose(clip(id),seconds,loop);
+        // The player already follows the server's ballistic path. Keep the
+        // same calibrated hand/edge in both the sweep and the rendered pose.
+        if(id.equals("blade_dive") || id.equals("blade_dive_charge") || id.equals("hammer_drop"))
+            PlungeSupport.align(body,id,seconds);
         return id.startsWith("spines_")?ScapulaCycle.pose(id,seconds,body):body;
     }
     static float hammerReleaseSeconds(float seconds) {

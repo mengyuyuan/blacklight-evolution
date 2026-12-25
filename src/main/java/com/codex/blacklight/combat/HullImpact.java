@@ -49,6 +49,12 @@ public enum HullImpact {
         return (float)Math.min(2.5, base);
     }
 
+    static HullImpact forMove(PowerForm equipped, WeaponMove move) {
+        // The common four-hit animation uses fists even when a blade/claws are equipped.
+        return of(move.airCombo() || move==WeaponMove.AIR_GROUND_POUND
+                ? WeaponMove.soundForm(equipped,move) : equipped);
+    }
+
     static HullImpact of(PowerForm form) {
         return switch (form) {
             case CLAWS -> CLAWS;
@@ -97,6 +103,25 @@ public enum HullImpact {
         return contact;
     }
 
+    // Collision support is rounded to a fraction of a block and can sit
+    // just above a rotor or armor plate. Test only the footprint, on the
+    // tick that the engine reports support, then keep the ordinary ray,
+    // permission and damage checks. Never enlarge the whole attack.
+    static Vec3 footing(List<HydraContact.Box> skin,Vec3 feet,double radius) {
+        var up=new Vec3(0,1,0);
+        Vec3 hit=null;
+        double best=Double.POSITIVE_INFINITY;
+        for(var box:skin){
+            Vec3 q=box.nearest(feet.add(0,.125,0));
+            double gap=feet.y-q.y;
+            if(gap< -1.e-5 || gap>.125 || q.subtract(feet).horizontalDistanceSqr()>radius*radius
+                    || box.surfaceNormal(q,up).y<.60)continue;
+            double d=q.distanceToSqr(feet);
+            if(d<best){best=d;hit=q;}
+        }
+        return hit;
+    }
+
     static Vec3 normal(List<HydraContact.Box> skin, Vec3 point, Vec3 from) {
         var towards = from.subtract(point).normalize();
         double nearest = Double.POSITIVE_INFINITY;
@@ -115,12 +140,12 @@ public enum HullImpact {
 
     boolean strike(ServerPlayer player, Entity hull, float damage, Vec3 point, List<HydraContact.Box> skin,
                    float charge, boolean first, BooleanSupplier current) {
-        return strike(player,hull,damage,point,skin,charge,first,current,Vec3.ZERO);
+        return strike(player,hull,damage,point,skin,charge,first,current,Vec3.ZERO,false);
     }
 
     boolean strike(ServerPlayer player, Entity hull, float damage, Vec3 point, List<HydraContact.Box> skin,
-                   float charge, boolean first, BooleanSupplier current, Vec3 travel) {
-        return resolve(player,hull,damage,point,skin,charge,first,current,travel,null,null,this == BLAST);
+                   float charge, boolean first, BooleanSupplier current, Vec3 travel, boolean finisher) {
+        return resolve(player,hull,damage,point,skin,charge,first,current,travel,null,null,this == BLAST,finisher);
     }
 
     boolean thrown(ServerPlayer player, Entity hull, Entity projectile, float damage,
@@ -129,17 +154,17 @@ public enum HullImpact {
                 || !Double.isFinite(travel.lengthSqr()) || travel.lengthSqr() < 1.e-10
                 || !Float.isFinite(charge) || Math.abs(plate.normal().lengthSqr()-1) > .001) return false;
         return resolve(player,hull,damage,plate.point(),List.of(),Math.max(0,Math.min(1,charge)),
-                true,current,travel,projectile,plate,false);
+                true,current,travel,projectile,plate,false,false);
     }
 
     boolean spike(ServerPlayer player, Entity hull, float damage, Vec3 point, List<HydraContact.Box> skin,
                   float charge, boolean first, BooleanSupplier current, boolean scaled) {
-        return resolve(player,hull,damage,point,skin,charge,first,current,new Vec3(0,1,0),null,null,scaled);
+        return resolve(player,hull,damage,point,skin,charge,first,current,new Vec3(0,1,0),null,null,scaled,false);
     }
 
     private boolean resolve(ServerPlayer player, Entity hull, float damage, Vec3 point,
                             List<HydraContact.Box> skin, float charge, boolean first, BooleanSupplier current,
-                            Vec3 travel, Entity projectile, ProjectileSphereContact.Hit plate, boolean scaled) {
+                            Vec3 travel, Entity projectile, ProjectileSphereContact.Hit plate, boolean scaled, boolean finisher) {
         var level = player.serverLevel();
         // A thrown object has already swept terrain along its arc. Test the last contact
         // from the stopped cargo, not along a fresh straight line from the thrower's eyes.
@@ -175,6 +200,7 @@ public enum HullImpact {
                 : player.damageSources().thrown(projectile,player);
         float amount = scaled ? damage : damage * VehicleDamageBridge.prototypeScale(player);
         float impulse = force(damage, charge, travel, n);
+        if(finisher)impulse=Math.min(2.3F,impulse*1.28F+.32F);
         // The existing cosmetic token also identifies the striker to observers.
         // Restrict retargeting to the actor who actually received this contact.
         long token = PlateImpact.token(player.getId(),level.random.nextInt(),travel,n);
@@ -189,13 +215,16 @@ public enum HullImpact {
         } else {
             accepted = ExternalHull.hurt(player, hull, source, damage, amount);
         }
+        com.codex.blacklight.BlacklightNeoMod.LOGGER.debug(
+                "Hull contact tool={} hull={} id={} accepted={} point={} normal={} force={}",
+                this,hull.getType().getDescriptionId(),hull.getId(),accepted,point,n,impulse);
         if (!accepted) return false;
         float size = strike.force();
         var event = new GunplayFeedbackPayload(hull.getId(), ordinal(), GunplayFeedbackPayload.HULL_STRIKE, 3,
                 point.x, point.y, point.z, chassis.x, chassis.y, chassis.z, (float)n.x, (float)n.y, (float)n.z,
                 size, strike.token());
         if (event.valid()) PacketDistributor.sendToPlayersNear(level, null, point.x, point.y, point.z, 80, event);
-        ContactAudio.hull(player,this,point,n,travel,size,first,this.pitch,ExternalHull.timber(hull));
+        ContactAudio.hull(player,hull,this,point,n,travel,size,first,this.pitch,ExternalHull.timber(hull),finisher);
         if (thrown()) {
             // This may arrive during the next (unrelated) hand strike.
             var effect = this == THROWN_BODY ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HULL_BODY

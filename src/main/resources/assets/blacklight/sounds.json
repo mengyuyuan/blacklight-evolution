@@ -7585,5 +7585,81 @@
         "attenuation_distance": 18
       }
     ]
+  },
+  "impact.ram": {
+    "subtitle": "subtitle.blacklight.impact.ram",
+    "sounds": [
+      {
+        "name": "blacklight:impact/ram_1",
+        "attenuation_distance": 50
+      },
+      {
+        "name": "blacklight:impact/ram_2",
+        "attenuation_distance": 50
+      }
+    ]
+  },
+  "impact.shear": {
+    "subtitle": "subtitle.blacklight.impact.shear",
+    "sounds": [
+      {
+        "name": "blacklight:impact/shear",
+        "attenuation_distance": 43
+      }
+    ]
+  },
+  "impact.gouge": {
+    "subtitle": "subtitle.blacklight.impact.gouge",
+    "sounds": [
+      {
+        "name": "blacklight:impact/gouge",
+        "attenuation_distance": 39
+      }
+    ]
+  },
+  "impact.stone": {
+    "subtitle": "subtitle.blacklight.impact.stone",
+    "sounds": [
+      {
+        "name": "blacklight:impact/stone",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "impact.body": {
+    "subtitle": "subtitle.blacklight.impact.body",
+    "sounds": [
+      {
+        "name": "blacklight:impact/body",
+        "attenuation_distance": 41
+      }
+    ]
+  },
+  "impact.descent": {
+    "subtitle": "subtitle.blacklight.impact.descent",
+    "sounds": [
+      {
+        "name": "blacklight:impact/descent",
+        "attenuation_distance": 22
+      }
+    ]
+  },
+  "impact.touchdown": {
+    "subtitle": "subtitle.blacklight.impact.touchdown",
+    "sounds": [
+      {
+        "name": "blacklight:impact/touchdown",
+        "attenuation_distance": 50
+      }
+    ]
+  },
+  "impact.knuckle": {
+    "subtitle": "subtitle.blacklight.impact.knuckle",
+    "sounds": [
+      {
+        "name": "blacklight:impact/knuckle",
+        "attenuation_distance": 38
+      }
+    ]
   }
 }

@@ -173,12 +173,22 @@ public final class HullKinetics {
 
     private static void kick(Entity hull, State state, Quaternionf orientation, double now, PoseStack stack) {
         // The native ground renderer already runs its suspension on this receipt.
-        if (hull instanceof MilitaryVehicle || state.hits.isEmpty()) return;
+        if (state.hits.isEmpty()) return;
+        boolean ground=hull instanceof MilitaryVehicle;
+        boolean tracked=hull instanceof MilitaryVehicle vehicle && "tank".equals(vehicle.chassisId());
+        boolean aircraft=hull instanceof BlackwatchHelicopter;
+        var mc=Minecraft.getInstance();
+        // Don't move the player's cockpit away from the sight or the camera.
+        if ((ground||aircraft) && mc.player!=null && mc.player.getVehicle()==hull
+                && mc.getCameraEntity()==mc.player && mc.options.getCameraType().isFirstPerson())return;
         double height = Math.max(.4, hull.getBbHeight()*.5), width = Math.max(.65, hull.getBbWidth()*.5);
         double mass = Math.min(1.6,Math.max(.62,Math.sqrt(width*height)*.69));
         Vec3 push = Vec3.ZERO, angular = Vec3.ZERO;
         for (Hit h : state.hits) {
-            double stroke = VehicleFeedbackMotion.spring(now-h.received) * h.dent.imprint().force() / mass;
+            double age=now-h.received;
+            double stroke=ground||aircraft
+                    ? VehicleFeedbackMotion.armorStroke(age,aircraft,tracked)*h.dent.imprint().force()
+                    : VehicleFeedbackMotion.spring(age)*h.dent.imprint().force()/mass;
             if (stroke == 0) continue;
             var force = rotate(orientation, h.dent.inward()).scale(stroke);
             var lever = rotate(orientation,h.dent.point()).add(0,-height,0);
@@ -186,8 +196,19 @@ public final class HullKinetics {
             angular = angular.add(torque(lever,force,width,height));
         }
         if (push.lengthSqr()+angular.lengthSqr() < 1e-10) return;
-        push = push.scale(.194/Math.max(1,push.length()));
-        angular = angular.scale(.115/Math.max(1,angular.length()));
+        if (ground) {
+            // The suspension model already handles pitch and roll. Add only
+            // the short travel in the impact direction and twist around the axle.
+            double amount=(tracked?.145:.226)/Math.max(1.32,push.length());
+            push=new Vec3(push.x*amount,push.y*amount*.35,push.z*amount);
+            angular=new Vec3(0,Mth.clamp(angular.y*(tracked?.072:.106),-.052,.052),0);
+        } else if (aircraft) {
+            push=push.scale(.398/Math.max(1.48,push.length()));
+            angular=angular.scale(.163/Math.max(1.13,angular.length()));
+        } else {
+            push=push.scale(.194/Math.max(1,push.length()));
+            angular=angular.scale(.115/Math.max(1,angular.length()));
+        }
         stack.translate(push.x, push.y+height, push.z);
         stack.mulPose(new Quaternionf().rotateXYZ((float)angular.x,(float)angular.y,(float)angular.z));
         stack.translate(0,-height,0);
