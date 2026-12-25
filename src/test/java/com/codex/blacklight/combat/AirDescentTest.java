@@ -8,6 +8,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AirDescentTest {
+    @Test void closeDivesCommitWhileTheSelectedBodyIsStillBelowThePlayer() {
+        for (var move : new WeaponMove[]{WeaponMove.BLADE_DIVE,WeaponMove.HAMMER_DROP}) {
+            assertTrue(AirDescent.lastDiveWindow(move,new Vec3(0,-2.4,2.4),-.32));
+            assertFalse(AirDescent.lastDiveWindow(move,new Vec3(0,-8,2.4),-.32));
+            assertFalse(AirDescent.lastDiveWindow(move,new Vec3(0,-2,6),-.32));
+            assertFalse(AirDescent.lastDiveWindow(move,new Vec3(0,1,1),-.32));
+            assertFalse(AirDescent.lastDiveWindow(move,new Vec3(0,-2,2.4),.1));
+        }
+        assertFalse(AirDescent.lastDiveWindow(WeaponMove.CLAW_POUNCE,new Vec3(0,-1,1),-.32));
+    }
+
     private static final Vec3 FORWARD=new Vec3(0,0,1);
 
     @Test void tapsCommitImmediatelyButGroundSwingsKeepTheirMinimum() {
