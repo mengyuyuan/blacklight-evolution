@@ -39,6 +39,9 @@ public final class DevastatorSystem {
         DevastatorTiming timing;int phase=CHARGE,phaseTick,hits;long released=-1;
         boolean requestedRelease,spent,landed,feedback,bodyRecovered,targetsSelected;float yaw;double highest,peakDown,landingFallSpeed;
         TargetSelection painFocus;
+        Entity deck;
+        double previousFlightY=Double.NaN;
+        int unconfirmedGround;
         Vec3 origin,direction;Entity target;final Set<UUID> struck=new HashSet<>();
         final Map<Integer,Set<UUID>> directStruck=new HashMap<>();
         final BossHitWindow bossHits = new BossHitWindow();
@@ -192,13 +195,22 @@ public final class DevastatorSystem {
                 float offset=s.definition.charge().orElseThrow().releaseTime()+(float)((p.level().getGameTime()-s.released)/20D);
                 play(p,s,false,offset,l.holdTime());publish(p,s);
             }
-            if(p.onGround()&&com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.05)){
+            boolean terrainFloor=p.onGround()&&com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.05);
+            Entity platform=!terrainFloor&&DiveSupport.probe(p.onGround(),s.previousFlightY,p.getY())
+                    ?DiveSupport.platform(p):null;
+            s.previousFlightY=p.getY();
+            if(terrainFloor||platform!=null){
+                // An airborne graveyard needs soil. A solid entity can stop the
+                // player, but cannot anchor spikes or spend critical mass.
+                if(platform!=null&&s.move!=WeaponMove.BULLETDIVE_DROP){cancel(p);return;}
                 s.landed=true;s.phase=LAND;s.phaseTick=p.tickCount;s.released=p.level().getGameTime();s.origin=p.position();
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Devastator land {} session={} y={} onGround={} fallHeight={} peakDown={}",
                         s.move.id,s.id,p.getY(),p.onGround(),Math.max(0,s.highest-s.origin.y),s.peakDown);
                 if(s.move!=WeaponMove.BULLETDIVE_DROP)
                     com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.groundspike",s.origin,1F,.98F);
-                if(s.move==WeaponMove.BULLETDIVE_DROP){
+                if(platform!=null){
+                    if(!landOnPlatform(p,s,platform))return;
+                }else if(s.move==WeaponMove.BULLETDIVE_DROP){
                     double fall=Math.max(0,s.highest-s.origin.y);
                     // Sample the real footing before the crater can replace it. Never replay
                     // the generic forward fist contact when the landing clip advances.
@@ -215,6 +227,11 @@ public final class DevastatorSystem {
                         Math.max(0,s.timing.targetStart()-begin),Math.max(0,s.timing.targetStop()-begin),s.timing.radius(),s.timing.damage(),s.timing.targets());
                 play(p,s,false,l.impactTime(),-1);publish(p,s);
             }else{
+                // A stale ground bit cannot create a blast. Allow a few
+                // packets for position reconciliation, then free the actor.
+                // True airborne travel has no timeout, even above world height.
+                s.unconfirmedGround=p.onGround()?s.unconfirmedGround+1:0;
+                if(s.unconfirmedGround>=5){cancel(p);return;}
                 int falling=p.tickCount-s.phaseTick;
                 double down=s.move==WeaponMove.BULLETDIVE_DROP?BulletdivePhysics.downSpeed(falling):Math.min(5.0,.45+falling*.22);
                 s.peakDown=Math.max(s.peakDown,down);
@@ -267,7 +284,10 @@ public final class DevastatorSystem {
         }
         float releaseOffset=s.definition.charge().orElseThrow().releaseTime();
         double clip=(p.level().getGameTime()-s.released)/20D+(s.landed?s.definition.landing().orElseThrow().impactTime():releaseOffset);
-        if(!s.bodyRecovered&&clip>=s.definition.durationTicks()/20D){
+        // On a moving deck the source floor recovery would pin the actor in
+        // world space. Release early, especially if the craft drops away.
+        boolean deckRecovered=s.deck!=null&&p.tickCount-s.phaseTick>=(p.onGround()?7:3);
+        if(!s.bodyRecovered&&(deckRecovered||clip>=s.definition.durationTicks()/20D)){
             // Finished source body recovery releases movement immediately;
             // tissue and scene-distortion fade keep only their observer snapshot.
             s.bodyRecovered=true;s.phase=RECOVERY;
@@ -276,6 +296,7 @@ public final class DevastatorSystem {
             }
             publish(p,s);
         }
+        if(s.deck!=null&&s.bodyRecovered&&age>=s.timing.damageEnd()){cancel(p);return;}
         if(age>=DevastatorEffectTimeline.visibleEnd(kind(s.move),s.timing.effectStart(),s.timing.effectEnd())
                 &&clip>=s.definition.durationTicks()/20D){cancel(p);}
     }
@@ -305,15 +326,41 @@ public final class DevastatorSystem {
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(v.move(),v.started(),s.yaw,v.charging(),v.clipOffset(),s.target==null?-1:s.target.getId(),v.travelPose(),v.attackPose()));
         publish(p,s);
     }
+    /** Resolve the supporting chassis before any moving target can leave the
+     * wave. A lock alone never grants damage. A rejected hit still ends the
+     * falling pose and cannot retry via the radial lane. */
+    private static boolean landOnPlatform(ServerPlayer p,Session s,Entity floor){
+        s.feedback=true;
+        s.deck=floor;
+        p.setDeltaMovement(Vec3.ZERO);
+        p.hurtMarked=true;
+        double fall=Math.max(0,s.highest-s.origin.y);
+        Vec3 point=DiveSupport.contact(p,floor);
+        float damage=BulletdivePhysics.impactDamage(s.timing.damage(),fall);
+        boolean hit=point!=null&&HullImpact.BLAST.strike(p,floor,damage,point,ExplicitTarget.hullBoxes(floor),
+                1,true,()->ACTIVE.get(p)==s,new Vec3(0,-Math.max(1,s.peakDown),0),true);
+        com.codex.blacklight.BlacklightNeoMod.LOGGER.debug(
+                "Dive support session={} hull={} id={} accepted={} fall={} damage={} point={}",
+                s.id,floor.getType().getDescriptionId(),floor.getId(),hit,fall,hit?damage:0,point);
+        if(ACTIVE.get(p)!=s)return false;
+        if(!hit){cancel(p);return false;}
+        s.struck.add(floor.getUUID());
+        s.hits++;
+        TerrainImpactEffects.diveFeedback(p,point,fall);
+        return true;
+    }
     private static void commitLandingPosition(ServerPlayer p,Session s){
-        boolean support=com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.01);
+        boolean support=s.deck!=null?p.onGround():com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.01);
         s.landingFallSpeed=support?.08:(s.landingFallSpeed+.08)*.98;
         // The server now owns the recovery collision result. If the crater
         // removes support, keep real downward gravity instead of hovering at
         // the old impact point. No source Coord Y is added to the actor.
         p.setDeltaMovement(Vec3.ZERO);
-        p.move(net.minecraft.world.entity.MoverType.SELF,new Vec3(0,-s.landingFallSpeed,0));
-        p.setOnGround(com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.01));
+        if(!DiveSupport.onHub(p,s.deck))
+            p.move(net.minecraft.world.entity.MoverType.SELF,new Vec3(0,-s.landingFallSpeed,0));
+        // move() already computed actual entity collision. A terrain-only
+        // query here would immediately clear ground on a perfectly solid roof.
+        if(s.deck==null)p.setOnGround(com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.01));
         p.connection.resetPosition();
         if(p.serverLevel().players().contains(p))p.serverLevel().getChunkSource().move(p);
         var action=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.PLAYER_ACTION);
