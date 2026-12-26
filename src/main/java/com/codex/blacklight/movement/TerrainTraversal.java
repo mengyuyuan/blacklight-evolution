@@ -21,6 +21,10 @@ public final class TerrainTraversal {
         return downward <= .035 && downward >= -.5 && supportBelow(player, 1.05);
     }
 
+    // Dirt paths and farmland sit one pixel below the surrounding full blocks.
+    static final double GROUND_STEP = 1 + 1.0 / 16;
+    static final double MAX_HURDLE = GROUND_STEP + .5;
+
     /** Largest terrain drop a sprint follows down instead of launching off it. */
     public static final double STAIR_FOLLOW = 1.05, STAIR_FOLLOW_MAX = 2.05;
     public static double stairReach(double horizontalSpeed) {
@@ -63,7 +67,7 @@ public final class TerrainTraversal {
             double vertical = player.getDeltaMovement().y;
             if (vertical > 0 || vertical < -.5 || !supportBelow(player, .08)) return false;
         }
-        double height = player.maxUpStep();
+        double height = stepHeight(player);
         var box = player.getBoundingBox();
         Vec3 up = Entity.collideBoundingBox(player, new Vec3(0, height, 0), box, player.level(), List.of());
         Vec3 across = direction.scale(distance).multiply(1, 0, 1);
@@ -81,12 +85,9 @@ public final class TerrainTraversal {
                 player.level(), List.of()).y > -.12 + 1.0e-5;
     }
 
-    static double obstacleDistance(Player player, Vec3 inward) {
-        double probe=.28;
-        Vec3 step=Entity.collideBoundingBox(player,inward.scale(probe),
-                player.getBoundingBox(),player.level(),List.of());
-        double gap=step.dot(inward);
-        return gap<probe-1e-5 ? gap+player.getBbWidth()*.5 : Double.NaN;
+    /** Use the same effective step as the loader's Entity collision solver. */
+    static double stepHeight(Player player) {
+        return player.getStepHeight();
     }
 
     // Full shoulder width across the obstacle but only a thin strip into the
@@ -99,43 +100,10 @@ public final class TerrainTraversal {
                 face.maxX-dx,box.minY+1.72,face.maxZ-dz);
     }
 
-    /** A sprint vault needs a real lip AND a reachable standing surface beyond
-     * it. Probe near the leading face so narrow posts are not sampled past. */
-    static double hurdleTop(Player player, Vec3 into, double distance) {
-        var area=player.getBoundingBox();
-        double reach=distance+1.08+player.getBbWidth()*.5;
-        Vec3 far=into.scale(reach);
-        if (!player.level().hasChunkAt(net.minecraft.core.BlockPos.containing(player.position().add(far)))) return Double.NaN;
-        var sensor=lipSensor(area,into,distance);
-        if (!player.level().noCollision(player,sensor)) return Double.NaN;
-        double lip=sensor.minY+Entity.collideBoundingBox(player,new Vec3(0,-1.70,0),sensor,player.level(),List.of()).y;
-        double rise=lip-area.minY;
-        if (!(rise >= .88 && rise <= 1.56)) return Double.NaN;
-        // Sweep the entire standing capsule up and over, not just the center
-        // ray. Vanilla collision still resolves each subsequent movement step.
-        double lift=rise+.12;
-        var up=Entity.collideBoundingBox(player,new Vec3(0,lift,0),area,player.level(),List.of());
-        if (up.y < lift-1e-5) return BLOCKED_HURDLE;
-        var raised=area.move(up);
-        var travel=Entity.collideBoundingBox(player,far,raised,player.level(),List.of());
-        if (travel.subtract(far).lengthSqr() > 1e-8) return BLOCKED_HURDLE;
-        var end=raised.move(far);
-        var down=new Vec3(0,-lift-.62,0);
-        double floor=Entity.collideBoundingBox(player,down,end,player.level(),List.of()).y+lift;
-        double center=Entity.collideBoundingBox(player,down,end.deflate(player.getBbWidth()*.35,0,player.getBbWidth()*.35),
-                player.level(),List.of()).y+lift;
-        if (Math.abs(rise-center)<.05) return Double.NaN; // ordinary continuous ledge
-        return validHurdle(rise,floor,center) ? lip : BLOCKED_HURDLE;
-    }
-
-    // Distinguish an unsafe low crossing from a taller surface where the
-    // existing wall-climb and mantle probes should still run.
-    static final double BLOCKED_HURDLE=Double.NEGATIVE_INFINITY;
-
     static boolean validHurdle(double rise,double floor,double center) {
         // A fence can border a one-block higher path. Its far side still
         // needs stable footing below the lip, and the same drop limit.
-        return rise>=.88 && rise<=1.56 && floor>=-.51 && floor<=Math.min(1.01,rise-.05)
+        return rise>=.88 && rise<=MAX_HURDLE+1e-5 && floor>=-.51 && floor<=Math.min(GROUND_STEP+1e-5,rise-.05)
                 && Math.abs(floor-center)<.06;
     }
 

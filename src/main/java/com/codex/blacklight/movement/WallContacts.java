@@ -16,12 +16,23 @@ public final class WallContacts {
         return sample(player,wall,null);
     }
     public static WallTraversal.Surface sample(Player player, WallTraversal wall, WallTraversal.Input input) {
-        Vec3 look=TraversalSteering.forward(player);
+        boolean running = input != null && input.forward()>0 && input.sprint() && !input.detach();
+        if (wall.crossing()!=null) return SprintHurdle.follow(player, wall, input);
+        // Briefly losing onGround on the downhill side of a step does not make
+        // the opposite curb a climb. Deliberate jumps and free fall remain airborne.
+        boolean terrain = player.onGround() || running && !wall.attached() && !input.jump()
+                && TerrainTraversal.sprintSupported(player);
+        Vec3 look=running && !wall.attached() && terrain
+                ? TraversalSteering.heading(player, input.forward(), input.sideways())
+                : TraversalSteering.forward(player);
         Vec3 into=wall.attached() ? new Vec3(-wall.normalX(),0,-wall.normalZ()) : look;
         double probeReach = wall.attached()
                 ? Math.max(MovementTuningSettings.wallDetectDistance(), player.getBbWidth() * 0.5 + 0.68)
                 : MovementTuningSettings.wallDetectDistance();
-        BlockHitResult torso=hit(player,into,.78,probeReach),lower=hit(player,into,.16,probeReach);
+        BlockHitResult torso=hit(player,into,.78,probeReach);
+        // An unattached player needs a torso contact to latch. Do not cast a spare shin
+        // ray or test foot support on every empty stretch of ground.
+        BlockHitResult lower=wall.attached() ? hit(player,into,.16,probeReach) : null;
         // At an inside corner, use the real perpendicular face ahead of the moving shoulder.
         // Both probes must hit that wall so a post, single slab or missing ledge cannot latch.
         if (wall.canTurn(input) && !player.onGround() && !player.isShiftKeyDown()) {
@@ -39,19 +50,24 @@ public final class WallContacts {
                 }
             }
         }
-        if (input!=null && input.forward()>0 && input.sprint() && !input.detach() && !input.jump()
-                && !wall.attached() && (torso!=null || player.horizontalCollision) && player.onGround()
-                && !player.isShiftKeyDown() && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {
-            var crossing=hurdle(player,look,torso);
-            if (crossing!=null) return crossing;
-        }
-        // Let vanilla step over a ledge before treating it as a wall. Both sides
-        // must make this decision, otherwise one frame switches RUN to CLIMB.
-        if (!wall.attached() && torso != null && TerrainTraversal.canStepPast(player, into,
-                Math.max(.72, player.getDeltaMovement().horizontalDistance()),
-                Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal()))) {
-            torso = null;
-            lower = null;
+        if (!wall.attached()) {
+            // A lone cube can have a perfectly good landing behind it. Ordinary stepping
+            // must win before either a vault or a climb considers that landing.
+            if (torso!=null && TerrainTraversal.canStepPast(player, into,
+                    Math.max(.72, player.getDeltaMovement().horizontalDistance()),
+                    Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal()))) {
+                return SprintHurdle.CLEAR;
+            }
+            if (running && player.onGround() && !input.jump() && !player.isShiftKeyDown()
+                    && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {
+                var crossing = SprintHurdle.sample(player, look);
+                if (crossing != null) return crossing;
+            }
+            if (torso==null) return SprintHurdle.CLEAR;
+            // A blocked step under a low canopy is not a facade. Do not turn it into a
+            // wall climb when the head has insufficient space for the ordinary step.
+            double step = Math.max(1, TerrainTraversal.stepHeight(player));
+            if (terrain && hit(player,into,step+.001,probeReach)==null) return SprintHurdle.CLEAR;
         }
         // A fast upward leap can cross both original probes in one tick. Sweep
         // below the feet by the previous ascent so the roof edge is not skipped.
@@ -83,32 +99,6 @@ public final class WallContacts {
         return new WallTraversal.Surface(torso!=null,lower!=null,ceiling,normal.x,normal.z,look.dot(normal),
                 player.onGround(), TerrainTraversal.centerSupported(player), ledgeY, overhangOutward);
     }
-    private static WallTraversal.Surface hurdle(Player player, Vec3 look, BlockHitResult torso) {
-        // A thin post can block one shoulder while both centre rays see open air.
-        // Only probe the full width on a real collision; flat sprinting stays cheap.
-        Vec3 inward;
-        double distance;
-        if (player.horizontalCollision) {
-            inward=Math.abs(look.x)>Math.abs(look.z) ? new Vec3(Math.signum(look.x),0,0)
-                    : new Vec3(0,0,Math.signum(look.z));
-            distance=TerrainTraversal.obstacleDistance(player,inward);
-            if (!Double.isFinite(distance) && torso!=null) {
-                inward=Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal());
-                distance=TerrainTraversal.obstacleDistance(player,inward);
-            }
-        } else {
-            inward=Vec3.atLowerCornerOf(torso.getDirection().getOpposite().getNormal());
-            distance=torso.getLocation().subtract(player.position()).dot(inward);
-        }
-        double alignment=look.dot(inward);
-        if (!(alignment>.70 && distance>0 && distance<=player.getBbWidth()*.5+.28)) return null;
-        double lip=TerrainTraversal.hurdleTop(player,inward,distance);
-        if (lip==TerrainTraversal.BLOCKED_HURDLE)
-            return new WallTraversal.Surface(false,false,false,0,0,0);
-        return Double.isFinite(lip) ? new WallTraversal.Surface(true,true,false,
-                -inward.x,-inward.z,-alignment,true,true,lip,0,true) : null;
-    }
-
     private static double facadeClearance(Player player, Vec3 into, Vec3 normal, boolean ceiling, double probeReach) {
         var level = player.level();
         var box = player.getBoundingBox();
@@ -161,9 +151,38 @@ public final class WallContacts {
         }
         return out;
     }
-    private static BlockHitResult hit(Player player, Vec3 direction, double height) {
-        return hit(player, direction, height, MovementTuningSettings.wallDetectDistance());
+    /**
+     * End the final ground stride inside the regular latch window. Only a flush,
+     * tall face can shorten the stride. A rail, a branch or a second stair cannot.
+     * Recheck contact next tick, so turning away still cancels the wall run.
+     */
+    static Vec3 approachWall(Player player, Vec3 motion) {
+        if (!player.onGround() || player.horizontalCollision || player.isShiftKeyDown()
+                || motion.lengthSqr()<.04 || player.getDeltaMovement().y>.035
+                || TerrainTraversal.stepHeight(player)>=1.65) return motion;
+        double speed=motion.length();
+        Vec3 dir=motion.scale(1/speed);
+        double half=player.getBbWidth()*.5;
+        double reach=Math.min(3.5,speed+half*1.43+.12);
+        if (!player.level().hasChunkAt(net.minecraft.core.BlockPos.containing(
+                player.position().add(dir.scale(reach))))) return motion;
+        var high=hit(player,dir,1.65,reach);
+        if (high==null) return motion;
+        Vec3 inward=Vec3.atLowerCornerOf(high.getDirection().getOpposite().getNormal());
+        double alignment=dir.dot(inward);
+        if (alignment<.70) return motion;
+        double extent=half/alignment;
+        double gap=high.getLocation().subtract(player.position()).dot(dir)-extent;
+        double latch=Math.min(half+.22,MovementTuningSettings.wallDetectDistance());
+        double margin=Math.min(.12,latch-extent-.012);
+        if (margin<=.005 || gap<=margin || gap-margin>=speed || WingFlightSystem.eligible(player))
+            return motion;
+        var low=hit(player,dir,.78,reach);
+        if (low==null || low.getDirection()!=high.getDirection()
+                || Math.abs(low.getLocation().subtract(high.getLocation()).dot(inward))>.02) return motion;
+        return dir.scale(gap-margin);
     }
+
     private static BlockHitResult hit(Player player, Vec3 direction, double height, double reach) {
         Vec3 start=player.position().add(0,height,0);
         BlockHitResult hit=player.level().clip(new ClipContext(start,start.add(direction.scale(reach)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
