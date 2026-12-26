@@ -208,7 +208,7 @@ public final class PrototypeMovementSystem {
         // Armor keeps the same step: only the vault is disabled. A shorter armored
         // step turned every one-block rise into a wall-run mantle lunge.
         var stepHeight = player.getAttribute(Attributes.STEP_HEIGHT);
-        double terrainStepHeight = 1.0D;
+        double terrainStepHeight = TerrainTraversal.GROUND_STEP;
         if (stepHeight != null && stepHeight.getBaseValue() != terrainStepHeight) {
             stepHeight.setBaseValue(terrainStepHeight);
         }
@@ -672,17 +672,20 @@ public final class PrototypeMovementSystem {
         Vec3 horizontal=TraversalSteering.sprint(player,velocity,max,MovementTuningSettings.sprintAcceleration(),input.forward(),input.sideways());
         double impactSpeed = horizontal.horizontalDistance();
         Vec3 collisionStart = player.position().add(0.0D, 0.82D, 0.0D);
-        boolean colliding = player.level().clip(new ClipContext(
-                collisionStart, collisionStart.add(forward.scale(0.72D)),
+        // A near face is a traversal candidate, not an impact. Wait for an actual collision
+        // in the direction of travel so a camera aimed at the side wall never shakes the view.
+        Vec3 travel = impactSpeed > 1e-5 ? new Vec3(horizontal.x / impactSpeed, 0, horizontal.z / impactSpeed) : forward;
+        boolean colliding = player.horizontalCollision && player.level().clip(new ClipContext(
+                collisionStart, collisionStart.add(travel.scale(0.72D)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getType()
                 != HitResult.Type.MISS;
-        colliding = colliding && !TerrainTraversal.canStepPast(player, forward, .72);
+        colliding = colliding && !TerrainTraversal.canStepPast(player, travel, .72);
         if (colliding) {
             // Collision resolution already stops movement. A server-only 72% brake
             // fought local prediction and also treated one-block steps as impacts.
             if (movement.updateSprintCollision(true)
                     && impactSpeed >= PrototypeLocomotion.RUN_ANIMATION_SPEED) {
-                PrototypeMovementEffects.onSprintCollision(player, forward, impactSpeed);
+                PrototypeMovementEffects.onSprintCollision(player, travel, impactSpeed);
             }
         } else {
             movement.updateSprintCollision(false);
