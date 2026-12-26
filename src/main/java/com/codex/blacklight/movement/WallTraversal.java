@@ -7,10 +7,20 @@ public final class WallTraversal {
         public Input { forward = Integer.signum(forward); sideways = Integer.signum(sideways); }
         public boolean moving() { return forward != 0 || sideways != 0; }
     }
+    /** A short, collision-checked run-up. Unit direction keeps the incoming diagonal. */
+    public record Crossing(double dx, double dz, double approach, double across, int steps,
+                           double endX, double endZ, double floorY, boolean descent) { }
+
     public record Surface(boolean torso, boolean lower, boolean blockedAbove,
                           double normalX, double normalZ, double approachDot,
                           boolean grounded, boolean centerSupported, double ledgeY,
-                          double overhangOutward, boolean hurdle) {
+                          double overhangOutward, boolean hurdle, Crossing crossing) {
+        public Surface(boolean torso, boolean lower, boolean blockedAbove, double normalX, double normalZ,
+                       double approachDot, boolean grounded, boolean centerSupported, double ledgeY,
+                       double overhangOutward, boolean hurdle) {
+            this(torso, lower, blockedAbove, normalX, normalZ, approachDot, grounded, centerSupported,
+                    ledgeY, overhangOutward, hurdle, null);
+        }
         public Surface(boolean torso, boolean lower, boolean blockedAbove, double normalX, double normalZ,
                        double approachDot, boolean grounded, boolean centerSupported, double ledgeY, double overhangOutward) {
             this(torso,lower,blockedAbove,normalX,normalZ,approachDot,grounded,centerSupported,ledgeY,overhangOutward,false);
@@ -36,6 +46,9 @@ public final class WallTraversal {
     private double mantleTop = Double.NaN, carrySpeed;
     private boolean finishedOnTop, hurdle;
     private int overLipTicks,chainTicks,cornerTicks;
+    private Crossing crossing;
+    Crossing crossing() { return crossing; }
+    double hurdleRise(double feet) { return mantleTop + .07 - feet; }
     boolean canTurn(Input input){
         return input!=null && mode==Mode.RUN && cornerTicks==0 && input.sprint()
                 && input.sideways()!=0 && !input.detach() && !input.jump();
@@ -116,6 +129,7 @@ public final class WallTraversal {
                 && (input.forward() > 0 || mode == Mode.LEAP);
         if (lowObstacle || wallTop) {
             hurdle = lowObstacle && surface.hurdle();
+            crossing = hurdle ? surface.crossing() : null;
             overLipTicks = 0;
             mode = lowObstacle ? Mode.PARKOUR : input.sprint() ? Mode.TOP : Mode.MANTLE;
             arcTicks = leapTicks = stallTicks = chargeTicks = 0;
@@ -124,6 +138,7 @@ public final class WallTraversal {
             // Only a completed vault in the same travel direction carries cadence.
             if(lowObstacle && chainTicks>0)
                 carrySpeed=linkedSpeed(carrySpeed,exitSpeed,normalX*exitX+normalZ*exitZ);
+            if (crossing != null) carrySpeed = crossing.across();
             chainTicks=0;
             return finishMantle(input, surface, y);
         }
@@ -177,15 +192,18 @@ public final class WallTraversal {
         if (hurdle) {
             // A thin rail will never support the player's center. Release the
             // motor after crossing it rather than levitating at the lip height.
-            if (input.forward()<=0 || surface.blockedAbove() || ++arcTicks>9 || overLipTicks>=3) {
-                if(overLipTicks>=3&&input.forward()>0&&input.sprint()&&!surface.blockedAbove())clearedObstacle();
+            int steps = crossing == null ? 3 : crossing.steps();
+            boolean cancel = input.forward() <= 0 || !input.sprint() || input.jump() || surface.blockedAbove();
+            if (cancel || ++arcTicks > 9 || overLipTicks >= steps) {
+                if (!cancel && overLipTicks >= steps) clearedObstacle();
                 clearSurface(); detachTicks=2;
                 return idle();
             }
-            double rise=mantleTop+.07-y;
-            if (rise>.08) return frame(.035,Math.min(.50,rise),0);
+            double rise = hurdleRise(y);
+            if (rise > .08) return hurdleFrame(crossing == null ? .035 : crossing.approach(), Math.min(.50,rise));
             overLipTicks++;
-            return frame(Math.max(.62,Math.min(.82,carrySpeed)),Math.max(-.10,Math.min(.08,rise)),0);
+            double speed = crossing == null ? Math.max(.62,Math.min(.82,carrySpeed)) : crossing.across();
+            return hurdleFrame(speed,Math.max(-.10,Math.min(.08,rise)));
         }
         // Finish when the center of the body has genuinely landed on the platform.
         // A timeout only releases a failed/stale route; it never declares a landing.
@@ -221,6 +239,11 @@ public final class WallTraversal {
         return frame(inward, vertical, 0);
     }
 
+    private Frame hurdleFrame(double speed, double vertical) {
+        return crossing == null ? frame(speed, vertical, 0)
+                : new Frame(mode, true, crossing.dx()*speed, vertical, crossing.dz()*speed);
+    }
+
     private Frame leap(double overhangOutward) {
         mode = Mode.LEAP;
         double vertical = Math.max(runSpeed + 0.25, 1.05 + leapCharge * .70 + runSpeed * .22 - (8 - leapTicks) * .065);
@@ -236,7 +259,7 @@ public final class WallTraversal {
     private Frame idle() { return new Frame(Mode.NONE, false, 0, 0, 0); }
     private void clearSurface() {
         mode=Mode.NONE;normalX=normalZ=runSpeed=0;lastY=Double.NaN;leapTicks=arcTicks=stallTicks=chargeTicks=0;leapCharge=0;
-        mantleTop=Double.NaN;carrySpeed=0;hurdle=false;overLipTicks=0;
+        mantleTop=Double.NaN;carrySpeed=0;hurdle=false;crossing=null;overLipTicks=0;
     }
     public void reset() { cornerTicks=chainTicks=0;clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
 }
