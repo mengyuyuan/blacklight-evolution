@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 enum BloodFlight {
     BRUISE(5, .24, .13, .065), CUT(7, .35, .15, .035), RAKE(5, .29, .11, .045),
     LASH(5, .42, .07, .045), CRUSH(9, .20, .28, .11), DRIVE(6, .36, .14, .075),
-    ENTRY(3, .23, .048, .025), BURST(9, .32, .25, .14);
+    ENTRY(3, .23, .048, .025), SPIKE(8, .38, .25, .065), BURST(9, .32, .25, .14);
 
     final int drops;
     private final double speed, width, rise;
@@ -22,7 +22,7 @@ enum BloodFlight {
     }
 
     static BloodFlight of(FleshStrike strike, InfectedAttackStyle style) {
-        if (style == InfectedAttackStyle.PIERCE) return ENTRY;
+        if (style == InfectedAttackStyle.PIERCE) return strike==FleshStrike.CLAW ? SPIKE : ENTRY;
         return switch (strike) {
             case FIST -> BRUISE;
             case HAMMER -> CRUSH;

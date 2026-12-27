@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.network.CombatImpactPayload;
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.Minecraft;
@@ -70,15 +72,15 @@ public final class CombatImpactRenderer {
         BURSTS.add(new Burst(mc.level,p,started,GroundPulse.speed(strength,p.radius()),List.copyOf(cracks)));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
-        if(e.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage())return;
+        if(e.getStage()!=ShaderPackCompat.effectStage() || ShaderPackCompat.shadowPass())return;
         var mc=Minecraft.getInstance();if(mc.level==null){BURSTS.clear();return;}
         double time=com.codex.blacklight.combat.ContactEffectsQueue.renderTime(mc.level.getGameTime(),e.getPartialTick());
         TerrainRipple.render(e.getPoseStack(),e.getCamera().getPosition(),time);
         BURSTS.removeIf(b->b.level!=mc.level||time-b.started>(b.event.ground()?18:b.event.slash()?14:7));
         if(BURSTS.isEmpty())return;
         boolean rich=com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_COMBAT.get();
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
-        var sprayType=ImpactSprayMaterial.type();
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=ShaderPackCompat.buffers();
+        var sprayType=ImpactSprayMaterial.contact();
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();
         try{
             stack.translate(-camera.x,-camera.y,-camera.z);
@@ -141,7 +143,7 @@ public final class CombatImpactRenderer {
                 }
             }
             buffers.endBatch(type);
-            buffers.endBatch(sprayType);
+            if(sprayType!=type)buffers.endBatch(sprayType);
             if(glows!=null){
                 var glowType=RenderType.lightning();var glow=buffers.getBuffer(glowType);
                 for(var b:glows){

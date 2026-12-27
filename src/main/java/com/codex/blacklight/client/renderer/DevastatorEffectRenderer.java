@@ -88,7 +88,7 @@ public final class DevastatorEffectRenderer {
     }
     @SubscribeEvent
     public static void resetHands(RenderLevelStageEvent event) {
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){HANDS.clear();BODIES.clear();BulletFlightVisualRenderer.resetBodies();
+        if(com.codex.blacklight.client.ShaderPackCompat.startsWorld(event)){HANDS.clear();BODIES.clear();BulletFlightVisualRenderer.resetBodies();
             INVERSE_WORLD_VIEW.set(event.getPoseStack().last().pose()).invert();}
     }
     /** Hook after a hand has its native third-person joint transform. No transform is modified. */
@@ -114,6 +114,7 @@ public final class DevastatorEffectRenderer {
     }
     /** Boss rigs supply their own launch points; the barrage then draws exactly like the player's. */
     static void captureCreature(int entityId,Vec3 chest,Vec3 abdomen,Vec3 right,Vec3 left,Vec3 forward,Vec3 rightShoulder,Vec3 leftShoulder,Vec3 rightWrist,Vec3 leftWrist){
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var front=forward.scale(.45);var side=right.subtract(chest).normalize().scale(.6);
         BODIES.put(entityId,new BodyRoots(chest,new Vec3[]{chest.add(front),chest.subtract(front),chest.add(side),chest.subtract(side)},
                 new Vec3[]{abdomen.add(front),abdomen.subtract(front),abdomen.add(side),abdomen.subtract(side)},rightShoulder,leftShoulder,rightWrist,leftWrist));

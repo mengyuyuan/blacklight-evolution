@@ -37,10 +37,11 @@ public final class ImpactSpray {
     private static final Shape MUSCLE=new Shape(16,3,.72,1.68,1.28,1.36,.85);
     private static final Shape CUT=new Shape(17,3,.39,1.32,1.08,1.62,.85);
     private static final Shape RAKE=new Shape(11,3,.35,1.13,.87,1.81,.62);
+    private static final Shape SPIKE=new Shape(14,3,.98,1.60,1.44,1.46,.76);
     private static final Shape PUNCTURE=new Shape(10,0,.24,1,.9,1.25,1);
     private static final Shape CRUSH=new Shape(21,5,.52,1,1,1,1);
     private static Shape shape(FleshStrike strike,InfectedAttackStyle style) {
-        if(style==InfectedAttackStyle.PIERCE)return PUNCTURE;
+        if(style==InfectedAttackStyle.PIERCE)return strike==FleshStrike.CLAW?SPIKE:PUNCTURE;
         return switch(strike){
             case EDGE -> CUT;
             case CLAW -> RAKE;
@@ -76,7 +77,7 @@ public final class ImpactSpray {
             // Put a small leading group on the contact frame. The rest follows
             // the moving wound across its emission window.
             if(strike!=FleshStrike.GENERIC&&i<3)delay=0;
-            double t = age - delay, life = .20 + unit(s + 2) * .21;
+            double t = age - delay, life = .27 + unit(s + 2) * .20;
             if (t < 0 || t >= life) continue;
             var frame=path.at(delay);
             var axis=frame.axis();var u=frame.tangent();var v=frame.bitangent();
@@ -90,9 +91,9 @@ public final class ImpactSpray {
             var point = frame.point().add(radial.scale(.012 * scale))
                     .add(velocity.scale(t)).add(0, -.5 * 7.5 * t * t, 0);
             var travel = velocity.add(0, -7.5 * t, 0);
-            double fade = fade(t, life), width = (.014 + unit(s + 6) * .016) * scale * shape.width;
+            double fade = fade(t, life), width = (.018 + unit(s + 6) * .017) * scale * shape.width;
             double length=width*(1.8+unit(s+7)*2.1)*shape.stretch;
-            int color = i % 3 == 0 ? 0x480910 : i % 3 == 1 ? 0xb32830 : 0x861520;
+            int color = i % 3 == 0 ? 0x540410 : i % 3 == 1 ? 0xbf1b27 : 0x8e0c1b;
             soft(pose, out, camera, point, travel, length,
                     width, color, 220 * fade, light, s, false);
             // Small wet highlight within selected droplets, lit by the world.
@@ -103,7 +104,7 @@ public final class ImpactSpray {
         // Short torn fluid strands establish the instant of contact before the
         // separated drops fan out. Their thin tails disappear before the spray.
         for(int i=0;i<strands;i++){
-            long s=seed+401+i*29L;double t=age-i*.012,life=.13+unit(s)*.07;
+            long s=seed+401+i*29L;double t=age-i*.012,life=.16+unit(s)*.07;
             if(t<0||t>=life)continue;
             var frame=path.at(i*.012);
             var axis=frame.axis();var u=frame.tangent();var v=frame.bitangent();
@@ -171,7 +172,7 @@ public final class ImpactSpray {
             var point = origin.add(velocity.scale(t)).add(0, -4 * t * t, 0);
             int color = i % 3 == 0 ? 0xe9ac52 : i % 3 == 1 ? 0xbf6021 : 0xe58c37;
             soft(pose, out, camera, point, velocity.add(0, -8 * t, 0),
-                    (.034 + unit(s + 5) * .075) * scale, (.004 + unit(s + 6) * .0045) * scale,
+                    (.034 + unit(s + 5) * .075) * scale, (.006 + unit(s + 6) * .0055) * scale,
                     color, 220 * fade(t, life), light, s, false);
         }
     }
@@ -189,6 +190,29 @@ public final class ImpactSpray {
         int alpha = (int) Math.min(255, opacity);
         int innerAlpha = (int) (alpha * (cloud ? .55 : .98));
         double core = cloud ? .42 : .82;
+        if (!cloud && com.codex.blacklight.client.ShaderPackCompat.active()) {
+            // Pack reconstruction loses narrow, colour-only translucent rings against bright sky.
+            // Two convex halves give the moving core depth and shrink as they fade. No
+            // invisible rim writes depth over the next drop. Keep the soft pass for dust.
+            if (alpha<12) return;
+            double size=Math.sqrt(Math.min(1,opacity/170));
+            var tail=center.subtract(across.scale(length*1.22*size));
+            var tip=center.add(across.scale(length*.72*size));
+            var shoulder=center.subtract(across.scale(length*.12*size));
+            var nose=center.add(across.scale(length*.42*size));
+            var thick=side.scale(width*1.14*size);
+            var thin=thick.scale(.79);
+            int ink=Math.min(252,136+alpha);
+            vertex(pose,out,tail,facing,rgb,ink*3/4,light);
+            vertex(pose,out,shoulder.subtract(thick),facing,rgb,ink,light);
+            vertex(pose,out,nose.subtract(thin),facing,rgb,ink,light);
+            vertex(pose,out,tip,facing,rgb,ink,light);
+            vertex(pose,out,tail,facing,rgb,ink*3/4,light);
+            vertex(pose,out,tip,facing,rgb,ink,light);
+            vertex(pose,out,nose.add(thin),facing,rgb,ink,light);
+            vertex(pose,out,shoulder.add(thick),facing,rgb,ink,light);
+            return;
+        }
         if (ShaderQuads.sink(out) instanceof ShaderQuads page) {
             page.sprayRing.emit(page, pose.last(), center, facing, across, side, length, width, rgb,
                     alpha, innerAlpha, core, light, seed, cloud);

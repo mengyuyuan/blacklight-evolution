@@ -68,6 +68,14 @@ public final class BallisticVisuals {
         double range=Math.sqrt(to.distanceToSqr(camera));
         double size=(weapon==1?.013:weapon==15?.050:weapon==0?.022:.028)*(1+Math.min(2.4,range/58));
         int color=tint(weapon);
+        // A bright sky clips a pale tracer to white. Preserve the hot centre but
+        // give the outer taper its own saturated colour and minimum angular size.
+        if(com.codex.blacklight.client.ShaderPackCompat.active()){
+            double edge=Math.max(size,Math.min(.135,range*.0019));
+            rod(pose,out,from,to,edge*.84,edge*1.95,alpha(weapon==1?0xe66c0d:0xd44b0b,.88),LIT);
+            rod(pose,out,from.lerp(to,.24),to,edge*.23,edge*.63,0xffffd576,LIT);
+            return;
+        }
         rod(pose,out,from,to,size*.48,size*1.6,alpha(color,.45),LIT);
         rod(pose,out,from.lerp(to,.24),to,size*.27,size*.64,0xffffedb7,LIT);
     }

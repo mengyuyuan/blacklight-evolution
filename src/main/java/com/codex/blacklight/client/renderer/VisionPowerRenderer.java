@@ -108,7 +108,7 @@ public final class VisionPowerRenderer {
     @SubscribeEvent public static void render(RenderLevelStageEvent e) {
         // Forge 1.20 passes GameRenderer's projection PoseStack to AFTER_LEVEL.
         // Capture the actual camera view while LevelRenderer still supplies it.
-        if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+        if (com.codex.blacklight.client.ShaderPackCompat.entityEffectPass(e)) {
             worldView.set(e.getPoseStack().last().pose());
             worldNormal.set(e.getPoseStack().last().normal());
             worldViewReady = true;

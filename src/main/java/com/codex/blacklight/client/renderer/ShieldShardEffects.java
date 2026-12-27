@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.client.model.BlockShieldModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -38,7 +40,7 @@ public final class ShieldShardEffects {
     }
     public static void capture(AbstractClientPlayer player,PoseStack stack,Vector3f[] vertices,int material,int light,float partial,boolean broken) {
         if(vertices==null || vertices.length!=8 || material<0 || material>=TILE_COUNT || !Float.isFinite(partial)
-                || VisionPowerRenderer.drawingSilhouettes() || com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+                || VisionPowerRenderer.drawingSilhouettes() || ShaderPackCompat.shadowPass())return;
         var mc=Minecraft.getInstance();
         syncLevel(mc.level);
         if(level==null || player.level()!=level || shards.size()>=MAX_SHARDS)return;
@@ -101,7 +103,7 @@ public final class ShieldShardEffects {
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES || shards.isEmpty()
-                || VisionPowerRenderer.drawingSilhouettes() || com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+                || VisionPowerRenderer.drawingSilhouettes() || ShaderPackCompat.shadowPass())return;
         var mc=Minecraft.getInstance();
         if(level==null || level!=mc.level)return;
         double now=(double)level.getGameTime()+event.getPartialTick();
@@ -109,7 +111,9 @@ public final class ShieldShardEffects {
         var camera=event.getCamera().getPosition();
         if(!Double.isFinite(now)||!finite(camera))return;
         var pose=event.getPoseStack().last();
-        var out=mc.renderBuffers().bufferSource().getBuffer(RenderType.entityTranslucent(BlockShieldModel.SKIN));
+        var buffers=ShaderPackCompat.buffers();
+        var type=RenderType.entityTranslucent(BlockShieldModel.SKIN);
+        var out=buffers.getBuffer(type);
         Vector3f[] points=new Vector3f[8];
         for(int i=0;i<8;i++)points[i]=new Vector3f();
         var normal=new Vector3f();
@@ -138,5 +142,6 @@ public final class ShieldShardEffects {
                 }
             }
         }
+        buffers.endBatch(type);
     }
 }

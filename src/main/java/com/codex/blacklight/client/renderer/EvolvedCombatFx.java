@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.combat.EvolvedAttack;
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.mojang.blaze3d.vertex.*;
@@ -22,7 +24,7 @@ public final class EvolvedCombatFx {
     private static final Map<BlacklightInfectedHost,Arm[]> STATES=new WeakHashMap<>();
     private EvolvedCombatFx(){}
     static void capture(BlacklightInfectedHost host,float partial,PoseStack pose,int side,Vector3f inner,Vector3f tip){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||host.isInvisible()||host.isMetamorphosing())return;
+        if(ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||host.isInvisible()||host.isMetamorphosing())return;
         var a=BlacklightBoneRendering.worldPoint(pose,inner);var b=BlacklightBoneRendering.worldPoint(pose,tip);
         var detail=CombatDetail.at(host.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
         var state=STATES.computeIfAbsent(host,k->new Arm[]{new Arm(),new Arm()})[side];
@@ -40,12 +42,12 @@ public final class EvolvedCombatFx {
         samples.add(new Sample(now,start,action,state.inner,state.tip));while(samples.size()>detail.samples)samples.removeFirst();
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        if(!ShaderPackCompat.entityEffectPass(event))return;
         var mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();return;}
         STATES.entrySet().removeIf(e->e.getKey().isRemoved()||e.getKey().level()!=mc.level);
         if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+event.getPartialTick();
-        var type=RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);
+        var type=RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE);var buffers=ShaderPackCompat.buffers();var out=buffers.getBuffer(type);
         var pose=event.getPoseStack();var camera=event.getCamera().getPosition();pose.pushPose();
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);

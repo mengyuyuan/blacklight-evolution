@@ -18,4 +18,11 @@ public final class ImpactSprayMaterial extends RenderType {
     private ImpactSprayMaterial(){super("blacklight_contact_spray_factory",DefaultVertexFormat.NEW_ENTITY,
             VertexFormat.Mode.QUADS,8192,false,true,()->{},()->{});}
     public static RenderType type(){return SPRAY;}
+
+    /** Moving contact cores need entity depth for shader packs to distinguish them from the sky.
+     * Keep colour-only feathering for the larger dust, fog and weapon sheets. */
+    public static RenderType contact(){
+        return com.codex.blacklight.client.ShaderPackCompat.active()
+                ? RenderType.entityTranslucent(ConsumedMobVisuals.WHITE) : SPRAY;
+    }
 }

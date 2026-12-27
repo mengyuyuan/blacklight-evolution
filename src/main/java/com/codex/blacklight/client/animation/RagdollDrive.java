@@ -35,6 +35,15 @@ public final class RagdollDrive {
     public static boolean fullImpact(com.codex.blacklight.network.RagdollImpactPayload hit){
         return hit.ticks()>=12||hit.severMask()!=0||!hit.planes().isEmpty();
     }
+    /** A delayed packet must not replay an already elapsed contact stop. */
+    public static long freezeUntil(long now, long previous, com.codex.blacklight.network.RagdollImpactPayload hit) {
+        if (hit.refinement()) return previous;
+        long start = hit.at() < 0 ? now : Math.min(now,hit.at());
+        long remaining = start + Math.max(0,Math.min(hit.fatal()?2:8,hit.freeze()));
+        // A fatal blow releases any older hold from a preceding combo strike.
+        return hit.fatal() ? Math.max(now,remaining) : Math.max(previous,remaining);
+    }
+
     public static boolean captured(LivingEntity e) {
         // Detached skin outlives Forge's entity capability; never revive/read it.
         if(e.isRemoved())return false;

@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.entity.*;
 import com.codex.blacklight.infection.*;
 import com.mojang.blaze3d.vertex.*;
@@ -38,7 +40,7 @@ public final class InfectedLimbTrails {
         return mob.swinging||TissueActions.core(mob)!=null;
     }
     public static void capture(Mob mob,int slot,PoseStack.Pose pose,Vec3 local){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
+        if(ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
         float partial=mc.getFrameTime();double now=mob.level().getGameTime()+partial;
         if(STATES.size()>=128&&!STATES.containsKey(mob))return;
         var point=BlacklightBoneRendering.entityWorldRelative(pose.pose(),new Vector3f((float)local.x,(float)local.y,(float)local.z),com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix());var world=new Vec3(point.x,point.y,point.z).add(mc.gameRenderer.getMainCamera().getPosition());
@@ -70,12 +72,12 @@ public final class InfectedLimbTrails {
         ConsumedMobVisuals.vertex(pose,out,light,b.subtract(side),face,color,.5F,.5F);
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
-        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;var mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();return;}
+        if(!ShaderPackCompat.entityEffectPass(e))return;var mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();return;}
         if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+e.getPartialTick();STATES.entrySet().removeIf(v->{if(v.getKey().isRemoved()||v.getKey().level()!=mc.level)return true;for(var q:v.getValue().values())while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();return v.getValue().values().stream().allMatch(ArrayDeque::isEmpty);});
         if(STATES.isEmpty())return;
         var outerType=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var innerType=RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE);
-        var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer outOuter=null,outInner=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();
+        var buffers=ShaderPackCompat.buffers();com.mojang.blaze3d.vertex.VertexConsumer outOuter=null,outInner=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var state:STATES.entrySet())for(var q:state.getValue().values()){

@@ -5,6 +5,7 @@ import com.codex.blacklight.client.camera.ImpactEnvelope;
 import com.codex.blacklight.config.PassiveHudConfig;
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.resources.ResourceLocation;
@@ -103,6 +104,48 @@ public final class CombatCinematics {
         double punch=mc.options.getCameraType().isFirstPerson()?.008:.012;
         if(ClientTargetLock.hasValidLock())punch*=.5;
         event.setFOV(event.getFOV()*(1-punch*Math.min(1.25,p)));
+    }
+
+    // Shader packs own the world colour target. After composition, only shade the
+    // outer edges of confirmed heavy hits. One GUI batch, no extra depth or screen copy.
+    @SubscribeEvent(priority=EventPriority.HIGH)
+    public static void packRim(RenderGuiEvent.Pre event){
+        double now=seconds(),value=accent.value(now);
+        if(value<.01 || accent.weight(now)<.65 || !ShaderPackCompat.active())return;
+        var mc=Minecraft.getInstance();
+        if(mc.screen!=null||mc.options.hideGui||blocked(mc)||!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
+        double power=value*scale(mc);
+        if(power<.02)return;
+        var g=event.getGuiGraphics();
+        float w=g.guiWidth(),h=g.guiHeight();
+        double side=accent.direction(now);
+        g.drawManaged(()->{
+            var out=g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
+            var matrix=g.pose().last().pose();
+            for(int dir=-1;dir<=1;dir+=2){
+                float edge=dir<0?0:w,inner=edge-dir*w*.21F;
+                int colour=0x62170e;
+                int corner=colour|rimAlpha(power,side,dir)<<24;
+                int middle=colour|rimAlpha(power*.42,side,dir)<<24;
+                float left=Math.min(edge,inner),right=Math.max(edge,inner);
+                rimBand(out,matrix,left,right,0,h*.5F,dir<0?corner:colour,dir<0?colour:corner,
+                        dir<0?middle:colour,dir<0?colour:middle);
+                rimBand(out,matrix,left,right,h*.5F,h,dir<0?middle:colour,dir<0?colour:middle,
+                        dir<0?corner:colour,dir<0?colour:corner);
+            }
+        });
+    }
+
+    static int rimAlpha(double strength,double side,int dir){
+        return (int)Math.max(0,Math.min(68,48*strength*(1-.34*dir*Math.max(-1,Math.min(1,side)))));
+    }
+
+    private static void rimBand(com.mojang.blaze3d.vertex.VertexConsumer out,org.joml.Matrix4f pose,
+                                float left,float right,float top,float bottom,int tl,int tr,int bl,int br){
+        out.vertex(pose,right,bottom,0).color(br).endVertex();
+        out.vertex(pose,right,top,0).color(tr).endVertex();
+        out.vertex(pose,left,top,0).color(tl).endVertex();
+        out.vertex(pose,left,bottom,0).color(bl).endVertex();
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)

@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class SovereignWingLayer extends RenderLayer<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> {
-    private WingSurface classic,precision;
     private static final class Blend {
         boolean enabled,airborne;double changed,airChanged;float from,airFrom;
     }
@@ -41,10 +40,8 @@ public final class SovereignWingLayer extends RenderLayer<AbstractClientPlayer,P
             air=Math.max(air,WingMorphTimeline.unfurl(enabled,elapsed));
         }
         if(deployment<.001)return;
-        WingSurface model;
-        if(com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).precisionWings()){
-            if(precision==null)precision=new PrecisionWingModel();model=precision;
-        }else{if(classic==null)classic=new SovereignWingModel();model=classic;}
+        var model=WingSurfaces.INSTANCE.get(com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).precisionWings());
+        if(model==null)return;
         var flight=com.codex.blacklight.registry.ModAttachments.getData(p, com.codex.blacklight.registry.ModAttachments.WING_FLIGHT);
         var wingPose=com.codex.blacklight.client.animation.WingAnimationSnapshot.sample(p,partial);
         stack.pushPose();

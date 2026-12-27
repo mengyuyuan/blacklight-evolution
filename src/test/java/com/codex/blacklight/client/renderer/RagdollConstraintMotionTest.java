@@ -8,6 +8,48 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RagdollConstraintMotionTest {
+    @Test void airborneJointsCannotCancelASharedLaunchOrInjectKineticEnergy(){
+        var group=new RagdollConstraintMotion.Island();
+        group.reset();
+        var a=new Vec3(.3,.65,.4);var b=new Vec3(-.5,.45,.4);
+        group.add(3,a);group.add(1,b);
+        Vec3 before=group.mean();
+        group.start();
+        var va=group.project(3,a,new Vec3(-.04,-.01,-.02));
+        var vb=group.project(1,b,new Vec3(.07,-.04,-.01));
+        group.balance();va=group.restore(va);vb=group.restore(vb);
+        assertEquals(0,va.scale(3).add(vb).scale(.25).distanceTo(before),1e-10);
+        assertTrue(3*va.lengthSqr()+vb.lengthSqr()<=3*a.lengthSqr()+b.lengthSqr()+1e-10);
+    }
+    @Test void aJoinedFootOrWallStopsTheCarryButACutPieceKeepsItsFlight(){
+        var group=new RagdollConstraintMotion.Island();
+        var v=new Vec3(0,-.69,.3);var floor=new Vec3(0,.03,0);
+        for(int contact=0;contact<3;contact++){
+            group.reset();
+            group.supported=contact==0;
+            group.blocked=contact==1;
+            group.add(3,v);group.start();
+            Vec3 projected=group.project(3,v,floor);
+            group.balance();
+            Vec3 result=group.restore(projected);
+            assertEquals(contact==2?v.y:0,result.y,1e-10);
+            assertEquals(v.z,result.z,1e-10);
+        }
+    }
+
+    @Test void aToeBrushAllowsLiftoffButARealWallRejectsSlide(){
+        var group=new RagdollConstraintMotion.Island();
+        Vec3 incoming=new Vec3(.3,.21,.88);
+        for(boolean wall:new boolean[]{false,true}){
+            group.reset();group.supported=true;group.blocked=wall;
+            group.add(1,incoming);group.start();
+            Vec3 projected=group.project(1,incoming,new Vec3(0,0,-.014));
+            group.balance();
+            var after=group.restore(projected);
+            assertEquals(wall?0:incoming.z,after.z,1e-10);
+            assertEquals(incoming.y,after.y,1e-10);
+        }
+    }
     @Test void aSuspendedHeadCannotStoreTheFallRejectedByItsTorso(){
         var before=new Vec3(.12,-.8,.07);
         var after=RagdollConstraintMotion.linear(before,new Vec3(0,.02,0));

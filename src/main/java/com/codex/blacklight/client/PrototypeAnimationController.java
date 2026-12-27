@@ -60,7 +60,7 @@ public final class PrototypeAnimationController {
                                    boolean moving, boolean sprinting) {
         var blacklight = ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
         if (!blacklight.isInfected() || !blacklight.isPrototypeMode()
-                || player.isInWater() && !WaterRunning.onSurface(player) || player.isInLava()) {
+                || WaterRunning.submerged(player)) {
             STATES.remove(player);
             LocomotionVisualState.remove(player.getId());
             return;

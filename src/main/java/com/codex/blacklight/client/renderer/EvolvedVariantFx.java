@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.infection.EvolvedSpecialMove;
 import com.mojang.blaze3d.vertex.*;
@@ -20,15 +22,15 @@ public final class EvolvedVariantFx {
     private static final Map<BlacklightInfectedHost,Anchors> ANCHORS=new WeakHashMap<>();
     private EvolvedVariantFx(){}
     static void capture(BlacklightInfectedHost host,float partial,PoseStack stack,Vector3f right,Vector3f left){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
+        if(ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var move=EvolvedSpecialMove.resolve(host.evolvedAction());if(move!=EvolvedSpecialMove.LASH&&move!=EvolvedSpecialMove.MEND)return;
         ANCHORS.put(host,new Anchors(BlacklightBoneRendering.worldPoint(stack,right),BlacklightBoneRendering.worldPoint(stack,left),host.level().getGameTime()+partial));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;var mc=Minecraft.getInstance();if(mc.level==null){ANCHORS.clear();return;}
+        if(!ShaderPackCompat.entityEffectPass(event))return;var mc=Minecraft.getInstance();if(mc.level==null){ANCHORS.clear();return;}
         double now=mc.level.getGameTime()+event.getPartialTick();
         ANCHORS.entrySet().removeIf(e->e.getKey().isRemoved()||e.getKey().level()!=mc.level||now-e.getValue().time>2);
-        if(ANCHORS.isEmpty())return;var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);var pose=event.getPoseStack();var camera=event.getCamera().getPosition();pose.pushPose();
+        if(ANCHORS.isEmpty())return;var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);var buffers=ShaderPackCompat.buffers();var out=buffers.getBuffer(type);var pose=event.getPoseStack();var camera=event.getCamera().getPosition();pose.pushPose();
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var entry:ANCHORS.entrySet()){

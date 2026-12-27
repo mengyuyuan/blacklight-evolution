@@ -429,10 +429,10 @@ public final class DevastatorSystem {
                 if(!ModAttachments.available(target))continue;
                 if(kind==0){
                     int ticks=(int)Math.ceil((s.timing.effectEnd()-.2-age)*20);
-                    if(!GroundSpikePin.catchMob(target,plan.groundAnchor(),ticks,s.yaw,p,s.id))
+                    if(!GroundSpikePin.catchMob(target,plan.groundAnchor(),ticks,s.yaw,p,s.id,s.origin,1F))
                         ImpactControl.begin(target,new ImpactProfile(HitReaction.HEAVY,ImpactProfile.UP,12,0,0,false),s.yaw);
                     if(s.hits==1)GroundSpikePin.watchLanding(target);
-                    WeaponImpact.contact(p,target,ImpactTier.FINISHER,false,null,s.move,plan.groundAnchor());
+                    WeaponImpact.contact(p,target,ImpactTier.FINISHER,s.hits==1,null,s.move,s.origin);
                     continue;
                 }
                 var outward=point.subtract(s.origin).multiply(1,0,1);

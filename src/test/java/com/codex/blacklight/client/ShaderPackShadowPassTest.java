@@ -14,6 +14,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShaderPackShadowPassTest {
+    @Test void combatRimIsDirectionalBoundedAndRespectsZeroStrength(){
+        assertEquals(0,CombatCinematics.rimAlpha(0,1,-1));
+        assertEquals(68,CombatCinematics.rimAlpha(4,1,-1));
+        assertEquals(CombatCinematics.rimAlpha(1,1,-1),CombatCinematics.rimAlpha(1,-1,1));
+        assertTrue(CombatCinematics.rimAlpha(1,1,-1)>CombatCinematics.rimAlpha(1,1,1));
+        assertEquals(CombatCinematics.rimAlpha(1,0,-1),CombatCinematics.rimAlpha(1,0,1));
+    }
+
+
+    @Test
+    void collectorsShareOneCameraPassEvenIfThePackOmitsVanillaSky() {
+        assertTrue(ShaderPackCompat.beginPosePass(true,false,false,false,false));
+        assertFalse(ShaderPackCompat.beginPosePass(false,true,false,false,false));
+        assertFalse(ShaderPackCompat.beginPosePass(true,false,true,true,false));
+        assertFalse(ShaderPackCompat.beginPosePass(false,true,true,true,false));
+        assertTrue(ShaderPackCompat.beginPosePass(false,true,true,false,false));
+        assertFalse(ShaderPackCompat.beginPosePass(false,true,true,false,true));
+        assertFalse(ShaderPackCompat.beginPosePass(false,false,true,false,false));
+    }
 
     @Test
     void shadowPassReturnsFalseWhenApiAbsent() {
