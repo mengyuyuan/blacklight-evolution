@@ -60,7 +60,7 @@ public final class ClientDevastatorPostEffect {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent event){
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES){
+        if(com.codex.blacklight.client.ShaderPackCompat.entityEffectPass(event)){
             // Forge's later AFTER_LEVEL event supplies the projection stack in place of the entity view.
             entityView.set(event.getPoseStack().last().pose());entityProjection.set(event.getProjectionMatrix());
             return;

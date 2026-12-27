@@ -5,9 +5,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** Additional ragdoll motions used only for a confirmed lethal weapon contact. */
 public enum FatalWeaponImpact {
-    FIST(9,.31,.08,.35,.28),
+    FIST(9,.44,.18,.70,.33),
     WHIP(10,.76,.12,.58,.74),
-    HAMMER(11,.40,-.28,.58,.62),
+    HAMMER(11,.90,.32,.86,.62),
     MUSCLE(12,1.65,.91,.94,.47),
     HAMMER_BREAK(13,.44,-.76,.80,.77),
     MUSCLE_BURST(14,1.85,1.06,.96,.54),

@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.item.SymbioteCharm;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -53,9 +55,9 @@ public final class SymbioteFootprints {
     }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES || marks.isEmpty() || Minecraft.getInstance().level!=world)return;
+        if(!ShaderPackCompat.entityEffectPass(event) || marks.isEmpty() || Minecraft.getInstance().level!=world)return;
         var camera=event.getCamera().getPosition();
-        var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
+        var buffers=ShaderPackCompat.buffers();
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
         var pose=event.getPoseStack();
         var out=buffers.getBuffer(type);

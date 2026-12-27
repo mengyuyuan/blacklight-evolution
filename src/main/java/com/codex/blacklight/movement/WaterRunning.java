@@ -7,9 +7,11 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.level.material.FlowingFluid;
 
-/** Shared collision eligibility: water supports a running player, never a swimmer below it. */
+/** Shared collision eligibility: running on exposed water and lava, never a solid lid above a swimmer. */
 public final class WaterRunning {
     private WaterRunning() { }
 
@@ -22,7 +24,7 @@ public final class WaterRunning {
 
     public static boolean canRun(Player player) {
         if (!player.isAlive() || player.isSpectator() || player.isPassenger() || player.isFallFlying()
-                || player.getAbilities().flying || player.isShiftKeyDown() || player.isInLava()) return false;
+                || player.getAbilities().flying || player.isShiftKeyDown()) return false;
         // Spawn placement queries water collisions before the new player has a network connection.
         var state = ModAttachments.peekData(player, ModAttachments.PLAYER_STATE, null);
         if (state == null || !state.isInfected() || !state.isPrototypeMode()) return false;
@@ -32,8 +34,8 @@ public final class WaterRunning {
         if ((weapon != null && weapon.spec() != null) || grabBlocksTraversal(player)) return false;
         BlockPos pos = player.blockPosition();
         FluidState fluid = player.level().getFluidState(pos);
-        // Surface support starts only after swimming/riseToSurface clears the water.
-        return !fluid.is(FluidTags.WATER) || surface(player.level(), pos, fluid)
+        // Surface support starts only after swimming/riseToSurface clears the fluid.
+        return !runnable(fluid) || surface(player.level(), pos, fluid)
                 && player.getY() >= pos.getY() + fluid.getHeight(player.level(), pos) - .025;
     }
 
@@ -43,7 +45,7 @@ public final class WaterRunning {
         var state=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
         var movement=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.MOVEMENT_STATE);
         if(!state.isInfected() || !state.isPrototypeMode() || !player.isAlive()
-                || !player.isInWater() || player.isInLava() || player.isSpectator()
+                || !inFluid(player) || player.isSpectator()
                 || player.isPassenger() || player.getAbilities().flying || player.isFallFlying()
                 || player.isShiftKeyDown() || movement.wallInput().detach()
                 || !movement.sprinting() || !movement.forwardHeld()
@@ -68,22 +70,60 @@ public final class WaterRunning {
         return true;
     }
 
+    // Vanilla source blocks and flowing levels use ninths. Keep shape construction off
+    // the hot collision path while respecting custom modded heights and collision rules.
+    private static final class Layers {
+        private static final VoxelShape[] SHAPES = shapes();
+
+        private static VoxelShape[] shapes() {
+            VoxelShape[] result = new VoxelShape[9];
+            for (int i = 1; i <= 8; i++) result[i] = Shapes.box(0, 0, 0, 1, i / 9F + .002, 1);
+            return result;
+        }
+    }
+
+    public static VoxelShape surfaceShape(float height) {
+        int key = Math.round(height * 9F);
+        if (key >= 1 && key <= 8 && height == key / 9F) return Layers.SHAPES[key];
+        return Shapes.box(0, 0, 0, 1, height + .002, 1);
+    }
+
+    public static boolean inFluid(Player player) {
+        return player.isInWater() || player.isInLava();
+    }
+
+    /** Use one gate for input, server locomotion and the client animation controller.
+     * Fluid contact can lag one tick behind reaching the surface. */
+    public static boolean submerged(Player player) {
+        return inFluid(player) && !onSurface(player);
+    }
+
+    public static boolean runnable(FluidState fluid) {
+        return fluid.is(FluidTags.WATER) || fluid.is(FluidTags.LAVA);
+    }
+
     public static boolean surface(BlockGetter level, BlockPos pos, FluidState fluid) {
-        return fluid.is(FluidTags.WATER)
+        return runnable(fluid)
                 && !(fluid.hasProperty(FlowingFluid.FALLING) && fluid.getValue(FlowingFluid.FALLING))
-                && !level.getFluidState(pos.above()).is(FluidTags.WATER);
+                && level.getFluidState(pos.above()).isEmpty();
     }
 
     public static boolean onSurface(Player player) {
-        if (!canRun(player)) return false;
-        BlockPos feet = player.blockPosition();
-        for (BlockPos pos : new BlockPos[]{feet, feet.below()}) {
+        return surfaceFluid(player) != null;
+    }
+
+    /** Null for ordinary ground. Read the contacted fluid only once for the footstep effect. */
+    static FluidState surfaceFluid(Player player) {
+        if (!canRun(player)) return null;
+        BlockPos pos = player.blockPosition();
+        for (int i = 0; i < 2; i++) {
             FluidState fluid = player.level().getFluidState(pos);
             if (surface(player.level(), pos, fluid)) {
                 double gap = player.getY() - pos.getY() - fluid.getHeight(player.level(), pos);
-                if (gap >= -.025 && gap <= .12) return true;
+                if (gap >= -.025 && gap <= .12) return fluid;
             }
+            if (i == 0) pos = pos.below();
         }
-        return false;
+        return null;
     }
 }

@@ -220,7 +220,7 @@ public final class WallRunStreamlineRenderer {
 
         var stack = event.getPoseStack();
         var type = RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
-        var buffers = mc.renderBuffers().bufferSource();
+        var buffers = ShaderPackCompat.buffers();
         VertexConsumer out=null;
         ShaderQuads page=null;
         boolean localFirstPerson = mc.options.getCameraType().isFirstPerson();

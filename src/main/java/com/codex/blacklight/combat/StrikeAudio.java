@@ -43,6 +43,20 @@ final class StrikeAudio {
             return PowerForm.NONE;
         return form;
     }
+    /** One body layer per primary weapon hit. Keep the edge finisher when available. */
+    static String weightAccent(PowerForm bank, WeaponCutContact.Report contact, boolean heavy, boolean finisher) {
+        if (finisher) {
+            var edge=finishingAccent(bank,contact);
+            if (edge!=null) return edge;
+        }
+        return switch (bank) {
+            case CLAWS, BLADE, WHIPFIST, TENDRILS -> heavy ? "consume.crush" : "consume.heart_slap";
+            case HAMMERFISTS -> "consume.beat_crush";
+            case MUSCLE_MASS -> heavy ? "consume.beat_crush" : "consume.beat_cross";
+            case NONE -> heavy ? "consume.beat_cross" : "consume.beat_jab";
+            default -> null;
+        };
+    }
     static String finishingAccent(PowerForm form, WeaponCutContact.Report contact) {
         if (!cutting(contact)) return null;
         return switch (form) {

@@ -1,4 +1,5 @@
 package com.codex.blacklight.client.renderer;
+import com.codex.blacklight.combat.ImpactTransfer;
 import net.minecraftforge.event.TickEvent.ClientTickEvent;
 
 import com.codex.blacklight.client.animation.RagdollDrive;
@@ -880,6 +881,8 @@ public final class AdaptiveRagdoll {
         final Object key;final List<Vertex> mesh=new ArrayList<>();final Node bind;final Vec3 center;Vec3 half;final double invMass;
         final List<Boundary> boundaries=new ArrayList<>();
         Vec3 pos,old,velocity=Vec3.ZERO,target;Quaternionf rotation=new Quaternionf(),oldRotation=new Quaternionf(),targetRotation=new Quaternionf();
+        RagdollConstraintMotion.Island island;
+        boolean clipped,touchedFloor;
         Vec3 stepOrigin,predictedPosition;final Quaternionf stepRotation=new Quaternionf(),predictedRotation=new Quaternionf();
         Vec3 renderedPosition;Quaternionf renderedRotation;float renderedPartial;long renderedAt=-1;
         Vector3f spin=new Vector3f();float scale=1,flow;int still;
@@ -1012,7 +1015,13 @@ public final class AdaptiveRagdoll {
             return allowed;
         }
         Vec3 move(Vec3 requested){
-            Vec3 allowed=clip(requested);pos=pos.add(allowed);return allowed;
+            Vec3 allowed=clip(requested);
+            if(allowed!=requested){
+                if(Math.abs(allowed.x-requested.x)>1e-5||Math.abs(allowed.z-requested.z)>1e-5
+                        ||allowed.y<requested.y-1e-5)clipped=true;
+                if(allowed.y>requested.y+1e-5)touchedFloor=true;
+            }
+            pos=pos.add(allowed);return allowed;
         }
         boolean supported(){
             // Reuse the real collision shapes and bounded large-rig probes.
@@ -1041,7 +1050,6 @@ public final class AdaptiveRagdoll {
             if(x||y||z){double bounce=velocity.lengthSqr()>.04?.15:0;velocity=new Vec3(x?-velocity.x*bounce:velocity.x*.72,y?-velocity.y*bounce:velocity.y*.72,z?-velocity.z*bounce:velocity.z*.72);spin.mul(.65F);}
         }
         void finishConstraints(boolean supported){
-            velocity=RagdollConstraintMotion.linear(velocity,pos.subtract(predictedPosition));
             spin.set(RagdollConstraintMotion.angular(spin,predictedRotation,rotation));
             still=RagdollConstraintMotion.still(still,supported,pos.subtract(stepOrigin),stepRotation,rotation,velocity,spin);
         }
@@ -2447,10 +2455,11 @@ public final class AdaptiveRagdoll {
                 p.still=0;
             }
         }
+        long launchUntil=Long.MIN_VALUE;
         void impulse(RagdollImpactPayload hit){
             boolean soft=!RagdollDrive.fullImpact(hit);
-            long now=scene.getGameTime(),contactTime=hit.at()<0?now:hit.at();
-            freezeUntil=Math.max(freezeUntil,Math.min(now+8,contactTime+net.minecraft.util.Mth.clamp(hit.freeze(),0,8)));
+            long now=scene.getGameTime();
+            freezeUntil=RagdollDrive.freezeUntil(now,freezeUntil,hit);
             if(!soft){light=false;expires=freezeUntil+hit.ticks();}
             if((hit.fatal()||entity.isDeadOrDying()||hit.severMask()!=0)&&deadAt<0)deadAt=now;
             Vec3 velocity=new Vec3(hit.vx(),hit.vy(),hit.vz());var frame=RagdollDrive.frame(entity,1);
@@ -2458,8 +2467,10 @@ public final class AdaptiveRagdoll {
             boolean throughBody=hit.fatal()&&hit.motion()==com.codex.blacklight.combat.QuillImpact.HEAVY;
             boolean release=flight==null && !hit.fatal() && !soft && thrown(entity);
             if(release)startFlight(velocity);
-            double transfer=release?0:style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
-            double turn=style!=null?style.turn:throughBody?.52:
+            double carry=hit.fatal()?ImpactTransfer.transfer(hit.motion()):0;
+            boolean launch=carry>0&&!hit.refinement()&&velocity.lengthSqr()>1e-6;
+            double transfer=release?0:carry>0?carry:throughBody?.63:soft?.12:.26;
+            double turn=carry>0?ImpactTransfer.turn(hit.motion()):throughBody?.52:
                     hit.fatal()||deadAt>=0?0:com.codex.blacklight.combat.GroundReaction.spin(hit.motion());
             var roll=new Vec3(velocity.z,0,-velocity.x).normalize().scale(turn*Math.min(1,velocity.length()));
             if (style!=null) {
@@ -2503,6 +2514,7 @@ public final class AdaptiveRagdoll {
                 if(struck==null)continue;
                 Vec3 kick=velocity;
                 for(var impulse:hit.cuts())if(impulse.region()==wound.region()){kick=new Vec3(impulse.x(),impulse.y(),impulse.z());break;}
+                if (carry>0) kick=kick.subtract(velocity.scale(carry));
                 kick=RagdollDrive.limit(kick.scale(soft?.3:.65),.9);struck.velocity=struck.velocity.add(kick);
                 Vec3 angular=at.subtract(struck.pos).cross(kick).scale(.7/Math.max(.04,struck.half.lengthSqr()));
                 struck.spin.add(localAngularImpulse(RagdollDrive.limit(angular,.45),struck.rotation).toVector3f());
@@ -2524,6 +2536,15 @@ public final class AdaptiveRagdoll {
                     if(style==FatalWeaponImpact.HAMMER_BREAK&&velocity.y<-.2)travel=travel.normalize().add(0,-.7,0);
                     fatalContact(style,struck,at,travel);
                 }
+            }
+            if(launch&&!parts.isEmpty()){
+                // The history sample can already contain vanilla knockback. Replace the common
+                // translation once, retaining the individual wound, slice and spin velocities.
+                var body=new RagdollConstraintMotion.Island();
+                for(var p:parts)body.add(1/p.invMass,p.velocity);
+                Vec3 change=velocity.scale(carry).subtract(body.mean());
+                for(var p:parts)p.velocity=p.velocity.add(change);
+                launchUntil=freezeUntil+12;
             }
         }
         QuillOrgan quill;
@@ -2676,7 +2697,7 @@ public final class AdaptiveRagdoll {
                     // Its material starts disappearing before its centre chases the chest.
                     float pull=freeFragments?RagdollDrive.smooth((p.flow-.40F)/.60F):p.flow;
                     if(pull>0)p.velocity=RagdollDrive.pull(p.pos,p.velocity,sink,pull,.5);
-                    p.stepOrigin=p.pos;p.stepRotation.set(p.rotation);
+                    p.clipped=p.touchedFloor=false;p.stepOrigin=p.pos;p.stepRotation.set(p.rotation);
                     if(airborne)p.stepInFlight();else p.step();
                     if (dead && !captured) landing(p);
                     p.predictedPosition=p.pos;p.predictedRotation.set(p.rotation);
@@ -2712,12 +2733,44 @@ public final class AdaptiveRagdoll {
                     // Positional constraints must also reject their stored
                     // inward velocity. Otherwise suspended limbs accumulate
                     // gravity every step while the skeleton lifts them back.
-                    var supported=supportedParts();
-                    for(int i=0;i<parts.size();i++)parts.get(i).finishConstraints(supported[i]);
+                    finishMotion(connected.components(),dead && now<=launchUntil && !pressed);
                 }
             }
             if(dead && !captured)shedCrushedEdges();
             recordPoses(now);
+        }
+        void finishMotion(int[] component,boolean launched){
+            // Reuse the graph just built by connectedPose, including actual cut boundaries.
+            int n=parts.size();
+            for(int i=0;i<n;i++)if(component[i]==i){
+                Part leader=parts.get(i);
+                if(leader.island==null)leader.island=new RagdollConstraintMotion.Island();
+                leader.island.reset();
+            }
+            for(int i=0;i<n;i++){
+                Part p=parts.get(i);
+                var group=parts.get(component[i]).island;
+                if(!group.supported)group.supported=p.supported();
+                if(launched){
+                    var shift=cachedSettleShifts==null?null:cachedSettleShifts[i];
+                    group.blocked|=p.clipped || shift!=null && (shift.horizontalDistanceSqr()>1e-10||shift.y<-.00001);
+                    group.supported|=p.touchedFloor || shift!=null&&shift.y>.00001;
+                    group.add(1/p.invMass,p.velocity);
+                }
+            }
+            if(launched)for(int i=0;i<n;i++)if(component[i]==i)parts.get(i).island.start();
+            for(int i=0;i<n;i++){
+                Part p=parts.get(i);
+                var group=parts.get(component[i]).island;
+                p.velocity=group.project(1/p.invMass,p.velocity,p.pos.subtract(p.predictedPosition));
+            }
+            if(launched)for(int i=0;i<n;i++)if(component[i]==i)parts.get(i).island.balance();
+            for(int i=0;i<n;i++){
+                Part p=parts.get(i);
+                var group=parts.get(component[i]).island;
+                p.velocity=group.restore(p.velocity);
+                p.finishConstraints(group.supported);
+            }
         }
         boolean[] supportedParts(){
             var ids=new IdentityHashMap<Part,Integer>();boolean[] contacts=new boolean[parts.size()];

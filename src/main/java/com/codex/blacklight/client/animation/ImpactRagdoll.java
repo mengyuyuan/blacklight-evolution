@@ -1,4 +1,5 @@
 package com.codex.blacklight.client.animation;
+import com.codex.blacklight.combat.ImpactTransfer;
 import net.minecraftforge.event.TickEvent.ClientTickEvent;
 
 import com.codex.blacklight.combat.*;
@@ -78,10 +79,15 @@ public final class ImpactRagdoll {
         void impulse(RagdollImpactPayload hit){
             boolean soft=!RagdollDrive.fullImpact(hit);
             still=0;
-            freezeUntil=Math.max(freezeUntil,entity.level().getGameTime()+net.minecraft.util.Mth.clamp(hit.freeze(),0,8));
+            long now=entity.level().getGameTime();
+            freezeUntil=RagdollDrive.freezeUntil(now,freezeUntil,hit);
+            if(hit.fatal() && deadAt<0)deadAt=now;
             if(!soft){light=false;expires=freezeUntil+hit.ticks();}
             impactVelocity=new Vec3(hit.vx(),hit.vy(),hit.vz());
+            double carry=hit.fatal()?ImpactTransfer.transfer(hit.motion()):0;
             Vec3 spin=dead()?Vec3.ZERO:com.codex.blacklight.combat.GroundReaction.angularVelocity(hit.motion(),impactVelocity);
+            if (carry>0) spin=new Vec3(impactVelocity.z,0,-impactVelocity.x).normalize()
+                    .scale(ImpactTransfer.turn(hit.motion()) * Math.min(1,impactVelocity.length()));
             cutVelocities.clear();
             for(var cut:hit.cuts())cutVelocities.put(cut.region(),new Vec3(cut.x(),cut.y(),cut.z()));
             for(int i=0;i<pos.length;i++){
@@ -92,10 +98,11 @@ public final class ImpactRagdoll {
                 }
                 // Preserve motion already present in the joint; impulse acts locally and propagates through constraints.
                 Vec3 jointImpulse=cutVelocities.getOrDefault(REGION[i],impactVelocity);
-                Vec3 kick=jointImpulse.scale((soft?.12:.25)+contact*.45);
+                Vec3 kick=carry>0 ? impactVelocity.scale(carry).add(jointImpulse.subtract(impactVelocity).scale(contact*.38))
+                        : jointImpulse.scale((soft?.12:.25)+contact*.45);
                 if(REGION[i]==1||REGION[i]==2||REGION[i]==4)kick=kick.add(0,soft?.015:.035,0);
                 if(spin!=Vec3.ZERO)kick=kick.add(spin.cross(pos[i].subtract(pos[1])));
-                previous[i]=previous[i].subtract(RagdollDrive.limit(kick,.65).scale(.5));
+                previous[i]=previous[i].subtract(RagdollDrive.limit(kick,carry>0?1.45:.65).scale(.5));
             }
         }
         boolean dead(){return deadAt>=0||entity.isDeadOrDying();}
@@ -184,7 +191,7 @@ public final class ImpactRagdoll {
         if(hit.severMask()!=0)com.codex.blacklight.registry.ModAttachments.setData(e, ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.DISMEMBER)|(hit.severMask()&WeaponDismemberment.ALL));
         var body=BODIES.get(e);
         if(body!=null){if(!hit.refinement())body.impulse(hit);}
-        else if(RagdollDrive.fullImpact(hit)){if(PENDING.size()>=LIMIT)PENDING.remove(PENDING.keySet().iterator().next());PENDING.put(e,hit);}
+        else if(!hit.refinement() && RagdollDrive.fullImpact(hit)){if(PENDING.size()>=LIMIT)PENDING.remove(PENDING.keySet().iterator().next());PENDING.put(e,hit);}
     }
     public static boolean active(LivingEntity e){
         if(com.codex.blacklight.client.renderer.PigRagdoll.active(e))return true;

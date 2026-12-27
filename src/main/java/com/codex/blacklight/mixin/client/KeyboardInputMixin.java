@@ -20,8 +20,7 @@ public abstract class KeyboardInputMixin extends Input {
         if (minecraft.player == null || minecraft.screen != null
                 || minecraft.player.getAbilities().flying
                 || minecraft.player.isPassenger()
-                || minecraft.player.isInWater() && !com.codex.blacklight.movement.WaterRunning.onSurface(minecraft.player)
-                || minecraft.player.isInLava()
+                || com.codex.blacklight.movement.WaterRunning.submerged(minecraft.player)
                 || com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
         if (com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE).isPrototypeMode()) {
             // ClientMovementEvents reads the physical key directly.  Clearing only the

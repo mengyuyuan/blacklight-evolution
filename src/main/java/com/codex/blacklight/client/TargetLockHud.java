@@ -69,7 +69,7 @@ public final class TargetLockHud {
     @SubscribeEvent public static void captureWorld(RenderLevelStageEvent event) {
         // Forge 1.20 supplies GameRenderer's projection stack at AFTER_LEVEL.
         // Entity-stage PoseStack is the real view transform used for world points.
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        if(!ShaderPackCompat.entityEffectPass(event))return;
         var mc=Minecraft.getInstance();
         worldLevel=mc.level;
         worldFrame=frame;

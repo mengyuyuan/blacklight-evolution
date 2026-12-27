@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.BlacklightNeoMod;
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
 import com.codex.blacklight.power.PowerForm;
@@ -26,13 +28,13 @@ public final class WhipTetherRenderer {
     public static void clearClientState(){HANDS.clear();GRIPS.clear();WRISTS.clear();GRABS.clear();level=null;firstPerson=null;}
     private WhipTetherRenderer() {}
     public static void capture(AbstractClientPlayer player,PoseStack handStack) {
-        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass())return;
         // The hook's authored local tip. This stack is the very same one used to draw the right forearm.
         // LevelRenderer puts view rotation in RenderSystem's global matrix. Entity stacks are already camera-relative world space.
         HANDS.put(player.getId(),BlacklightBoneRendering.worldPoint(handStack,new Vector3f(0,.30F,.05F)));
     }
     public static void capture(AbstractClientPlayer player,PoseStack stack,Vector3f anchor) {
-        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass())return;
         Vec3 point=BlacklightBoneRendering.worldPoint(stack,anchor);
         Vec3 right=BlacklightBoneRendering.worldPoint(stack,new Vector3f(anchor).add(1,0,0)).subtract(point).normalize();
         Vec3 forward=BlacklightBoneRendering.worldPoint(stack,new Vector3f(anchor).add(0,1,0)).subtract(point).normalize();
@@ -44,7 +46,7 @@ public final class WhipTetherRenderer {
         WRISTS.put(player.getId(),new Wrist(point,right,forward));HANDS.put(player.getId(),point);
     }
     public static void captureGrip(AbstractClientPlayer player,PoseStack stack,Vector3f anchor) {
-        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,anchor));
     }
     public static Vec3 capturedHand(int entityId) { return HANDS.get(entityId); }
@@ -55,11 +57,11 @@ public final class WhipTetherRenderer {
     }
     /** Actual rendered claw palm, also used by the opt-in contact acceptance harness. */
     public static void captureGrip(AbstractClientPlayer player,PoseStack stack) {
-        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,new Vector3f(.00267F,.32362F,.07666F)));
     }
     public static void captureBlade(AbstractClientPlayer player,PoseStack stack) {
-        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,new Vector3f(-.0636396F,.68F,-.0636396F)));
     }
     public static Vec3 capturedGrip(int entityId) { return GRIPS.get(entityId); }
@@ -107,11 +109,11 @@ public final class WhipTetherRenderer {
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         var mc=Minecraft.getInstance();float partial=event.getPartialTick();
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){
+        if(ShaderPackCompat.startsWorld(event)){
             camera=event.getCamera().getPosition();scan(mc,partial);return;
         }
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||mc.level==null||GRABS.isEmpty())return;
-        var buffers=mc.renderBuffers().bufferSource();var stack=event.getPoseStack();
+        if(!ShaderPackCompat.entityEffectPass(event)||mc.level==null||GRABS.isEmpty())return;
+        var buffers=ShaderPackCompat.buffers();var stack=event.getPoseStack();
         for(var entry:GRABS.entrySet()){
             if(!(mc.level.getEntity(entry.getKey()) instanceof AbstractClientPlayer owner))continue;
             var grab=entry.getValue();var mob=grab.receiver;

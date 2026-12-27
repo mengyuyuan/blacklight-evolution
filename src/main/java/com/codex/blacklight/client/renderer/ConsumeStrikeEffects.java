@@ -216,7 +216,7 @@ public final class ConsumeStrikeEffects {
         var pose=event.getPoseStack();pose.pushPose();
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);
-            var buffers=ShaderPackCompat.buffers();var type=ImpactSprayMaterial.type();var out=buffers.getBuffer(type);
+            var buffers=ShaderPackCompat.buffers();var type=ImpactSprayMaterial.contact();var out=buffers.getBuffer(type);
             try(var spray=ShaderQuads.beginSpray(out)){
                 for(var b:bursts){
                     double age=time-b.born();

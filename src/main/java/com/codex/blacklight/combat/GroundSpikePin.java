@@ -1,5 +1,6 @@
 package com.codex.blacklight.combat;
 
+import com.codex.blacklight.registry.ModAttachments;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.server.level.ServerPlayer;
@@ -10,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** The shaft is fixed to a collision face. A surviving mob can be held only at that shaft. */
 final class GroundSpikePin {
-    private record Hold(Vec3 root,Vec3 feet,long start,long release,java.util.UUID owner,long session) {}
+    private record Hold(Vec3 root,Vec3 feet,long start,long release,java.util.UUID owner,long session,Vec3 impulse) {}
     private static final Map<Mob,Hold> HELD=new IdentityHashMap<>();
     private GroundSpikePin() {}
 
@@ -27,16 +28,20 @@ final class GroundSpikePin {
         return CombatTargeting.hitboxes(target).stream().anyMatch(shaft::intersects);
     }
 
-    static boolean catchMob(LivingEntity target,Vec3 root,int ticks,float yaw) {
-        return catchMob(target,root,ticks,yaw,null,0);
-    }
-    static boolean catchMob(LivingEntity target,Vec3 root,int ticks,float yaw,ServerPlayer owner,long session) {
+    static boolean catchMob(LivingEntity target,Vec3 root,int ticks,float yaw,ServerPlayer owner,long session,
+                            Vec3 center,float charge) {
         if(!(target instanceof Mob mob)||ticks<=0||!mob.isAlive()||mob.isRemoved()||mob.isPassenger()
                 ||CombatTargeting.anchoredBody(mob)||!touches(mob,root))return false;
         if(held(mob))return true;
         if(!ImpactControl.begin(mob,new ImpactProfile(HitReaction.HEAVY,ImpactProfile.UP,ticks,0,0,false),yaw))return false;
         long now=mob.level().getGameTime();
-        HELD.put(mob,new Hold(root,mob.position(),now,now+ticks,owner==null?null:owner.getUUID(),session));
+        // Keep the shaft planted during the strike, then give movement back to travel.
+        // End before the existing control expires. Never extend the victim's stun.
+        var outward=ImpactTransfer.flat(mob.position().subtract(center),Vec3.directionFromRotation(0,yaw));
+        var impulse=ImpactTransfer.spike(outward,ImpactTransfer.mobility(mob),charge,false);
+        int control=ModAttachments.peekData(mob,ModAttachments.HIT_REACTION,HitReaction.EMPTY).duration();
+        int pinTicks=Math.min(12,Math.max(1,Math.min(ticks,control)-1));
+        HELD.put(mob,new Hold(root,mob.position(),now,now+pinTicks,owner==null?null:owner.getUUID(),session,impulse));
         mob.setJumping(false);mob.setDeltaMovement(Vec3.ZERO);mob.hurtMarked=true;
         return true;
     }
@@ -50,6 +55,7 @@ final class GroundSpikePin {
     static boolean held(LivingEntity entity){return entity instanceof Mob mob&&HELD.containsKey(mob);}
     static void forget(Mob mob){
         var hold=HELD.remove(mob);
+        if(hold!=null) LANDINGS.remove(mob);
         if(hold!=null && mob.isNoAi() && mob.getY()>hold.feet().y+.001
                 && mob.position().distanceToSqr(hold.feet())<=.68*.68)
             PassiveImpactFall.start(mob,Vec3.ZERO);
@@ -69,8 +75,8 @@ final class GroundSpikePin {
         var drop=LANDINGS.get(mob);
         if (drop==null) return;
         long age=mob.level().getGameTime()-drop.release();
-        if (age>14 || !mob.isAlive() || mob.isRemoved() || mob.isPassenger() || mob.isInWater()
-                || mob.position().distanceToSqr(drop.feet())>4 || age<0 && !held(mob)) {
+        if (age>24 || !mob.isAlive() || mob.isRemoved() || mob.isPassenger() || mob.isInWater()
+                || mob.position().distanceToSqr(drop.feet())>36 || age<0 && !held(mob)) {
             LANDINGS.remove(mob);return;
         }
         if (age<0 || held(mob) || !mob.onGround()) return;
@@ -103,11 +109,31 @@ final class GroundSpikePin {
         // End for external teleports, dismount/capture transitions and loss of support.
         var root=hold.root();
         var support=new AABB(root.x-.01,root.y-.035,root.z-.01,root.x+.01,root.y-.005,root.z+.01);
-        if(now>=hold.release()||mob.isPassenger()||mob.position().distanceToSqr(hold.feet())>4
+        if(now>hold.release()||!mob.isAlive()||mob.isRemoved()||mob.isPassenger()||mob.position().distanceToSqr(hold.feet())>4
                 ||!mob.level().getBlockCollisions(mob,support).iterator().hasNext()){
             forget(mob);return false;
         }
-        double lift=SkillImpact.pinLift(now-hold.start(),hold.release()-now,mob.getBbHeight());
+        if(now==hold.release()){
+            if(HitStop.held(mob)||ConsumeSystem.grappleProtected(mob)||mob.isNoGravity()
+                    ||mob.isInWater()||mob.isInLava()){
+                forget(mob);return false;
+            }
+            HELD.remove(mob);
+            var impulse=hold.impulse();
+            var above=mob.getBoundingBox().expandTowards(0,impulse.y,0);
+            if(mob.level().getBlockCollisions(mob,above).iterator().hasNext())
+                impulse=impulse.multiply(1,0,1);
+            mob.fallDistance=0;
+            if(mob.isNoAi()) PassiveImpactFall.start(mob,impulse);
+            else {
+                mob.setDeltaMovement(impulse);
+                if(impulse.y>0)mob.setOnGround(false);
+                mob.hurtMarked=true;
+            }
+            return false;
+        }
+        // Do not lower the body just before it is launched.
+        double lift=SkillImpact.pinLift(now-hold.start(),3,mob.getBbHeight());
         Vec3 feet=hold.feet(),at=feet.add(0,lift,0);
         // Test the path as well as the endpoint for tiny mobs underneath thin geometry.
         var swept=mob.getBoundingBox().move(feet.subtract(mob.position())).expandTowards(0,lift,0);

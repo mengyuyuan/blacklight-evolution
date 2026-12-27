@@ -21,13 +21,23 @@ final class FiniteMeshCut {
 
     /** Connected skin shells; matching short/long edges support clipped polygons. */
     static <V> List<List<List<V>>> shells(List<List<V>> faces,Vertices<V> vertices){
-        var edges=new ArrayList<Edge>();
-        for(int f=0;f<faces.size();f++){var face=faces.get(f);for(int i=0;i<face.size();i++)edges.add(new Edge(f,vertices.position(face.get(i)),vertices.position(face.get((i+1)%face.size()))));}
-        var groups=new Union(faces.size());weld(edges,groups,null,null,null,1e-7);
+        var groups=originalShells(faces,vertices);
         var result=new LinkedHashMap<Integer,List<List<V>>>();
         for(int i=0;i<faces.size();i++)result.computeIfAbsent(groups.root(i),key->new ArrayList<>()).add(faces.get(i));
         return new ArrayList<>(result.values());
     }
+    private static <V> Union originalShells(List<List<V>> faces, Vertices<V> vertices) {
+        var edges = new ArrayList<Edge>(faces.size()*4);
+        for (int f=0; f<faces.size(); f++) appendEdges(edges, f, faces.get(f), vertices);
+        var groups = new Union(faces.size());
+        weld(edges,groups,null,null,null);
+        return groups;
+    }
+    private static <V> void appendEdges(List<Edge> edges, int owner, List<V> face, Vertices<V> vertices) {
+        for (int i=0; i<face.size(); i++)
+            edges.add(new Edge(owner,vertices.position(face.get(i)),vertices.position(face.get((i+1)%face.size()))));
+    }
+
     static <V> boolean closed(List<List<V>> faces,Vertices<V> vertices){
         return closureError(faces,vertices)<=1e-4;
     }
@@ -78,25 +88,46 @@ final class FiniteMeshCut {
     static <V> Result<V> trace(List<List<V>> faces,Vertices<V> vertices,SweptBladeSurface surface){
         if(surface.empty())return new Result<>(List.of(),List.of(),"empty-ribbon");
         var incisions=new ArrayList<Incision>();
-        var originalEdges=new ArrayList<Edge>();var edges=new ArrayList<Edge>();
+        var edges=new ArrayList<Edge>(faces.size()*4);
         var fragments=new ArrayList<Fragment<V>>();var seams=new ArrayList<Seam>();
         var bridges=new ArrayList<int[]>();var distances=new HashMap<Vec3,Double>();
         for(int f=0;f<faces.size();f++){
-            var face=faces.get(f);int count=face.size();double[] distance=new double[count];
-            Vec3 low=vertices.position(face.get(0)),high=low;
-            for(var vertex:face){var p=vertices.position(vertex);low=new Vec3(Math.min(low.x,p.x),Math.min(low.y,p.y),Math.min(low.z,p.z));high=new Vec3(Math.max(high.x,p.x),Math.max(high.y,p.y),Math.max(high.z,p.z));}
-            if(!surface.overlaps(low,high,.045)){
+            var face=faces.get(f);int count=face.size();
+            double lx=Double.POSITIVE_INFINITY,ly=lx,lz=lx,hx=-lx,hy=-lx,hz=-lx;
+            for (var vertex : face) {
+                var p=vertices.position(vertex);
+                lx=Math.min(lx,p.x); ly=Math.min(ly,p.y); lz=Math.min(lz,p.z);
+                hx=Math.max(hx,p.x); hy=Math.max(hy,p.y); hz=Math.max(hz,p.z);
+            }
+            if(!surface.overlaps(new Vec3(lx,ly,lz),new Vec3(hx,hy,hz),.045)){
                 // The finite blade cannot reach this face. Keep its topology intact
                 // instead of clipping it against an extrapolated sign field.
                 int id=fragments.size();fragments.add(new Fragment<>(f,0,face));
-                for(int i=0;i<count;i++){var a=vertices.position(face.get(i));var b=vertices.position(face.get((i+1)%count));originalEdges.add(new Edge(f,a,b));edges.add(new Edge(id,a,b));}
+                appendEdges(edges,id,face,vertices);
+                continue;
+            }
+            double[] distance=new double[count];
+            boolean positiveOnly=true,negativeOnly=true;
+            for(int i=0;i<count;i++) {
+                var point=vertices.position(face.get(i));
+                distance[i]=distances.computeIfAbsent(point,p->{double d=surface.distance(p);return Math.abs(d)<1e-9?0:d;});
+                positiveOnly &= distance[i]>0;
+                negativeOnly &= distance[i]<0;
+            }
+            if(positiveOnly || negativeOnly) {
+                // No edge can straddle the blade. Compact degenerate triangle-quads
+                // as before, retaining the original directed edges for welding.
+                var polygon=new ArrayList<>(face);
+                compact(polygon,vertices);
+                if(polygon.size()>=3 && area(polygon,vertices)>=1e-16) {
+                    appendEdges(edges,fragments.size(),face,vertices);
+                    fragments.add(new Fragment<>(f,positiveOnly?1:-1,polygon));
+                }
                 continue;
             }
             var crosses=new HashMap<Integer,V>();
-            for(int i=0;i<count;i++)distance[i]=distances.computeIfAbsent(vertices.position(face.get(i)),p->{double d=surface.distance(p);return Math.abs(d)<1e-9?0:d;});
             for(int i=0;i<count;i++){
                 int j=(i+1)%count;var a=vertices.position(face.get(i));var b=vertices.position(face.get(j));
-                originalEdges.add(new Edge(f,a,b));
                 if((distance[i]>=0)!=(distance[j]>=0)){
                     if(distance[i]==0){crosses.put(i,face.get(i));continue;}
                     if(distance[j]==0){crosses.put(i,face.get(j));continue;}
@@ -131,14 +162,34 @@ final class FiniteMeshCut {
                 else bridges.add(new int[]{positive,negative});
             }
         }
-        var original=new Union(faces.size());weld(originalEdges,original,null,null,null);
         var cut=new Union(fragments.size());weld(edges,cut,fragments,surface,seams);
         if(seams.isEmpty())return new Result<>(List.of(),incisions,"no-covered-seam");
         for(var bridge:bridges)cut.join(bridge[0],bridge[1]);
-        var islands=new LinkedHashMap<Integer,Set<Integer>>();
-        for(int i=0;i<fragments.size();i++)islands.computeIfAbsent(original.root(fragments.get(i).face),k->new LinkedHashSet<>()).add(cut.root(i));
-        var separated=new LinkedHashSet<Integer>();
-        for(var roots:islands.values())if(roots.size()>1)separated.addAll(roots);
+        // Fragments of a face are consecutive. If every surviving component
+        // has a sibling across a split face, it necessarily shared the same
+        // pre-cut shell with another component. No second spatial index needed.
+        // Retain the full shell test for decorative islands and cuts along seams.
+        var separated=new HashSet<Integer>();
+        int roots=0;
+        for(int i=0;i<fragments.size();i++){
+            int root=cut.root(i);
+            if(root==i)roots++;
+            if(i>0 && fragments.get(i).face==fragments.get(i-1).face) {
+                int other=cut.root(i-1);
+                if(root!=other){separated.add(root);separated.add(other);}
+            }
+        }
+        if(roots<2)return new Result<>(List.of(),incisions,"surface-still-connected");
+        if(separated.size()!=roots){
+            var original=originalShells(faces,vertices);
+            var first=new int[faces.size()];
+            Arrays.fill(first,-1);
+            for(int i=0;i<fragments.size();i++) {
+                int shell=original.root(fragments.get(i).face),root=cut.root(i);
+                if(first[shell]<0)first[shell]=root;
+                else if(first[shell]!=root){separated.add(first[shell]);separated.add(root);}
+            }
+        }
         if(separated.size()<2)return new Result<>(List.of(),incisions,"surface-still-connected");
         var groups=new LinkedHashMap<Integer,List<List<V>>>();
         var untouched=new LinkedHashMap<Integer,List<List<V>>>();
@@ -218,21 +269,32 @@ final class FiniteMeshCut {
         }
         for(int i=0;i<loop.size();i++)area=area.add(loop.get(i).subtract(origin).cross(loop.get((i+1)%loop.size()).subtract(origin)));
         if(area.dot(normal)<0)Collections.reverse(loop);
+        // Taking an ear removes one potential blocker. A previously empty
+        // triangle stays empty until one of its two neighbours changes.
+        boolean[] empty=new boolean[loop.size()];
         int attempts=0;
         while(loop.size()>2&&attempts++<4096){int best=-1;double bestQuality=-1;
             for(int i=0;i<loop.size();i++){
                 Vec3 a=loop.get((i+loop.size()-1)%loop.size()),b=loop.get(i),c=loop.get((i+1)%loop.size());
                 double convex=b.subtract(a).cross(c.subtract(b)).dot(normal);
                 if(convex<1e-16)continue;
-                boolean contains=false;
-                for(var p:loop){if(p==a||p==b||p==c)continue;
-                    if(b.subtract(a).cross(p.subtract(a)).dot(normal)>=-1e-12&&c.subtract(b).cross(p.subtract(b)).dot(normal)>=-1e-12&&a.subtract(c).cross(p.subtract(c)).dot(normal)>=-1e-12){contains=true;break;}}
-                if(contains)continue;
                 double quality=convex/(a.distanceToSqr(b)+b.distanceToSqr(c)+c.distanceToSqr(a));
-                if(quality>bestQuality){best=i;bestQuality=quality;}
+                if(!(quality>bestQuality))continue;
+                if(!empty[i]){
+                    boolean contains=false;
+                    for(var p:loop){if(p==a||p==b||p==c)continue;
+                        if(edgeSide(a,b,p,normal)>=-1e-12 && edgeSide(b,c,p,normal)>=-1e-12
+                                && edgeSide(c,a,p,normal)>=-1e-12){contains=true;break;}}
+                    if(contains)continue;
+                    empty[i]=true;
+                }
+                best=i;bestQuality=quality;
             }
             if(best<0)return capFailure("ear-clip");
             flat.add(new Vec3[]{loop.get((best+loop.size()-1)%loop.size()),loop.get(best),loop.get((best+1)%loop.size())});loop.remove(best);
+            System.arraycopy(empty,best+1,empty,best,loop.size()-best);
+            empty[(best+loop.size()-1)%loop.size()]=false;
+            empty[best%loop.size()]=false;
         }
         if(loop.size()>2)return capFailure("ear-budget");
         var projected=new HashMap<Vec3,Vec3>();
@@ -259,6 +321,10 @@ final class FiniteMeshCut {
             result.add(face);
         }
         return result;
+    }
+    private static double edgeSide(Vec3 a,Vec3 b,Vec3 p,Vec3 normal) {
+        double x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,px=p.x-a.x,py=p.y-a.y,pz=p.z-a.z;
+        return (y*pz-z*py)*normal.x+(z*px-x*pz)*normal.y+(x*py-y*px)*normal.z;
     }
     private static boolean onBoundary(Vec3 p,List<Vec3> loop){
         for(int j=0;j<loop.size();j++){
