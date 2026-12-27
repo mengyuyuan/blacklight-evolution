@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.client.ClientCarryPlacement;
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
 import com.codex.blacklight.combat.*;
@@ -58,11 +60,11 @@ public final class ConsumeAbsorptionFx {
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES
-                ||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
+                ||ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         if(!com.codex.blacklight.client.ClientCarryPlacement.hasActiveConsume()&&mc.level.players().stream().noneMatch(p->ModAttachments.peekData(p,ModAttachments.CONSUMING,false)))return;
         float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        var camera=event.getCamera().getPosition();var stack=event.getPoseStack();var buffers=mc.renderBuffers().bufferSource();
+        var camera=event.getCamera().getPosition();var stack=event.getPoseStack();var buffers=ShaderPackCompat.buffers();
         var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
         RenderType segmentType=null;
         boolean drewBody=false;
@@ -145,7 +147,7 @@ public final class ConsumeAbsorptionFx {
         drawPosed(stack,out,light,roots,to,phase,seed,false);
     }
     public static void drawPosed(PoseStack stack,VertexConsumer out,int light,java.util.List<ConsumeTendrils.Attachment> roots,Vec3 to,ConsumeFracture.Phase phase,int seed,boolean grounded){
-        if(roots.isEmpty()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
+        if(roots.isEmpty()||ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var level=Minecraft.getInstance().level;
         boolean sourced=false;
         if(level!=null&&level.getEntity(seed) instanceof LivingEntity small){

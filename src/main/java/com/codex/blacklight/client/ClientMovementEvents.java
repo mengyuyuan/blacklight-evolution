@@ -335,8 +335,8 @@ public final class ClientMovementEvents {
                 ? movingHeld && (sprintKey || (lastSprinting && !lastSprintKey))
                 : com.codex.blacklight.movement.SprintIntent.resolve(sprintKey,forwardHeld,lastForwardHeld,lastSprinting,minecraft.player.isSprinting()));
         // The server also suspends traversal in fluids. Cancel the local charge,
-        // including its frozen pose, and resend held inputs when leaving the water.
-        if (!prototype || minecraft.player.isInWater() && !WaterRunning.onSurface(minecraft.player) || minecraft.player.isInLava()) {
+        // including its frozen pose, and resend held inputs when leaving the fluid.
+        if (!prototype || WaterRunning.submerged(minecraft.player)) {
             releaseFinalChargedJumpPose(minecraft);
             lastJumpHeld = false;
             lastForwardHeld = false;
@@ -352,7 +352,7 @@ public final class ClientMovementEvents {
             resetClientWallRun();
             var movement=minecraft.player.getData(ModAttachments.MOVEMENT_STATE);
             movement.clearSprintDrive();
-            if(prototype&&minecraft.player.isInWater()&&!minecraft.player.isInLava()) {
+            if(prototype&&WaterRunning.inFluid(minecraft.player)) {
                 float yaw=cameraYaw(minecraft);
                 movement.setCameraYaw(yaw);
                 movement.acceptInput(false,false,forwardInput,sidewaysInput,sprinting,detach);

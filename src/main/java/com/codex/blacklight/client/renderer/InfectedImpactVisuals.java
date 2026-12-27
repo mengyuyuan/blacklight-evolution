@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.infection.InfectedAttackStyle;
 import com.codex.blacklight.network.InfectedImpactPayload;
 import com.mojang.blaze3d.vertex.*;
@@ -20,6 +22,7 @@ public final class InfectedImpactVisuals {
     private record Impact(InfectedImpactPayload data,double at,Vec3 victimAt,HydraWoundAnchor anchor,SprayEmitterPath path,boolean hunter,float detail){}
     private static final ArrayDeque<Impact> ACTIVE=new ArrayDeque<>();
     private static ClientLevel current;
+    private static int viewer;
     private static long accepted;
     private InfectedImpactVisuals(){}
     static int pressure(){return ACTIVE.size();}
@@ -57,7 +60,7 @@ public final class InfectedImpactVisuals {
     public static void acceptAt(InfectedImpactPayload data,double started){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!Double.isFinite(started)||!Double.isFinite(data.x())||!Double.isFinite(data.y())||!Double.isFinite(data.z()))return;
         var point=new Vec3(data.x(),data.y(),data.z());if(mc.player.position().distanceToSqr(point)>96*96)return;
-        if(current!=mc.level){ACTIVE.clear();current=mc.level;}
+        if(current!=mc.level || viewer!=mc.player.getId()){ACTIVE.clear();current=mc.level;viewer=mc.player.getId();}
         com.codex.blacklight.client.animation.StrikeResponse.body(mc.level,data,started);
         var victim=mc.level.getEntity(data.victim());
         double d2=com.codex.blacklight.client.SceneDetail.contactDistance(data.victim(),
@@ -88,15 +91,18 @@ public final class InfectedImpactVisuals {
                 ? HydraWoundAnchor.capture(hydra,point,new Vec3(data.dx(),data.dy(),data.dz()),(float)Math.max(0,Math.min(1,started-mc.level.getGameTime()))) : null;
         var axis=new Vec3(data.dx(),data.dy(),data.dz());
         var path=new SprayEmitterPath(anchor==null?point:anchor.point(),anchor==null?axis:anchor.normal(),victim!=null);
-        ACTIVE.addLast(new Impact(data,started,victim==null?point:victim.getPosition((float)Math.clamp(started-mc.level.getGameTime(),0,1)),anchor,path,victim instanceof com.codex.blacklight.entity.BlacklightHunter,detail));accepted++;
+        // Network time corrections can cross an entire spray lifetime on a busy server.
+        // Keep the fractional start of a queued contact, then age it on the viewer's clock.
+        double localStart=mc.player.tickCount+Math.max(0,Math.min(1,started-mc.level.getGameTime()));
+        ACTIVE.addLast(new Impact(data,localStart,victim==null?point:victim.getPosition((float)Math.clamp(started-mc.level.getGameTime(),0,1)),anchor,path,victim instanceof com.codex.blacklight.entity.BlacklightHunter,detail));accepted++;
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
-        var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=current){ACTIVE.clear();current=mc.level;return;}
-        double partial=event.getPartialTick().getGameTimeDeltaPartialTick(false),now=mc.level.getGameTime()+partial;
-        ACTIVE.removeIf(i->now-i.at>InfectedAttackStyle.resolve(i.data.style()).lifetime);
+        if(!ShaderPackCompat.entityEffectPass(event))return;
+        var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=current||mc.player==null||viewer!=mc.player.getId()){ACTIVE.clear();current=mc.level;return;}
+        double partial=event.getPartialTick().getGameTimeDeltaPartialTick(false),now=mc.player.tickCount+partial;
+        ACTIVE.removeIf(i->now-i.at>14 || now+1<i.at);
         if(ACTIVE.isEmpty())return;
-        var type=ImpactSprayMaterial.type();var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();var pose=event.getPoseStack();var camera=event.getCamera().getPosition();
+        var type=ImpactSprayMaterial.contact();var buffers=ShaderPackCompat.buffers();var pose=event.getPoseStack();var camera=event.getCamera().getPosition();
         pose.pushPose();
         try{
             var out=buffers.getBuffer(type);

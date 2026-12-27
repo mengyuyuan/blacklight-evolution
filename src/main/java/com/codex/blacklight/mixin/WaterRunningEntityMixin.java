@@ -1,7 +1,6 @@
 package com.codex.blacklight.mixin;
 
 import com.codex.blacklight.movement.WaterRunning;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.material.FluidState;
@@ -14,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class WaterRunningEntityMixin {
     @Inject(method = "canStandOnFluid", at = @At("HEAD"), cancellable = true)
     private void blacklight$runOnWater(FluidState fluid, CallbackInfoReturnable<Boolean> cir) {
-        if ((Object)this instanceof Player player && fluid.is(FluidTags.WATER)
+        if ((Object)this instanceof Player player && WaterRunning.runnable(fluid)
                 && WaterRunning.canRun(player)) cir.setReturnValue(true);
     }
 }

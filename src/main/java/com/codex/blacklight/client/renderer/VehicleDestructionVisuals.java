@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.client.model.*;
 import com.codex.blacklight.military.vehicle.VehicleDestruction;
 import com.codex.blacklight.network.VehicleDestructionPayload;
@@ -137,7 +139,8 @@ public final class VehicleDestructionVisuals {
         if(world==null||mc.level!=world||SCENES.isEmpty())return;
         var stack=event.getPoseStack();
         var camera=event.getCamera().getPosition();
-        var buffers=mc.renderBuffers().bufferSource();
+        boolean sun=ShaderPackCompat.shadowPass();
+        var buffers=sun?mc.renderBuffers().bufferSource():ShaderPackCompat.buffers();
         float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 focus=camera;
         if(mc.player!=null&&event.getCamera().getEntity()==mc.player&&event.getCamera().isDetached()
@@ -145,9 +148,9 @@ public final class VehicleDestructionVisuals {
             var head=mc.player.getEyePosition(partial);
             if(head.distanceToSqr(camera)<=8*8)focus=head;
         }
-        var frustum=com.codex.blacklight.client.ShaderPackCompat.shadowPass()?null:event.getFrustum();
+        var frustum=sun?null:event.getFrustum();
         for(var s:SCENES){
-            float age=world.getGameTime()-s.start+partial;
+            float age=(world.getGameTime()-s.start)+partial;
             float fade=VehicleDestruction.fade(s.kind,age);
             double distance=s.origin.distanceToSqr(camera);
             if(fade<=0||distance>128*128)continue;
@@ -181,7 +184,7 @@ public final class VehicleDestructionVisuals {
             // Only a near-camera or expiring component needs alpha blending.
             for(int pass=0;pass<2;pass++){
                 boolean opaque=pass==0;
-                if(opaque ? !solid : !blended)continue;
+                if(opaque ? !solid : sun || !blended)continue;
                 var type=opaque?RenderType.entityCutoutNoCull(s.texture):RenderType.entityTranslucent(s.texture);
                 var out=buffers.getBuffer(type);
                 // AFTER_ENTITIES runs after BattleFrames closes the normal
@@ -209,6 +212,8 @@ public final class VehicleDestructionVisuals {
                 }
                 buffers.endBatch(type);
             }
+            // Keep real armour shadows. Never draw smoke, fire or a second shadow decal in the sun pass.
+            if(sun)continue;
             if(!s.wet&&distance<64*64){
                 var shadow=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
                 s.shadows.render(stack,buffers.getBuffer(shadow),camera,fade);

@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.client.animation.VictimModelRoot;
 import com.codex.blacklight.combat.ConsumeVisual;
 import com.codex.blacklight.network.RagdollImpactPayload;
@@ -467,13 +469,15 @@ public final class WoundBlood {
         FRAMES.keySet().removeIf(e->!tracked.contains(e));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||scene==null||scene!=Minecraft.getInstance().level||(DROPS.isEmpty()&&SPLATS.isEmpty()))return;
-        var buffers=Minecraft.getInstance().renderBuffers().bufferSource();var out=buffers.getBuffer(RenderType.entityTranslucent(ConsumedMobVisuals.WHITE));
+        if(!ShaderPackCompat.entityEffectPass(event)||scene==null||scene!=Minecraft.getInstance().level||(DROPS.isEmpty()&&SPLATS.isEmpty()))return;
+        var buffers=ShaderPackCompat.buffers();
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
+        var out=buffers.getBuffer(type);
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         try(var batch=ShaderQuads.beginModel(out)) {
             for(var d:DROPS)d.render(out,stack,camera,partial);
             for(var s:SPLATS){
-                float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
+                float age=(scene.getGameTime()-s.started)+partial;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
                 int light=s.light;
                 double x=s.center.x-camera.x, y=s.center.y-camera.y, z=s.center.z-camera.z;
                 int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
@@ -501,6 +505,8 @@ public final class WoundBlood {
                     }
                 }
             }
+        } finally {
+            buffers.endBatch(type);
         }
     }
 }

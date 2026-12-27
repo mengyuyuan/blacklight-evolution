@@ -519,6 +519,7 @@ public final class ClawCombatSystem {
         var anchors=ClawSpikeField.spawn(player,center,master,targets);
         float spikeDamage=clawDamage(player,state,14F)*WeaponMove.chargeMultiplier(heldCharge);
         boolean firstSpike = true;
+        boolean piercedFlesh = false;
         int caught = 0;
         Vec3 firstContact = center;
         for (LivingEntity target : targets) {
@@ -528,23 +529,19 @@ public final class ClawCombatSystem {
             if (GuardContact.weapon(target, player.damageSources().playerAttack(player),
                     com.codex.blacklight.power.CombatScale.weaponContact(target,spikeDamage))==GuardContact.BODY) {
                 caught++;
-                if(firstSpike)firstContact=anchor.add(0,Math.min(target.getBbHeight()*.38,.75),0);
-                if(GroundSpikePin.catchMob(target,anchor,GroundSpikeEntity.ERUPTION_DURATION_TICKS-4,player.getYRot())){
+                if(firstSpike){
+                    firstContact=anchor.add(0,Math.min(target.getBbHeight()*.38,.75),0);
+                    piercedFlesh=PlayerHitEffects.hardContactSound(target,firstContact)==null;
+                }
+                if(GroundSpikePin.catchMob(target,anchor,GroundSpikeEntity.ERUPTION_DURATION_TICKS-4,player.getYRot(),null,0,center,heldCharge)){
                     if(firstSpike)GroundSpikePin.watchLanding(target);
                     WeaponImpact.contact(player,target,ImpactTier.of(WeaponMove.CLAW_GROUNDSPIKE),firstSpike,null,WeaponMove.CLAW_GROUNDSPIKE,anchor);
                     firstSpike=false;
                     continue;
                 }
-                Vec3 away = target.position().subtract(x, y, z);
-                if (away.lengthSqr() < 1.0E-5D) {
-                    // A target standing exactly on the spike center gets a benign
-                    // vertical pop instead of relying on Vec3.normalize() semantics.
-                    double yaw = Math.toRadians(player.getYRot());
-                    away = new Vec3(-Math.sin(yaw), 0.0D, Math.cos(yaw));
-                } else {
-                    away = away.normalize();
-                }
-                WeaponImpact.apply(player,target,WeaponMove.CLAW_GROUNDSPIKE,away.multiply(1,0,1).normalize(),firstSpike);firstSpike=false;
+                Vec3 away=ImpactTransfer.flat(target.position().subtract(center),forward);
+                WeaponImpact.apply(player,target,WeaponMove.CLAW_GROUNDSPIKE,away,firstSpike,heldCharge);
+                firstSpike=false;
             }
         }
         int plates=hitHulls(player,hitBox,spikeDamage,new HashSet<>(),Integer.MAX_VALUE,heldCharge);
@@ -562,7 +559,7 @@ public final class ClawCombatSystem {
         }
 
         ClawPhysicalEffects.onGroundSpikeImpact(player,center,radius);
-        SkillImpact.spike(player,firstContact,caught,plates,heldCharge);
+        SkillImpact.spike(player,firstContact,caught,plates,heldCharge,piercedFlesh);
     }
 
     /** Epic Fight already synchronizes its lock-on target to the server player patch. */

@@ -221,6 +221,16 @@ public final class PrecisionWingModel implements WingSurface {
         }
         return w==tmp.length?tmp:Arrays.copyOf(tmp,w);
     }
+    /** Packed material names, in draw order. Shared faces must not schedule duplicate decodes. */
+    java.util.Set<ResourceLocation> textures() {
+        var result = new java.util.LinkedHashSet<ResourceLocation>();
+        for (var mesh : meshes) {
+            result.add(mesh.color);
+            if (mesh.emission.length > 0) result.add(mesh.glow);
+        }
+        return result;
+    }
+
     private static ResourceLocation texture(String value)throws IOException{
         var id=ResourceLocation.parse(value);
         if(!id.getNamespace().equals("blacklight")||!id.getPath().startsWith("textures/wings_precision/")||!id.getPath().endsWith(".png"))throw new IOException("Invalid precision wing material");return id;

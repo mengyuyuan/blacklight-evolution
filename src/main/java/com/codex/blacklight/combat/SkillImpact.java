@@ -43,15 +43,26 @@ public final class SkillImpact {
             PacketDistributor.sendToPlayer(owner, new PhysicalFeedbackPayload(effect,strength));
     }
 
-    static void spike(ServerPlayer player, Vec3 point, int bodies, int hulls, float charge) {
-        if (bodies>0) ModWeaponSounds.spatial(player,"consume.pierce",point,.80F,1.09F);
+    private static void pierce(ServerPlayer player, Vec3 point, float pitch) {
+        ModWeaponSounds.spatial(player,"consume.pierce",point,1F,pitch);
+        // Ground spikes can land beyond the 28-block spatial sound radius.
+        // Keep one restrained confirmation for the caster, never one per victim.
+        double distance=player.position().distanceTo(point);
+        float gain=near(distance)*.61F;
+        if (distance<12) ModWeaponSounds.spatial(player,"consume.crush",point,gain,.94F);
+        else if (gain>.02F) player.playNotifySound(ModWeaponSounds.event("consume.crush"),
+                net.minecraft.sounds.SoundSource.PLAYERS,gain,.94F);
+    }
+
+    static void spike(ServerPlayer player, Vec3 point, int bodies, int hulls, float charge, boolean piercedFlesh) {
+        if (bodies>0 && piercedFlesh) pierce(player,point,1.09F);
         pulse(player,point,Effect.GROUND_SPIKE,spikeForce(bodies,hulls,charge));
     }
 
     /** Exactly one primary contact per cast, even when the secondary track arrives first. */
     static void firstWave(ServerPlayer owner, int kind, Vec3 point, boolean flesh) {
         if (kind == 0) {
-            if (flesh) ModWeaponSounds.spatial(owner,"consume.pierce",point,.86F,.97F);
+            if (flesh) pierce(owner,point,.97F);
             pulse(owner,point,Effect.GROUND_SPIKE,1.32F);
         } else if (kind == 1) {
             if (flesh) ModWeaponSounds.spatial(owner,"consume.tear",point,.78F,1.07F);

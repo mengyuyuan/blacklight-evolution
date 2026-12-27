@@ -90,9 +90,8 @@ public final class PrototypeMovementSystem {
         if(detach&&com.codex.blacklight.combat.ConsumeSystem.releaseUncommitted(player,false))return;
         if (com.codex.blacklight.disguise.DisguiseSystem.active(player)||com.codex.blacklight.city.HydraTransport.active(player)||com.codex.blacklight.power.BiomassSystem.active(player) || !PrototypeModeSystem.isActive(player) || !player.isAlive()
                 || player.isSpectator() || player.isDeadOrDying()
-                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
-                || player.isInLava()) {
-            // Inactive/dead/lava movement never arms traversal.
+                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying) {
+            // Inactive/dead movement never arms traversal.
             return;
         }
         if (player.getData(ModAttachments.CONSUMING)&&com.codex.blacklight.combat.ConsumeVisual.blocksInput(player.getData(ModAttachments.GRAB_STAGE))) return;
@@ -100,7 +99,7 @@ public final class PrototypeMovementSystem {
         if(WingFlightSystem.eligible(player)&&!WeaponCombatSystem.busy(player)){WingFlightSystem.input(player,jumpHeld,forward,sideways,sprinting,detach);return;}
         MovementState movement = player.getData(ModAttachments.MOVEMENT_STATE);
         boolean wasJumpHeld = movement.jumpHeld();
-        if(player.isInWater()&&!WaterRunning.onSurface(player)) {
+        if(WaterRunning.submerged(player)) {
             if(movement.chargeTicks()>0)unpauseServerAnimator(player);
             movement.acceptInput(false,false,forward,sideways,sprinting,detach);
             movement.jumpInput().reset();movement.cancelCharge();movement.consumeDashRequest();
@@ -174,7 +173,7 @@ public final class PrototypeMovementSystem {
                 || player.isPassenger() || player.isFallFlying()
                 || player.getAbilities().flying || player.isSpectator()
                 || !player.isAlive() || player.isDeadOrDying()
-                || player.isInWater() && !WaterRunning.onSurface(player) || player.isInLava()) {
+                || WaterRunning.submerged(player)) {
             if (movement.chargeTicks() > 0) {
                 // An interrupted charge must drop the action pose immediately instead
                 // of letting the crouch clip play out to its 2.05 s end.
@@ -190,7 +189,7 @@ public final class PrototypeMovementSystem {
             }
             var waterInput=movement.wallInput();
             float waterYaw=movement.cameraYaw(player.getYRot());
-            boolean swimming=blacklight.isInfected()&&blacklight.isPrototypeMode()&&player.isInWater()
+            boolean swimming=blacklight.isInfected()&&blacklight.isPrototypeMode()&&WaterRunning.inFluid(player)
                     &&player.isAlive()&&!player.isSpectator()&&!player.isPassenger()&&!player.getAbilities().flying;
             movement.reset();
             if(swimming) {
@@ -484,8 +483,8 @@ public final class PrototypeMovementSystem {
     public static boolean recoverEvade(ServerPlayer player,boolean air,float yaw){
         var movement=player.getData(ModAttachments.MOVEMENT_STATE);
         if(!WeaponCombatSystem.cancelableRecovery(player)||!Float.isFinite(yaw)||air==player.onGround()
-                ||player.isPassenger()||player.isFallFlying()||player.getAbilities().flying||player.isInLava()
-                ||player.isInWater()&&!WaterRunning.onSurface(player)||movement.jumpHeld()
+                ||player.isPassenger()||player.isFallFlying()||player.getAbilities().flying
+                ||WaterRunning.submerged(player)||movement.jumpHeld()
                 ||movement.wallTraversal().attached()||movement.chargeTicks()!=0||player.getData(ModAttachments.GRAB_STAGE)!=0
                 ||(air?!movement.canAirDash():!movement.canHop()))return false;
         WeaponCombatSystem.cancel(player);

@@ -42,13 +42,34 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         serverGrowth=clamped;
         float synced=entityData.get(GROWTH);
         if(Math.abs(clamped-synced)>=0.04F||(clamped==1F&&synced!=1F)||(clamped==.3F&&synced!=.3F)){
+            // SynchedEntityData invokes onSyncedDataUpdated on the sender too.
             entityData.set(GROWTH,clamped);
-            refreshDimensions();
         }
     }
     /** Seconds since the crown last split open to release a brood. */
     public float hatchAge(float partial){return level().getGameTime()-entityData.get(HATCHED)+partial;}
-    @Override public void onSyncedDataUpdated(net.minecraft.network.syncher.EntityDataAccessor<?> key){super.onSyncedDataUpdated(key);if(GROWTH.equals(key))refreshDimensions();}
+    private boolean rootedGrowth;
+
+    @Override public void onSyncedDataUpdated(net.minecraft.network.syncher.EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (!GROWTH.equals(key)) return;
+        // Growing tissue has a fixed root. Vanilla displacement unions every nearby voxel
+        // shape and tries to move the hive through its own tissue on each growth step.
+        boolean previous = rootedGrowth;
+        var velocity = getDeltaMovement();
+        rootedGrowth = !level().isClientSide && onGround() && isAlive() && !isPassenger() && !isVehicle()
+                && !isNoGravity() && velocity.horizontalDistanceSqr() < 1e-8 && velocity.y <= 0
+                && !com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this);
+        try {
+            refreshDimensions();
+        } finally {
+            rootedGrowth = previous;
+        }
+    }
+
+    @Override public boolean fudgePositionAfterSizeChange(EntityDimensions oldSize) {
+        return rootedGrowth || super.fudgePositionAfterSizeChange(oldSize);
+    }
     @Override public EntityDimensions getDefaultDimensions(Pose pose){return super.getDefaultDimensions(pose).scale(.45F+.55F*growth());}
     public BlacklightHive(EntityType<? extends BlacklightHive> type,Level level){super(type,level);setPersistenceRequired();xpReward=40;}
     public static AttributeSupplier.Builder attributes(){return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,160).add(Attributes.MOVEMENT_SPEED,0).add(Attributes.KNOCKBACK_RESISTANCE,1);}

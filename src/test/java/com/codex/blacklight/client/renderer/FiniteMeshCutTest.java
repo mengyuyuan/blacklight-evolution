@@ -145,6 +145,24 @@ class FiniteMeshCutTest {
         assertEquals(area(mesh),cut.stream().mapToDouble(p->area(p.faces())).sum(),1e-8);
         assertEquals(1,cut.stream().filter(p->p.faces().stream().flatMap(List::stream).anyMatch(v->v.x>1.1)).count());
     }
+    @Test void mixedExactSeamsAndSplitFacesKeepBothShellsAndIntactDecoration() {
+        var mesh=new ArrayList<>(box(new Vec3(-1,-.83,-.4),new Vec3(-.35,1.17,.4),4));
+        mesh.addAll(box(new Vec3(.35,-.72,-.4),new Vec3(1,.85,.4),5));
+        mesh.addAll(box(new Vec3(1.3,.32,-.2),new Vec3(1.5,.4,.2),2));
+        Collections.shuffle(mesh,new Random(32));
+        var pieces=FiniteMeshCut.cut(mesh,VERTICES,plane(-1.15,1.15,-.5,.5));
+        assertEquals(4,pieces.size());
+        assertEquals(1,pieces.stream().filter(p->p.faces().stream().flatMap(List::stream)
+                .anyMatch(v->v.x>1.2)).count());
+        assertEquals(area(mesh),pieces.stream().mapToDouble(p->area(p.faces())).sum(),1e-8);
+        for(var piece:pieces) {
+            assertEquals(1,piece.caps().size());
+            var closed=new ArrayList<>(piece.faces());
+            for(var cap:piece.caps())for(var tri:cap.triangles())closed.add(Arrays.asList(tri));
+            assertTrue(FiniteMeshCut.closed(closed,VERTICES));
+        }
+    }
+
     @Test void neighbouringFacesWithDifferentSubdivisionsRemainConnected(){
         var mesh=box(new Vec3(-1,-1,-1),new Vec3(1,1,1),1);
         var detailed=new ArrayList<List<Vec3>>();

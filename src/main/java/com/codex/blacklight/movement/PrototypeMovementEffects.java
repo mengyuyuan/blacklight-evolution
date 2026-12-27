@@ -191,7 +191,18 @@ public final class PrototypeMovementEffects {
         double side = ((player.tickCount / interval) & 1) == 0 ? -0.18D : 0.18D;
         Vec3 foot = player.position().subtract(forward.scale(0.22D)).add(right.scale(side));
         ServerLevel level = player.serverLevel();
-        if (WaterRunning.onSurface(player)) {
+        var support = WaterRunning.surfaceFluid(player);
+        if (support != null) {
+            if (support.is(net.minecraft.tags.FluidTags.LAVA)) {
+                level.sendParticles(ParticleTypes.SMALL_FLAME, foot.x, player.getY()+.05, foot.z,
+                        3 + Math.round(intensity * 3), .17, .03, .17, .032);
+                if (player.tickCount % (interval * 2) == 0) {
+                    level.sendParticles(ParticleTypes.LAVA, foot.x, player.getY()+.03, foot.z, 1, .1, .025, .1, .02);
+                    level.playSound(null, foot.x, foot.y, foot.z, net.minecraft.sounds.SoundEvents.LAVA_POP,
+                            SoundSource.PLAYERS, .42F, 1.22F);
+                }
+                return;
+            }
             level.sendParticles(ParticleTypes.SPLASH, foot.x, player.getY() + .025, foot.z,
                     5 + Math.round(intensity * 7), .22, .035, .22, .06);
             if (player.tickCount % (interval * 2) == 0)

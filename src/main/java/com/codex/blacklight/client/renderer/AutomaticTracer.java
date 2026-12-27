@@ -73,15 +73,35 @@ final class AutomaticTracer {
         double tail = width(id, camera.distanceTo(back));
         int ember = id == 12 ? 0xff761d : id == 15 ? 0xff6321 : 0xffa728;
         int gold = id == 12 ? 0xffbb43 : id == 15 ? 0xffa04d : 0xffdc72;
-        // Two tapering quads give a warm wake even between consecutive render ticks.
-        strip(pose,out,back,head,side,normal,tail*.90,r*2.20,
-                alpha(ember,.08*s.glow),alpha(ember,.48*s.glow));
-        strip(pose,out,back,head,side,normal,tail*.31,r*.91,
-                alpha(ember,(hand?.51:.21)*s.glow),alpha(gold,.93*s.glow));
-        if (s.heat <= .015) return;
-        var core = start.add(axis.scale(s.core));
-        strip(pose,out,core,head,side,normal,width(id,camera.distanceTo(core))*.19,r*.55,
-                alpha(gold,.56*s.heat),alpha(0xffffe4,s.heat));
+        if(com.codex.blacklight.client.ShaderPackCompat.active()){
+            // Three coplanar translucent ribbons fight for depth in shader packs.
+            // Join two halves at the incandescent centre instead of overlapping them.
+            int edge=id==15?0xbc320a:id==12?0xce440c:0xdc580c;
+            int hot=id==15?0xff842b:id==12?0xffa32a:0xffb83a;
+            int tip=s.heat>.4?0xffeb98:hot;
+            int tailEdge=alpha(edge,(hand?.19:.12)*s.glow),noseEdge=alpha(edge,.69*s.glow);
+            int tailCore=alpha(hot,(hand?.65:.54)*s.glow),noseCore=alpha(tip,s.glow);
+            Vec3 lo=side.scale(tail*.85),hi=side.scale(r*1.96);
+            vertex(pose,out,back.subtract(lo),normal,tailEdge,LIGHT);
+            vertex(pose,out,back,normal,tailCore,LIGHT);
+            vertex(pose,out,head,normal,noseCore,LIGHT);
+            vertex(pose,out,head.subtract(hi),normal,noseEdge,LIGHT);
+            vertex(pose,out,back,normal,tailCore,LIGHT);
+            vertex(pose,out,back.add(lo),normal,tailEdge,LIGHT);
+            vertex(pose,out,head.add(hi),normal,noseEdge,LIGHT);
+            vertex(pose,out,head,normal,noseCore,LIGHT);
+        }else{
+            strip(pose,out,back,head,side,normal,tail*.90,r*2.20,
+                    alpha(ember,.08*s.glow),alpha(ember,.48*s.glow));
+            strip(pose,out,back,head,side,normal,tail*.31,r*.91,
+                    alpha(ember,(hand?.51:.21)*s.glow),alpha(gold,.93*s.glow));
+            if(s.heat>.015){
+                var core=start.add(axis.scale(s.core));
+                strip(pose,out,core,head,side,normal,width(id,camera.distanceTo(core))*.19,r*.55,
+                        alpha(gold,.56*s.heat),alpha(0xffffe4,s.heat));
+            }
+        }
+        if(s.heat<=.015)return;
         // End-on views project a ray to a single point. Close the bright tip
         // with a small square normal to the shot, never beyond the impact plane.
         var towards = camera.subtract(head);
