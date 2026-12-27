@@ -103,21 +103,32 @@ public final class CombatImpactEffects {
             level.sendParticles(ModParticles.HAMMER_DEBRIS.get(),center.x,y,center.z,4,.3,.1,.3,.14);
     }
 
+    private static void groundSpike(ServerPlayer player, LivingEntity victim, boolean graveyard) {
+        var box=victim.getBoundingBox();
+        var radial=ImpactTransfer.flat(victim.position().subtract(player.position()),player.getLookAngle());
+        // The exit of the shaft is visible above the body. A spray at the buried
+        // root was hidden by both the ground and the victim, particularly on kills.
+        var exit=box.getCenter().add(0,box.getYsize()*.47,0);
+        var axis=radial.scale(.27).add(0,1,0);
+        PlayerHitEffects.surface(player,victim,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE,
+                graveyard ? 1.46F : 1.21F,FleshStrike.CLAW,false,exit,axis,0);
+    }
+
     public static void devastator(ServerPlayer p,LivingEntity victim,WeaponMove move,Vec3 origin) {
         if (AnimatedHurtBody.of(victim)!=null) return;
         var box=victim.getBoundingBox();
         var center=box.getCenter();
         int kind=DevastatorSystem.kind(move);
-        Vec3 from=kind==0?new Vec3(center.x,box.minY-.20,center.z):origin;
+        if(kind==0){groundSpike(p,victim,true);return;}
+        Vec3 from=origin;
         Vec3 axis=center.subtract(from).normalize();
         var entry=box.clip(from,center).orElse(CombatTargeting.closestPoint(from,victim));
         var style=switch(kind) {
-            case 0 -> com.codex.blacklight.infection.InfectedAttackStyle.PIERCE;
             case 1 -> com.codex.blacklight.infection.InfectedAttackStyle.WHIP;
             case 2 -> com.codex.blacklight.infection.InfectedAttackStyle.BURST;
             default -> com.codex.blacklight.infection.InfectedAttackStyle.CRUSH;
         };
-        PlayerHitEffects.surface(p,victim,style,1.42F,FleshStrike.GENERIC,false,entry,kind==0?axis:axis.scale(-1),0);
+        PlayerHitEffects.surface(p,victim,style,1.42F,FleshStrike.GENERIC,false,entry,axis.scale(-1),0);
     }
     public static void target(ServerPlayer p,LivingEntity v,WeaponMove move){
         target(p,v,move,WeaponCutContact.Report.NONE,false);
@@ -126,6 +137,7 @@ public final class CombatImpactEffects {
         target(p,v,move,contact,false);
     }
     public static void target(ServerPlayer p,LivingEntity v,WeaponMove move,WeaponCutContact.Report contact,boolean fullyCharged){
+        if(move.groundSpike()){groundSpike(p,v,false);return;}
         var strike=FleshStrike.of(p.getData(ModAttachments.PLAYER_STATE).getActivePower(),move);
         if ((move.form==PowerForm.CLAWS || move.form==PowerForm.BLADE)
                 && !contact.contacts().isEmpty() && !StrikeAudio.cutting(contact)) strike=FleshStrike.FIST;

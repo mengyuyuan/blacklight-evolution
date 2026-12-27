@@ -317,6 +317,7 @@ public final class StandalonePlayerRendering {
     public static final class Registration {
         private Registration() { }
         @SubscribeEvent public static void wingTextures(net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent event) {
+            event.registerReloadListener(com.codex.blacklight.client.model.WingSurfaces.INSTANCE);
             event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
                     com.codex.blacklight.client.model.SovereignWingModel::reloadGlow);
         }

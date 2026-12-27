@@ -41,15 +41,30 @@ public final class WeaponImpact {
     private static void contact(ServerPlayer p,LivingEntity v,ImpactTier tier,boolean first,PhysicalFeedbackPayload.Effect effect,
                                 PowerForm soundForm,WeaponMove action,Vec3 origin,Vec3 travel,boolean launched){
         if (v.level().isClientSide) return;
+        Vec3 velocity = HitStop.launchVelocity(v);
+        int motion = ImpactProfile.FALL;
+        if (travel == null && p != null && origin != null && action != null && ImpactTransfer.freeCorpse(v)) {
+            Vec3 axis = ImpactTransfer.flat(v.position().subtract(origin), v.position().subtract(p.position()));
+            double weight = ImpactTransfer.mobility(v);
+            if (action == WeaponMove.DEV_GROUNDSPIKE || action == WeaponMove.DEV_AIR_GROUNDSPIKE) {
+                velocity = ImpactTransfer.spike(axis, weight, 1, true);
+                motion = ImpactTransfer.SPIKE;
+            } else if (action.id.startsWith("dev_") || action == WeaponMove.BULLETDIVE_DROP) {
+                velocity = ImpactTransfer.blast(axis, weight);
+                motion = ImpactTransfer.BLAST;
+            } else if (soundForm == PowerForm.CLAWS || soundForm == PowerForm.BLADE) {
+                velocity = ImpactTransfer.edge(velocity,axis,axis,weight,0,tier.atLeast(ImpactTier.HEAVY),false);
+                motion = ImpactTransfer.EDGE;
+            }
+        }
         var report = travel != null ? WeaponCutContact.projectile(v,origin,travel)
-                : p == null ? WeaponCutContact.Report.NONE : WeaponCutContact.impact(p, v, HitStop.launchVelocity(v));
-        if(!GroundSpikePin.held(v)&&tier.atLeast(ImpactTier.HEAVY)){
+                : p == null ? WeaponCutContact.Report.NONE : WeaponCutContact.impact(p, v, velocity);
+        if(!GroundSpikePin.held(v) && (tier.atLeast(ImpactTier.HEAVY) || motion != ImpactProfile.FALL)){
             var state=v.getData(ModAttachments.HIT_REACTION);
             // Send a single body solver update with its joint witnesses. A
             // second bare FALL packet would overwrite the same-tick impulse.
             if(launched||!v.isAlive()||state.weight(v.level().getGameTime(),0)>0)
-                RagdollImpact.send(v,ImpactProfile.FALL,effect==PhysicalFeedbackPayload.Effect.BODY_COLLISION?45:Math.max(18,state.duration()),false,HitStop.launchVelocity(v),
-                        report);
+                RagdollImpact.send(v,motion,effect==PhysicalFeedbackPayload.Effect.BODY_COLLISION?45:Math.max(18,state.duration()),false,velocity,report);
         }
         if(v.isAlive()&&!GroundSpikePin.held(v))HitStop.victim(v,tier.hitstop);
         float pitch=switch(tier){case LIGHT->1.1F;case MEDIUM->1F;case HEAVY->.965F;case FINISHER->.915F;};
@@ -85,9 +100,11 @@ public final class WeaponImpact {
         com.codex.blacklight.registry.ModWeaponSounds.play(owner,bank,
                 first && heavy && !edgeBack ? "heavy" : "hit",at, first ? gain : gain*.22F,
                 edgeBack ? 1.045F : pitch);
-        if (first && tier==ImpactTier.FINISHER) {
-            var accent=StrikeAudio.finishingAccent(form,contact);
-            if (accent!=null) com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,accent,at,.26F,1.02F);
+        // Skills with a dedicated impact track pass no weapon report.
+        if (first && contact!=null) {
+            var accent=StrikeAudio.weightAccent(bank,contact,heavy,tier==ImpactTier.FINISHER);
+            if (accent!=null) com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,accent,at,
+                    Math.min(.58F,gain*(heavy?.62F:.50F)),heavy?.94F:1.04F);
         }
     }
     public static void apply(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction,boolean first){apply(p,v,move,direction,first,0F);}
@@ -124,6 +141,11 @@ public final class WeaponImpact {
         float travelYaw=v instanceof ServerPlayer?PlayerContact.travelYaw(direction.x,direction.z,p.getYRot()):p.getYRot();
         if(!protectedAttack&&ImpactControl.begin(v,profile,travelYaw)){controlled=true;
             double force=profile.push()*(volume<4?tier.force:1)*mass*resistance;
+            // Give the first standing hits a readable recoil without taking the next
+            // combo target out of reach or changing player, launcher or boss balance.
+            if(v instanceof Mob && v.isAlive() && !profile.knockdown() && volume<4 && profile.push()>0
+                    && !move.lightLash() && !CombatTargeting.anchoredBody(v))
+                force+=Math.min(.055,profile.push()*.35)*mass*resistance;
             // Tier lift pops ordinary bodies; massive ones stay grounded under the same hit.
             double lift=profile.lift()<0?profile.lift():profile.lift()+(volume<4?tier.lift:0);
             double vertical=lift==0?Math.max(0,Math.min(v.getDeltaMovement().y,.12)):lift*mass*resistance;
@@ -150,7 +172,9 @@ public final class WeaponImpact {
         if(controlled||!v.isAlive()||!impact.contacts().isEmpty()){
             // Light cuts retain directional flinch; heavy cuts and lethal hits take over the body.
             int physicalTicks=!v.isAlive()?60:canFall?profile.stun():8;
-            var launch=HitStop.launchVelocity(v);
+            // A living hitstop can still be stored when the following strike kills. The
+            // current strike has already assigned its new velocity above.
+            var launch=v.isDeadOrDying() && controlled ? v.getDeltaMovement() : HitStop.launchVelocity(v);
             var style=v.isDeadOrDying() && RagdollImpact.supportedBody(v) && !CombatTargeting.anchoredBody(v)
                     ?FatalWeaponImpact.forStrike(p.getData(ModAttachments.PLAYER_STATE).getActivePower(),move):null;
             if(style==FatalWeaponImpact.MUSCLE && fullyCharged && PlayerHitEffects.fleshBody(v)
@@ -169,7 +193,21 @@ public final class WeaponImpact {
             int motion=style==null?profile.motion():style.motion;
             if(v.isAlive() && controlled && canFall && move.form==PowerForm.HAMMERFISTS && !move.quake())
                 motion=ImpactProfile.HAMMER_BUCKLE;
-            RagdollImpact.send(v,motion,physicalTicks,sharp,waist?launch.scale(.48):launch,waist?cut:impact,tier.hitstop);
+            if (style == null && ImpactTransfer.freeCorpse(v)) {
+                Vec3 axis = ImpactTransfer.flat(direction, v.position().subtract(p.position()));
+                double weight = ImpactTransfer.mobility(volume, 1 - resistance);
+                if (move.groundSpike()) {
+                    launch = ImpactTransfer.spike(axis, weight, charge, true);
+                    motion = ImpactTransfer.SPIKE;
+                } else if (move.form == PowerForm.CLAWS || move.form == PowerForm.BLADE) {
+                    Vec3 travel = impact.contacts().isEmpty() ? axis : impact.direction();
+                    launch = ImpactTransfer.edge(launch,axis,travel,weight,charge,heavy,profile.lift()<0);
+                    motion = ImpactTransfer.EDGE;
+                }
+            }
+            // Leave the severed halves their relative spin without losing the shared travel.
+            int pause = v.isDeadOrDying() ? Math.min(2, tier.hitstop) : tier.hitstop;
+            RagdollImpact.send(v,motion,physicalTicks,sharp,waist?launch.scale(.80):launch,waist?cut:impact,pause);
         }
         if(AnimatedHurtBody.of(v)==null)CombatImpactEffects.target(p,v,move,impact,fullyCharged);
         var soundPoint = impact.contacts().isEmpty() ? v.getBoundingBox().getCenter() : impact.contacts().get(0).point();
@@ -189,7 +227,7 @@ public final class WeaponImpact {
         if (first && move==WeaponMove.AIR_AUTO4 && material==null) {
             StrikeAudio.admit(p,soundPoint,true);
             com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"move.air_slam",soundPoint,.93F*energy,pitch);
-        } else contactSound(p,v,soundPoint,form,solidHit,first,(solidHit?.88F:.74F)*energy,pitch,tier,cut,material);
+        } else contactSound(p,v,soundPoint,form,solidHit,first,(solidHit?.88F:.74F)*energy,pitch,tier,move.groundSpike()?null:cut,material);
         if(first && !move.groundSpike()){
             var cue=feedbackPayload(activeForm,move,tier,slam,fullyCharged);
             var payload=new PhysicalFeedbackPayload(cue.effect(),CombatCadence.strength(form,cue.intensity(),beat));

@@ -131,9 +131,7 @@ public final class BattleFrames {
     }
     public static void stage(RenderLevelStageEvent event){
         var stage=event.getStage();
-        if(stage==RenderLevelStageEvent.Stage.AFTER_SKY
-                ||(stage==RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS&&!world&&ShaderPackCompat.active())){
-            if(ShaderPackCompat.shadowPass())return;
+        if(ShaderPackCompat.startsWorld(event)){
             var mc=Minecraft.getInstance();
             if(world)GROUPS.values().forEach(Group::abandon); // a cancelled frame must never be replayed
             levelPass=world=false;
@@ -149,7 +147,7 @@ public final class BattleFrames {
         }else if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL){
             levelPass=false;
             if(pack)world=false;
-        }else if(stage==RenderLevelStageEvent.Stage.AFTER_ENTITIES&&world){
+        }else if(world&&ShaderPackCompat.entityEffectPass(event)){
             world=false;
             try{
                 for(var group:GROUPS.values())group.finish();

@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.animation.PlayerMotionController;
 import com.codex.blacklight.client.ClientCarryPlacement;
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
@@ -38,7 +40,7 @@ public final class ConsumeExteriorWrap {
                 &&(actor!=mc.getCameraEntity()||!mc.options.getCameraType().isFirstPerson());
     }
     private static boolean wanted(AbstractClientPlayer actor){
-        if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!visible(actor))return false;
+        if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||ShaderPackCompat.shadowPass()||!visible(actor))return false;
         return (actor.hasData(ModAttachments.CONSUME_BODY_VISUAL)&&actor.getData(ModAttachments.CONSUME_BODY_VISUAL).active())
                 ||(actor.hasData(ModAttachments.CONSUME_RESIDUE_VISUAL)&&actor.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).active())
                 ||ConsumeVisual.consumeStage(ModAttachments.peekData(actor,ModAttachments.GRAB_STAGE,ConsumeVisual.NONE))
@@ -94,12 +96,12 @@ public final class ConsumeExteriorWrap {
         return new Surface(center,skin.up(),skin.side(),skin.front(),w*.47,w*.57,Math.min(skin.height(),h*.32));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){ACTORS.clear();capturing=true;return;}
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        if(ShaderPackCompat.startsWorld(event)){ACTORS.clear();capturing=true;return;}
+        if(!ShaderPackCompat.entityEffectPass(event))return;
         capturing=false;
         var mc=Minecraft.getInstance();if(mc.level==null||ACTORS.isEmpty())return;
         var camera=event.getCamera().getPosition();
-        var stack=event.getPoseStack();var buffers=mc.renderBuffers().bufferSource();
+        var stack=event.getPoseStack();var buffers=ShaderPackCompat.buffers();
         long now=mc.level.getGameTime();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var type=RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE);
         // Select the strongest active event once for this actor, even when two previously claimed prey travel together.

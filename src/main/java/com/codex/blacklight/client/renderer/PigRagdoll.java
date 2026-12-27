@@ -1,5 +1,6 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.combat.ImpactTransfer;
 import com.codex.blacklight.client.animation.VictimModelRoot;
 import com.codex.blacklight.client.animation.RagdollDrive;
 import com.codex.blacklight.combat.ConsumeVisual;
@@ -66,6 +67,7 @@ public final class PigRagdoll {
             if((hit.severMask()&~body.mask)!=0){BODIES.remove(entity);}
             else {if(!hit.refinement())body.impulse(hit);return;}
         }
+        if(hit.refinement() && PENDING.containsKey(entity))return;
         if(PENDING.size()>=MAX_BODIES)PENDING.remove(PENDING.keySet().iterator().next());
         PENDING.put(entity,new Pending(hit,scene.getGameTime()));
     }
@@ -241,14 +243,18 @@ public final class PigRagdoll {
             org.slf4j.LoggerFactory.getLogger(PigRagdoll.class).debug("Pig ragdoll {}: {} pieces, {} joints, {} cut planes, mask {}",entity.getId(),pieces.size(),joints.size(),hit==null?0:hit.planes().size(),mask);
         }
         void impulse(RagdollImpactPayload hit){
-            frozen=Math.max(frozen,level.getGameTime()+Math.clamp(hit.freeze(),0,8));
+            long now=level.getGameTime();
+            frozen=RagdollDrive.freezeUntil(now,frozen,hit);
+            if(hit.fatal() && deadAt<0)deadAt=now;
+            double carry=hit.fatal()?ImpactTransfer.transfer(hit.motion()):0;
             if(RagdollDrive.fullImpact(hit))expires=frozen+hit.ticks();
             Vec3 velocity=new Vec3(hit.vx(),hit.vy(),hit.vz());
             for(var p:pieces){
                 Vec3 launch=velocity;
                 for(var c:hit.cuts())if(c.region()==p.region)launch=new Vec3(c.x(),c.y(),c.z());
                 double local=.25;for(var w:hit.wounds())if(w.region()==p.region)local=1;
-                p.velocity=RagdollDrive.limit(p.velocity.add(launch.scale(local)),1.5);
+                Vec3 kick=carry>0 ? velocity.scale(carry).add(launch.subtract(velocity).scale(local*.38)) : launch.scale(local);
+                p.velocity=RagdollDrive.limit(p.velocity.add(kick),1.5);
                 p.spin=new Vector3f((float)(launch.z*.2+.025),(float)(launch.x*.08),(float)(-launch.x*.2+.06));
                 p.still=0;
             }

@@ -1,5 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.client.ShaderPackCompat;
+
 import com.codex.blacklight.power.BiomassEvolution;
 import com.codex.blacklight.power.BiomassState;
 import com.codex.blacklight.power.BiomassSystem;
@@ -68,11 +70,11 @@ public final class BiomassResidueRenderer {
             }
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||RESIDUE.marks().isEmpty())return;
+        if(!ShaderPackCompat.entityEffectPass(event)||RESIDUE.marks().isEmpty())return;
         var mc=Minecraft.getInstance();if(mc.level==null||mc.level!=level)return;
         double now=level.getGameTime()+event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var stack=event.getPoseStack();var camera=event.getCamera().getPosition();
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=ShaderPackCompat.buffers();var out=buffers.getBuffer(type);
         stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
         try{
             for(var mark:RESIDUE.marks()){

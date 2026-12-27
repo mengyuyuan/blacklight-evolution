@@ -89,6 +89,11 @@ public final class ShaderPackCompat {
         return active()?RenderLevelStageEvent.Stage.AFTER_ENTITIES:RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
     }
 
+    /** Camera-space effects must not consume events, advance trails or draw during the sun pass. */
+    public static boolean entityEffectPass(RenderLevelStageEvent event) {
+        return event.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES && !shadowPass();
+    }
+
     private static net.minecraft.client.renderer.MultiBufferSource.BufferSource effectBuffers;
     /** Buffers for large world effects. A shader pack replaces the shared source with its own
      * fully batched one, which does not honour per-layer flushes; effects then get a private
@@ -106,6 +111,18 @@ public final class ShaderPackCompat {
     }
 
     private static long renderFrame;
+    private static long poseStartFrame=Long.MIN_VALUE;
+    private static RenderLevelStageEvent.Stage poseStart;
+
+    /** Timing shared by all pose collectors. Some packs skip vanilla sky. A solid-block
+     * shadow pass may arrive first, and must never clear the main camera's hand anchors. */
+    static boolean beginPosePass(boolean sky, boolean solid, boolean pack, boolean shadow, boolean started) {
+        return !shadow && !started && (sky || solid && pack);
+    }
+    public static boolean startsWorld(RenderLevelStageEvent event) {
+        return poseStart!=null && event.getStage()==poseStart && poseStartFrame==renderFrame;
+    }
+
     public static long renderFrame(){return renderFrame;}
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void nextRenderFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event){
@@ -121,12 +138,17 @@ public final class ShaderPackCompat {
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void beginFrame(RenderLevelStageEvent event){
-        com.codex.blacklight.client.renderer.BattleFrames.stage(event);
-        // Never replay a stale frame if rendering ended early (unload, menu, cancelled HUD).
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){
+        var stage=event.getStage();
+        boolean sky=stage==RenderLevelStageEvent.Stage.AFTER_SKY;
+        boolean solid=stage==RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS;
+        poseStart=null;
+        if((sky || solid) && beginPosePass(sky,solid,solid && active(),shadowPass(),poseStartFrame==renderFrame)){
+            poseStart=stage;
+            poseStartFrame=renderFrame;
             DEFERRED.clear();
             com.codex.blacklight.client.renderer.InfectedWoundTextures.beginFrame();
         }
+        com.codex.blacklight.client.renderer.BattleFrames.stage(event);
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
